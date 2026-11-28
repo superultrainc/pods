@@ -7,7 +7,10 @@ use zbus::object_server::SignalEmitter;
 use zbus::{OwnedVariant, Result, Variant, fdo, interface};
 
 use super::Commands;
-use super::labels::{Part, battery_rows, device_label, mnemonic_safe, offered_modes};
+use super::labels::{
+    ADAPTIVE_NOISE, CONVERSATION_AWARENESS, EAR_DETECTION, NOT_CONNECTED, ONE_BUD_ANC, Part,
+    battery_rows, device_label, ear_choices, mnemonic_safe, mode_label, offered_modes,
+};
 
 pub(super) const MENU_PATH: &str = "/MenuBar";
 const MENU_VERSION: u32 = 3;
@@ -17,27 +20,14 @@ const ADAPTIVE_MENU: i32 = 8;
 const EAR_MENU: i32 = 11;
 const ERROR_ROW: i32 = 21;
 const ERROR_ICON: &str = "dialog-warning-symbolic";
-/// Underscores mark `DBusMenu` mnemonics; O, T, A, N, C, B and E never collide.
-const MODES: [(i32, &str, NoiseMode); 4] = [
-    (4, "_Off", NoiseMode::Off),
-    (6, "_Transparency", NoiseMode::Transparency),
-    (7, "_Adaptive", NoiseMode::Adaptive),
-    (5, "_Noise Cancellation", NoiseMode::Anc),
+/// Each mode's row and mnemonic key; O, T, A, N, C, B and E never collide.
+const MODES: [(i32, char, NoiseMode); 4] = [
+    (4, 'O', NoiseMode::Off),
+    (6, 'T', NoiseMode::Transparency),
+    (7, 'A', NoiseMode::Adaptive),
+    (5, 'N', NoiseMode::Anc),
 ];
 const PRESETS: [(i32, u8); 5] = [(13, 0), (14, 25), (15, 50), (16, 75), (17, 100)];
-const EAR_BEHAVIORS: [(i32, &str, EarDetectionBehavior); 3] = [
-    (
-        18,
-        "Pause when one is out",
-        EarDetectionBehavior::PauseWhenOneRemoved,
-    ),
-    (
-        19,
-        "Pause when both are out",
-        EarDetectionBehavior::PauseWhenBothRemoved,
-    ),
-    (20, "Never pause", EarDetectionBehavior::Disabled),
-];
 
 type Properties = HashMap<String, OwnedVariant>;
 type Layout = (i32, Properties, Vec<OwnedVariant>);
@@ -122,6 +112,23 @@ impl Row {
     }
 }
 
+/// Marks the first `key` in a shared label as the `DBusMenu` mnemonic.
+fn mnemonic(label: &str, key: char) -> String {
+    label.split_once(key).map_or_else(
+        || label.to_owned(),
+        |(before, after)| format!("{before}_{key}{after}"),
+    )
+}
+
+/// One row per behavior, so a headset's two choices keep the ids of the buds' first and last.
+fn ear_id(behavior: EarDetectionBehavior) -> i32 {
+    match behavior {
+        EarDetectionBehavior::PauseWhenOneRemoved => 18,
+        EarDetectionBehavior::PauseWhenBothRemoved => 19,
+        EarDetectionBehavior::Disabled => 20,
+    }
+}
+
 fn battery_id(part: Part) -> i32 {
     match part {
         Part::Left => 22,
@@ -137,7 +144,7 @@ fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
         Row::text(1, mnemonic_safe(&device_label(state))),
     ];
     if !state.connected {
-        rows.push(Row::text(NOT_CONNECTED_ROW, "Not connected".to_owned()));
+        rows.push(Row::text(NOT_CONNECTED_ROW, NOT_CONNECTED.to_owned()));
     }
     if let Some(message) = error {
         rows.push(Row::info(
@@ -160,12 +167,12 @@ fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
     let modes = offered_modes(state);
     if !modes.is_empty() {
         rows.push(Row::separator(3));
-        for (id, label, mode) in MODES {
+        for (id, key, mode) in MODES {
             if modes.contains(&mode) {
                 rows.push(Row::toggle(
                     id,
                     ROOT,
-                    label.to_owned(),
+                    mnemonic(mode_label(mode), key),
                     "radio",
                     state.noise_mode == mode,
                     Command::SetNoise(NoiseTarget::Mode(mode)),
@@ -179,7 +186,7 @@ fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
             ADAPTIVE_MENU,
             ROOT,
             [
-                ("label", format!("Adaptive noise ({level}%)").into()),
+                ("label", format!("{ADAPTIVE_NOISE} ({level}%)").into()),
                 ("children-display", "submenu".into()),
             ],
         ));
@@ -208,28 +215,21 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
     for (id, label, available, selected, command) in [
         (
             10,
-            "_Conversation Awareness",
+            mnemonic(CONVERSATION_AWARENESS, 'C'),
             caps.conversational_awareness,
             state.conversational_awareness,
             Command::SetConversationalAwareness(!state.conversational_awareness),
         ),
         (
             12,
-            "One-_Bud ANC",
+            mnemonic(ONE_BUD_ANC, 'B'),
             caps.one_bud_anc,
             state.one_bud_anc_mode,
             Command::SetOneBudAnc(!state.one_bud_anc_mode),
         ),
     ] {
         if available {
-            rows.push(Row::toggle(
-                id,
-                ROOT,
-                label.to_owned(),
-                "checkmark",
-                selected,
-                command,
-            ));
+            rows.push(Row::toggle(id, ROOT, label, "checkmark", selected, command));
         }
     }
     if caps.ear_detection {
@@ -237,18 +237,18 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
             EAR_MENU,
             ROOT,
             [
-                ("label", "_Ear detection".into()),
+                ("label", mnemonic(EAR_DETECTION, 'E').into()),
                 ("children-display", "submenu".into()),
             ],
         ));
-        for (id, label, behavior) in EAR_BEHAVIORS {
+        for choice in ear_choices(state) {
             rows.push(Row::toggle(
-                id,
+                ear_id(choice.sets),
                 EAR_MENU,
-                label.to_owned(),
+                choice.label.to_owned(),
                 "radio",
-                state.ear_detection_behavior == behavior,
-                Command::SetEarDetection(behavior),
+                choice.selected(state.ear_detection_behavior),
+                Command::SetEarDetection(choice.sets),
             ));
         }
     }
@@ -454,4 +454,86 @@ impl Menu {
         updated: ItemProperties,
         removed: RemovedProperties,
     ) -> Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use pods_proto::model::Model;
+
+    use super::*;
+
+    fn ear_rows(state: &State) -> Vec<(i32, String, i32, Option<Command>)> {
+        rows(state, None)
+            .into_iter()
+            .filter(|row| row.parent == EAR_MENU && row.id != ROOT)
+            .map(|row| {
+                let label = <&str>::try_from(&row.properties["label"])
+                    .unwrap()
+                    .to_owned();
+                let selected = i32::try_from(&row.properties["toggle-state"]).unwrap();
+                (row.id, label, selected, row.command)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_headset_offers_two_ear_choices_and_buds_keep_three() {
+        let mut state = State {
+            connected: true,
+            model: Model::AirPodsMax2,
+            ear_detection_behavior: EarDetectionBehavior::PauseWhenBothRemoved,
+            ..State::default()
+        };
+        let pause = EarDetectionBehavior::PauseWhenOneRemoved;
+        let never = EarDetectionBehavior::Disabled;
+        assert_eq!(
+            ear_rows(&state),
+            [
+                (
+                    18,
+                    "Pause when removed".to_owned(),
+                    1,
+                    Some(Command::SetEarDetection(pause)),
+                ),
+                (
+                    20,
+                    "Never pause".to_owned(),
+                    0,
+                    Some(Command::SetEarDetection(never)),
+                ),
+            ],
+            "both-out pauses a headset like one-out"
+        );
+        state.ear_detection_behavior = never;
+        assert_eq!(
+            ear_rows(&state).iter().map(|row| row.2).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        state.model = Model::AirPodsPro2USBC;
+        state.ear_detection_behavior = EarDetectionBehavior::PauseWhenBothRemoved;
+        let labels: Vec<_> = ear_rows(&state)
+            .into_iter()
+            .map(|(id, label, selected, _)| (id, label, selected))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                (18, "Pause when one is out".to_owned(), 0),
+                (19, "Pause when both are out".to_owned(), 1),
+                (20, "Never pause".to_owned(), 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn mnemonics_mark_the_shared_labels() {
+        assert_eq!(mnemonic(ONE_BUD_ANC, 'B'), "One-_Bud ANC");
+        assert_eq!(mnemonic(mode_label(NoiseMode::Off), 'O'), "_Off");
+        assert_eq!(
+            mnemonic(mode_label(NoiseMode::Anc), 'N'),
+            "_Noise Cancellation"
+        );
+        assert_eq!(mnemonic(EAR_DETECTION, 'E'), "_Ear detection");
+        assert_eq!(mnemonic("Off", 'Q'), "Off", "no key leaves the label alone");
+    }
 }

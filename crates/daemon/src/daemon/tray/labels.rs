@@ -1,7 +1,7 @@
 //! The tray's words and pure rules, kept in step with the GNOME extension and the Omarchy panel.
 
 use pods_core::command::AdaptiveLevel;
-use pods_core::state::{LidState, State};
+use pods_core::state::{EarDetectionBehavior, LidState, State};
 use pods_core::status::in_ear;
 use pods_proto::battery::{Charge, Component};
 use pods_proto::noise::NoiseMode;
@@ -12,6 +12,75 @@ const ADAPTIVE_STEP: u8 = 5;
 const ADAPTIVE_MAX: u8 = 100;
 const ICON_LEVEL_STEP: u8 = 10;
 const DEFAULT_NAME: &str = "AirPods";
+/// The words `docs/ui-labels.md` lists, which `tests/ui_labels.test.js` holds to the other surfaces.
+pub(super) const CONVERSATION_AWARENESS: &str = "Conversation Awareness";
+pub(super) const ONE_BUD_ANC: &str = "One-Bud ANC";
+pub(super) const EAR_DETECTION: &str = "Ear detection";
+pub(super) const ADAPTIVE_NOISE: &str = "Adaptive noise";
+pub(super) const NOT_CONNECTED: &str = "Not connected";
+
+/// One ear detection row: the behavior it sets, and a second one it also stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct EarChoice {
+    pub(super) label: &'static str,
+    pub(super) sets: EarDetectionBehavior,
+    also: Option<EarDetectionBehavior>,
+}
+
+impl EarChoice {
+    pub(super) fn selected(self, behavior: EarDetectionBehavior) -> bool {
+        self.sets == behavior || self.also == Some(behavior)
+    }
+}
+
+const BUD_EAR_CHOICES: [EarChoice; 3] = [
+    EarChoice {
+        label: "Pause when one is out",
+        sets: EarDetectionBehavior::PauseWhenOneRemoved,
+        also: None,
+    },
+    EarChoice {
+        label: "Pause when both are out",
+        sets: EarDetectionBehavior::PauseWhenBothRemoved,
+        also: None,
+    },
+    EarChoice {
+        label: "Never pause",
+        sets: EarDetectionBehavior::Disabled,
+        also: None,
+    },
+];
+
+/// A headset is taken off whole, so both pause settings pause it the same way.
+const HEADSET_EAR_CHOICES: [EarChoice; 2] = [
+    EarChoice {
+        label: "Pause when removed",
+        sets: EarDetectionBehavior::PauseWhenOneRemoved,
+        also: Some(EarDetectionBehavior::PauseWhenBothRemoved),
+    },
+    EarChoice {
+        label: "Never pause",
+        sets: EarDetectionBehavior::Disabled,
+        also: None,
+    },
+];
+
+pub(super) fn ear_choices(state: &State) -> &'static [EarChoice] {
+    if state.capabilities().is_headset {
+        &HEADSET_EAR_CHOICES
+    } else {
+        &BUD_EAR_CHOICES
+    }
+}
+
+pub(super) const fn mode_label(mode: NoiseMode) -> &'static str {
+    match mode {
+        NoiseMode::Off => "Off",
+        NoiseMode::Transparency => "Transparency",
+        NoiseMode::Adaptive => "Adaptive",
+        NoiseMode::Anc => "Noise Cancellation",
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
