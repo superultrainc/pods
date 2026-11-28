@@ -226,8 +226,6 @@ struct Driver {
     resets: u32,
     /// The lifetime counters at the open edge of the current recorder span.
     mic_span_start: Option<MicCounts>,
-    /// The kept case reading on show, until a reading the pods send replaces it or it ages out.
-    shown_kept: Option<CaseMemory>,
 }
 
 /// A shutdown held until the uplink's exit is done or `by` passes, on the clock of `started`.
@@ -265,7 +263,6 @@ impl Driver {
             dictation_inhibitor: None,
             resets: 0,
             mic_span_start: None,
-            shown_kept: None,
         }
     }
 
@@ -520,26 +517,21 @@ impl Driver {
     fn advert(&mut self, next: &mut State, sighting: &Sighting, now: Duration) -> Option<BdAddr> {
         let active = self.machine.active_device();
         let ours = active.or(next.advert_device).or(self.policy.keyed_device());
-        let unix_now = case_file::unix_now();
-        self.age_out_kept(next, unix_now);
-        let filled = self.restore_case(next, ours, unix_now);
+        let filled = self.restore_case(next, ours, case_file::unix_now());
         let connect = self.policy.advert(next, sighting, active, now);
         // An advert that did not resolve to the kept device leaves the case blank, as it found it.
         if filled && active.or(next.advert_device) != ours {
             next.batteries.case = None;
-            self.shown_kept = None;
         }
         connect
     }
 
     /// Shows a fresh kept reading of `device` on a blank case; true when it did.
-    fn restore_case(&mut self, next: &mut State, device: Option<BdAddr>, now: u64) -> bool {
-        let kept = *self.outlets.case.borrow();
-        let filled = kept.is_some_and(|kept| kept.restore(next, device, now));
-        if filled {
-            self.shown_kept = kept;
-        }
-        filled
+    fn restore_case(&self, next: &mut State, device: Option<BdAddr>, now: u64) -> bool {
+        self.outlets
+            .case
+            .borrow()
+            .is_some_and(|kept| kept.restore(next, device, now))
     }
 
     /// Publishes preferences and state only when each changes.
@@ -556,7 +548,7 @@ impl Driver {
         self.hub.publish(next);
     }
 
-    /// Keeps each case percent the pods send, ages out a kept one on show, and fills a blank case from a fresh one.
+    /// Keeps each case percent the pods send and fills a blank case from a fresh one.
     fn keep_case(&mut self, next: &mut State) {
         let device = self.machine.active_device().or(next.advert_device);
         let now = case_file::unix_now();
@@ -565,7 +557,6 @@ impl Driver {
             .take_case_reading()
             .or(self.policy.take_case_reading());
         if let Some(reading) = reading {
-            self.shown_kept = None;
             self.outlets.case.send_if_modified(|kept| {
                 let remembered = case_memory::remember(kept.as_ref(), reading, device, now);
                 let changed = remembered.is_some();
@@ -575,23 +566,8 @@ impl Driver {
                 changed
             });
         }
-        self.age_out_kept(next, now);
         // A link that came up while the buds are worn reads no case.
         self.restore_case(next, device, now);
-    }
-
-    /// Blanks the kept reading on show once it is past `TTL_SECS`; a nibble that only turned its charging flag leaves it kept.
-    fn age_out_kept(&mut self, next: &mut State, now: u64) {
-        let Some(shown) = self.shown_kept else {
-            return;
-        };
-        let level = next.batteries.case.map(|case| case.level);
-        if level != Some(shown.charge.level) {
-            self.shown_kept = None;
-        } else if !shown.fresh(now) {
-            next.batteries.case = None;
-            self.shown_kept = None;
-        }
     }
 
     fn route_effects(&mut self, effects: Vec<Effect>) {

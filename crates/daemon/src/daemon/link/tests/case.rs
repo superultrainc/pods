@@ -1,7 +1,9 @@
-//! Support tests: the driver fills a blank case from a fresh kept reading, before an advert's nibble and at publish, ages it out, and keeps each reading the pods send.
+//! Support tests: the driver fills a blank case from a fresh kept reading, before an advert's nibble and at publish, keeps it on show past the hour, and keeps each reading the pods send.
+
+use std::time::Duration;
 
 use pods_core::case_memory::{CaseMemory, TTL_SECS};
-use pods_core::link::SavedKeys;
+use pods_core::link::{Event, SavedKeys};
 use pods_core::policy::{Fact, Sighting};
 use pods_core::state::State;
 use pods_proto::addr::BdAddr;
@@ -12,7 +14,7 @@ use pods_samples::{IDENTITY_KEY, PAYLOAD_KEY};
 use tokio::sync::{mpsc, watch};
 
 use super::super::{Driver, Outlets, REQUEST_QUEUE, queue};
-use super::{device, refusing, unread_outlets};
+use super::{block_on, device, refusing, unread_outlets};
 use crate::daemon::case_file::unix_now;
 use crate::daemon::hub::Hub;
 
@@ -27,6 +29,8 @@ const NIBBLE_80_HEADER: [u8; HEADER_LEN] = [
 ];
 /// The case nibble of 80 percent and charging.
 const NIBBLE_80_CHARGING: u8 = 0x48;
+/// The unknown 15 tenths, an advert with no case field.
+const NO_NIBBLE: u8 = 0x0f;
 const NIBBLE_AT: usize = 7;
 /// Primary 80 charging, secondary 60, and the case unknown, as worn pods seal it.
 const NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
@@ -156,20 +160,66 @@ fn an_advert_from_other_pods_leaves_the_case_blank() {
     assert_eq!(hub.state().batteries.case, None);
 }
 
-#[test]
-fn a_kept_reading_on_show_gives_way_to_the_nibble_once_past_the_hour() {
-    let (mut driver, hub, _memory) = keyed_driver(Some(seen_at(unix_now())), Some(sample_keys()));
-    driver.observe(nibble_only(IDENTITY_KEY));
+/// The advert of worn pods with neither a case nibble nor a decrypted case.
+fn no_case_field() -> Fact {
+    let mut header = NIBBLE_80_HEADER;
+    header[NIBBLE_AT] = NO_NIBBLE;
+    advert(IDENTITY_KEY, header, NO_CASE_PAYLOAD)
+}
+
+/// How often the wall clock is read while waiting out the hour.
+const CLOCK_POLL: Duration = Duration::from_millis(50);
+
+/// A record one second short of the hour restored on show, then the wall clock waited past the hour.
+fn restored_then_past_the_hour() -> (Driver, Hub, watch::Receiver<Option<CaseMemory>>) {
+    let kept = seen_at(unix_now().saturating_sub(TTL_SECS - 1));
+    let (mut driver, hub, memory) = keyed_driver(Some(kept), Some(sample_keys()));
+    driver.observe(no_case_field());
     assert_eq!(hub.state().batteries.case, Some(KEPT), "within the hour");
+    block_on(async {
+        while kept.fresh(unix_now()) {
+            tokio::time::sleep(CLOCK_POLL).await;
+        }
+    });
+    (driver, hub, memory)
+}
+
+#[test]
+fn a_restored_reading_stays_on_show_past_the_hour_with_no_input() {
+    let (mut driver, hub, memory) = restored_then_past_the_hour();
+    driver.step(Event::Tick);
+    assert_eq!(hub.state().batteries.case, Some(KEPT));
+    assert!(
+        !memory.has_changed().unwrap(),
+        "the restore dated the record"
+    );
+}
+
+#[test]
+fn a_restored_reading_stays_on_show_past_the_hour_after_an_advert_with_no_case() {
+    let (mut driver, hub, memory) = restored_then_past_the_hour();
+    driver.observe(no_case_field());
+    assert_eq!(hub.state().batteries.case, Some(KEPT));
+    assert!(
+        !memory.has_changed().unwrap(),
+        "the restore dated the record"
+    );
+}
+
+#[test]
+fn a_record_past_the_hour_at_the_restore_restores_nothing() {
     let expired = seen_at(unix_now() - TTL_SECS - 1);
-    driver.outlets.case.send_replace(Some(expired));
-    driver.shown_kept = Some(expired);
-    driver.observe(nibble_only(IDENTITY_KEY));
-    let nibble = Charge {
-        level: 80,
-        charging: false,
-    };
-    assert_eq!(hub.state().batteries.case, Some(nibble), "past the hour");
+    let (mut driver, hub, _memory) = keyed_driver(Some(expired), Some(sample_keys()));
+    driver.observe(no_case_field());
+    assert_eq!(hub.state().batteries.case, None);
+}
+
+#[test]
+fn a_relink_past_the_hour_leaves_the_case_blank() {
+    let (mut driver, hub, _memory) = restored_then_past_the_hour();
+    // A link that comes up again publishes the blank case the machine reset.
+    driver.publish(ours(None));
+    assert_eq!(hub.state().batteries.case, None);
 }
 
 #[test]
