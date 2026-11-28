@@ -237,7 +237,7 @@ cat > "$generator/cargo-stub/cargo" <<'STUB'
 set -eu
 case $1 in
     tree) cat -- "$FAKE_CARGO_TREE" ;;
-    metadata) printf '{"manifest_path":"%s/registry/dual-1.0.0/Cargo.toml"}\n' "$FAKE_CARGO_ROOT" ;;
+    metadata) [ -n "${FAKE_CARGO_NO_METADATA:-}" ] || printf '{"manifest_path":"%s/registry/dual-1.0.0/Cargo.toml"}\n' "$FAKE_CARGO_ROOT" ;;
 esac
 STUB
 chmod 0755 -- "$generator/cargo-stub/cargo"
@@ -265,6 +265,7 @@ expect_error 'could not compute registry digest for' "${fake_cargo[@]}" PATH="$g
 printf 'header\nheader\nCargo.lock registry digest: \n' > "$generated"
 expect_error 'could not compute registry digest for' env PATH="$generator/digest-stub:$PATH" \
     "$generator/packaging/third-party-licenses.sh" --check
+expect_error 'listed no manifest paths for' "${fake_cargo[@]}" FAKE_CARGO_NO_METADATA=1 "$generator/packaging/third-party-licenses.sh"
 
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
 expect_error 'missing executable' "$install" --binary "$fixture/no-such-binary"

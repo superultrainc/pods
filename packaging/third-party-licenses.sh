@@ -3,7 +3,8 @@
 set -euo pipefail
 umask 022
 export LC_ALL=C
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+script_dir=$(dirname -- "${BASH_SOURCE[0]}")
+here=$(cd -- "$script_dir" && pwd -P)
 root=$(dirname -- "$here")
 lock="$root/Cargo.lock"
 output="$here/third-party-licenses.txt"
@@ -85,8 +86,8 @@ crate_dir() {
     local name=$1 version=$2 path
     while IFS= read -r path; do
         if [[ $path == */"$name-$version"/Cargo.toml ]]; then
-            dirname -- "$path"
-            return 0
+            printf '%s\n' "${path%/*}"
+            return
         fi
     done <<< "$manifests"
     fail "no source directory for $name $version"
@@ -119,9 +120,10 @@ write_crate() {
 tree=$(linked_crates)
 crates=$(third_party_crates "$tree")
 [[ -n $crates ]] || fail 'cargo tree listed no crates'
-manifests=$(manifest_paths)
-[[ -n $manifests ]] || fail 'cargo metadata listed no manifests'
+manifests=$(manifest_paths) || fail "cargo metadata failed or listed no manifest paths for $root"
+[[ -n $manifests ]] || fail "cargo metadata listed no manifest paths for $root"
 digest=$(registry_digest)
+crate_count=$(grep -c . <<< "$crates")
 scratch=$(mktemp "$here/.third-party-licenses.XXXXXX")
 trap '[[ $scratch == "$here"/.third-party-licenses.* ]] && rm -f -- "$scratch"' EXIT
 {
@@ -136,4 +138,4 @@ trap '[[ $scratch == "$here"/.third-party-licenses.* ]] && rm -f -- "$scratch"' 
     done <<< "$crates"
 } > "$scratch"
 mv -f -- "$scratch" "$output"
-printf 'wrote %s crates to %s\n' "$(grep -c . <<< "$crates")" "$output"
+printf 'wrote %s crates to %s\n' "$crate_count" "$output"
