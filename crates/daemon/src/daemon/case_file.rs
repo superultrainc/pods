@@ -9,7 +9,7 @@ use tokio::sync::watch;
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
-use super::owner_file::Failures;
+use super::owner_file::{Failures, WriteError};
 use super::prefs::RETRY_PAUSE;
 use super::{log, owner_file};
 
@@ -89,10 +89,15 @@ fn save(path: &Path, text: Option<&str>) -> Result<(), String> {
                 Err(format!("case: cannot remove {}: {error}", path.display()))
             }
             // A retry after a failed sync finds the file gone, so the directory is synced either way.
-            Ok(()) | Err(_) => path
-                .parent()
-                .map_or(Ok(()), owner_file::sync_directory)
-                .map_err(|step| format!("case: cannot remove {}: {step}", path.display())),
+            Ok(()) | Err(_) => match path.parent().map_or(Ok(()), owner_file::sync_directory) {
+                // A directory that is gone holds no entry to keep.
+                Err(WriteError::SyncDirectory(_, cause)) if cause.kind() == ErrorKind::NotFound => {
+                    Ok(())
+                }
+                synced => {
+                    synced.map_err(|step| format!("case: cannot remove {}: {step}", path.display()))
+                }
+            },
         };
     };
     owner_file::write(path, text.as_bytes())

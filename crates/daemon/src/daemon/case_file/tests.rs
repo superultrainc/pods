@@ -189,6 +189,13 @@ fn a_removal_fails_until_its_directory_is_synced() {
     assert_eq!(recovered, Ok(()), "the synced retry still failed");
 }
 
+#[test]
+fn a_removal_inside_a_missing_directory_counts_as_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gone").join(FILE_NAME);
+    assert_eq!(save(&path, None), Ok(()));
+}
+
 /// A directory at `path` in place of the file, which fails each write and removal until it is gone.
 fn block(path: &Path) {
     if path.exists() {
