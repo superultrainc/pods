@@ -1,6 +1,7 @@
 //! The exact case reading kept across a daemon restart, read back under the clear nibble of the first advert after it, until a nibble rules it out.
 
 use std::fs;
+use std::time::Duration;
 
 use pods_core::case_memory::{self, CaseMemory, TTL_SECS};
 use pods_fake::Profile;
@@ -10,7 +11,7 @@ use pods_samples::advert::{HEADER_LEN, SEALED_LEN};
 
 use super::support::advert::{HEADER, keyed, ours};
 use super::support::rig::Rig;
-use super::support::{HANG_LIMIT, wait_for};
+use super::support::{HANG_LIMIT, wait_for, wait_within};
 use super::tests::{CASE_AT, wait_intake};
 
 /// The case nibble of 80 percent and not charging.
@@ -29,8 +30,19 @@ const NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
 const PRIMARY_75_NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
     [0x00, 0xcb, 0x3c, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-/// How far inside the hour the seeded record starts, room for the daemon to start and restore it.
-const INSIDE_THE_HOUR_SECS: u64 = 5;
+/// The rig waits for the socket, advert intake and first status with the restored case.
+const WAITS_BEFORE_RESTORE: u64 = 3;
+/// Each of the two status waits can finish a socket read after its poll deadline.
+const STATUS_READS_BEFORE_RESTORE: u64 = 2;
+/// Seconds of slack for writing the seed, launching the daemon and sending the advert.
+const RESTORE_SLACK_SECS: u64 = 5;
+/// How far inside the hour the seeded record starts.
+const INSIDE_THE_HOUR_SECS: u64 = (WAITS_BEFORE_RESTORE + STATUS_READS_BEFORE_RESTORE)
+    * HANG_LIMIT.as_secs()
+    + RESTORE_SLACK_SECS;
+/// The longest wait for the seeded record to pass the hour, its margin and then the rig's usual limit.
+const PAST_THE_HOUR_LIMIT: Duration =
+    Duration::from_secs(INSIDE_THE_HOUR_SECS).saturating_add(HANG_LIMIT);
 
 fn nibble_header(nibble: u8) -> [u8; HEADER_LEN] {
     let mut header = HEADER;
@@ -164,7 +176,7 @@ fn a_restored_case_stays_on_show_past_the_hour() {
     rig.wait_status("the kept 83 restored", |status| {
         status["case"]["level"] == 83
     });
-    wait_for("the hour to pass", || {
+    wait_within("the hour to pass", PAST_THE_HOUR_LIMIT, || {
         (unix_now() > kept.seen + TTL_SECS).then_some(())
     });
     let later = ours(nibble_header(NO_NIBBLE), PRIMARY_75_NO_CASE_PAYLOAD);
