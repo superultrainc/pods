@@ -394,15 +394,16 @@ fn advertised(mut policy: Policy, sighting: Sighting) -> State {
     state
 }
 
+/// The C++ let the clear nibble's 70 overwrite the decrypted 40; the decrypted percent is the exact one.
 #[test]
-fn an_advert_from_our_pods_sets_what_the_cpp_sets() {
+fn an_advert_from_our_pods_sets_what_the_cpp_sets_but_the_exact_case() {
     let state = advertised(Policy::new(Some(keys())), ours());
     let wanted = State {
         model: Model::AirPodsPro3,
         batteries: Batteries {
             left: Some(charge(80, true)),
             right: Some(charge(60, false)),
-            case: Some(charge(70, true)),
+            case: Some(charge(40, false)),
             headset: None,
         },
         primary: Some(pods_proto::battery::Component::Left),
@@ -436,6 +437,61 @@ fn an_advert_that_does_not_resolve_parse_or_find_keys_changes_nothing() {
     ];
     for (row, policy, sighting) in rows {
         assert_eq!(advertised(policy, sighting), State::default(), "{row}");
+    }
+}
+
+#[test]
+fn the_clear_nibble_fills_a_case_the_payload_cannot_read_without_blurring_a_closer_reading() {
+    let mut unread = PAYLOAD;
+    unread[3] = 0x7f;
+    let rows = [
+        ("nothing held", 0x47, None, Some(charge(70, true))),
+        (
+            "held 73 keeps its percent",
+            0x47,
+            Some(charge(73, false)),
+            Some(charge(73, true)),
+        ),
+        (
+            "held 66 keeps its percent",
+            0x07,
+            Some(charge(66, true)),
+            Some(charge(66, false)),
+        ),
+        (
+            "held 83 is ten or more away",
+            0x47,
+            Some(charge(83, false)),
+            Some(charge(70, true)),
+        ),
+        (
+            "an unknown nibble leaves it",
+            0x0f,
+            Some(charge(83, false)),
+            Some(charge(83, false)),
+        ),
+    ];
+    for (row, nibble, held, wanted) in rows {
+        let mut header = HEADER;
+        header[7] = nibble;
+        let made = Keys {
+            identity: IDENTITY_KEY,
+            payload: PAYLOAD_KEY,
+        };
+        let advert = advert_of(header, unread, &made, RANDOM);
+        let sighting = Sighting {
+            address: advert.address.parse().unwrap(),
+            data: advert.data,
+        };
+        let mut state = State::default();
+        state.batteries.case = held;
+        let mut policy = Policy::new(Some(keys()));
+        assert!(
+            policy
+                .advert(&mut state, &sighting, None, Duration::ZERO)
+                .is_none()
+        );
+        assert_eq!(state.batteries.case, wanted, "{row}");
     }
 }
 

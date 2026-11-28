@@ -103,6 +103,13 @@ parse, or finds larger than 65536 bytes, gives the defaults, `one`, `true` and
 directory or a symbolic link, which stay in place. `notifications` and
 `microphone` have no verb in the older dialect.
 
+The last case battery reading is kept in `case.json` beside the state file,
+readable only by its owner, with the AirPods it came from and the second it
+was first seen at that value. Worn AirPods do not report their case, so when
+the case would otherwise show no reading, the daemon shows the kept one if it
+came from the same AirPods within the last hour. A `case.json` the daemon
+cannot read or parse restores nothing and logs one line.
+
 ### `do`
 
 Asks for one action, named by `action`: `connect`, `disconnect` or `forget`.

@@ -9,9 +9,9 @@ use super::rig::Rig;
 pub(crate) const HEADER: [u8; HEADER_LEN] = [
     0x07, 0x19, 0x01, 0x27, 0x20, 0x62, 0x88, 0x47, 0x00, 0x00, 0x04,
 ];
-/// Primary 80 charging, secondary 60, case 40, then twelve zero bytes.
+/// Primary 80 charging, secondary 60, case 70 charging as `HEADER` reads it, then twelve zero bytes.
 pub(crate) const PAYLOAD: [u8; SEALED_LEN] =
-    [0x00, 0xd0, 0x3c, 0x28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    [0x00, 0xd0, 0x3c, 0xc6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 /// The level of the primary bud, or of a headset, in `PAYLOAD`.
 pub(crate) const PRIMARY_LEVEL: u8 = 80;
 /// The charging bit of a bud's battery byte.

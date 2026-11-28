@@ -15,7 +15,9 @@ use super::support::bluez::{Call, DeviceMethod};
 use super::support::rig::{Device, Rig};
 use super::support::sleep::logged;
 use super::support::{HANG_LIMIT, pause, wait_for};
-use super::tests::{CASE_AT, LOW_CASE_HEADER, QUIET, filled, picked, wait_intake};
+use super::tests::{
+    CASE_AT, LOW_CASE_HEADER, LOW_CASE_PAYLOAD, QUIET, filled, picked, wait_intake,
+};
 
 const BOTH_OUT_HEADER: [u8; HEADER_LEN] = [
     0x07, 0x19, 0x01, 0x27, 0x20, 0x20, 0x88, 0x47, 0x00, 0x00, 0x04,
@@ -220,7 +222,7 @@ fn disconnect_sources_hold_auto_connect_until_the_case() {
 fn marked_out() -> Advert {
     let mut header = BOTH_OUT_HEADER;
     header[CASE_AT] = LOW_CASE_HEADER[CASE_AT];
-    ours(header, PAYLOAD)
+    ours(header, LOW_CASE_PAYLOAD)
 }
 
 fn wear_pods(rig: &mut Rig) -> Device {

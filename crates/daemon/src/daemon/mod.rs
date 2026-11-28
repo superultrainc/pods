@@ -2,6 +2,7 @@
 
 mod audio;
 mod bluez;
+mod case_file;
 mod dbus;
 mod dictation;
 mod hub;
@@ -32,6 +33,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::task::Poll;
 
+use pods_core::case_memory::CaseMemory;
 use pods_core::link::SavedKeys;
 use pods_core::prefs::Prefs;
 use pods_core::status::to_status_line;
@@ -84,6 +86,8 @@ struct Startup {
     loaded: Prefs,
     keys_file: PathBuf,
     stored: Option<SavedKeys>,
+    case_file: PathBuf,
+    case: Option<CaseMemory>,
 }
 
 /// Claims the daemon lock, then loads startup settings and keys off the async runtime.
@@ -91,16 +95,20 @@ async fn claim_and_load(paths: &Paths) -> Result<(File, Startup), ExitCode> {
     let lock = claim(&paths.socket).await?;
     let settings = paths.state_file.with_file_name(prefs::FILE_NAME);
     let keys_file = paths.state_file.with_file_name(keys::FILE_NAME);
+    let case_file = paths.state_file.with_file_name(case_file::FILE_NAME);
     let old_conf = paths.old_conf.clone();
     let startup = spawn_blocking(move || {
         let legacy = legacy_conf::LegacyConf::new(old_conf.as_deref());
         let loaded = prefs::load(&settings, &legacy);
         let stored = keys::load(&keys_file, &legacy);
+        let case = case_file::load(&case_file);
         Startup {
             settings,
             loaded,
             keys_file,
             stored,
+            case_file,
+            case,
         }
     })
     .await
@@ -146,6 +154,7 @@ async fn serve(paths: Paths) -> ExitCode {
     let (keys, pairs) = keys::queue();
     let (monitor, monitor_wanted) = watch::channel(false);
     let (system_bus, sleep_bus) = watch::channel(None);
+    let (case, case_changes) = watch::channel(startup.case);
     let driver = tokio::spawn(link::drive(
         hub.clone(),
         inputs,
@@ -159,6 +168,7 @@ async fn serve(paths: Paths) -> ExitCode {
             keys,
             media: media_requests,
             monitor,
+            case,
             mic: mic_requests,
             mic_reader,
             dictation: dictation::Outlet::new(connector_on(ATT_PSM)),
@@ -190,6 +200,7 @@ async fn serve(paths: Paths) -> ExitCode {
     let follow = tokio::spawn(state_file::follow(updates, file.clone(), failures));
     let prefs_writer = tokio::spawn(prefs::follow(prefs_changes, startup.settings));
     let keys_writer = tokio::spawn(keys::follow(pairs, startup.keys_file, startup.stored));
+    let case_writer = tokio::spawn(case_file::follow(case_changes, startup.case_file));
     // After the bind, so a missing or slow bus never delays the socket or the state file.
     let bus = tokio::spawn(session_bus(hub.clone(), link.clone(), media_queue));
     let watcher = tokio::spawn(bluez::watch(link.clone(), watcher_requests, monitor_wanted));
@@ -210,13 +221,16 @@ async fn serve(paths: Paths) -> ExitCode {
     }
     remove_state_file(&file).await;
     // Last: it returns once the stopped driver's sender is gone and the final change is written.
-    if let Err(error) = prefs_writer.await {
-        log(&format!("prefs: the writer ended: {error}"));
-    }
-    if let Err(error) = keys_writer.await {
-        log(&format!("keys: the writer ended: {error}"));
-    }
+    finish_writer("prefs", prefs_writer).await;
+    finish_writer("keys", keys_writer).await;
+    finish_writer("case", case_writer).await;
     code
+}
+
+async fn finish_writer(name: &str, writer: JoinHandle<()>) {
+    if let Err(error) = writer.await {
+        log(&format!("{name}: the writer ended: {error}"));
+    }
 }
 
 async fn stop_bus(task: JoinHandle<()>) {

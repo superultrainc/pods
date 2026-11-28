@@ -1,5 +1,6 @@
 //! A driver on its own thread, so a test calls `submit` from any runtime and blocks on the pods.
 
+mod case;
 mod driver;
 mod failures;
 mod ladders;
@@ -41,6 +42,7 @@ pub(in crate::daemon) fn unread_outlets() -> Outlets {
     let (keys, _unstored) = keys::queue();
     let (media, _unread) = media::queue();
     let (monitor, _unwatched) = watch::channel(false);
+    let (case, _unkept) = watch::channel(None);
     let (mic, _unread) = watch::channel(crate::daemon::mic::Request::CLOSE);
     Outlets {
         notices,
@@ -49,6 +51,7 @@ pub(in crate::daemon) fn unread_outlets() -> Outlets {
         keys,
         media,
         monitor,
+        case,
         mic,
         mic_reader: watch::channel(None).1,
         dictation: dictation::Outlet::new(refusing()),

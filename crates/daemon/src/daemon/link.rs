@@ -11,6 +11,7 @@ use std::task::Poll;
 use std::thread;
 use std::time::Duration;
 
+use pods_core::case_memory::{self, CaseMemory};
 use pods_core::command::{Command, Outcome};
 use pods_core::link::{
     Action, Call, DeviceAction, End, Event, Machine, Phase, STATE_POPULATED_LINE, SavedKeys,
@@ -36,7 +37,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use zeroize::Zeroizing;
 
 use super::hub::Hub;
-use super::{MAX_CONNECTIONS, audio, dictation, keys, log, media, mic, notify, sleep};
+use super::{MAX_CONNECTIONS, audio, case_file, dictation, keys, log, media, mic, notify, sleep};
 pub(super) use reader::Open;
 
 /// From aacp.rs in librepods-org/librepods pull request 655; a connect waits this long at most.
@@ -115,6 +116,8 @@ pub(super) struct Outlets {
     pub(super) media: media::Outlet,
     /// Whether the advert monitor is wanted; a watch, so the latest is never dropped, and each `true` registers it anew.
     pub(super) monitor: watch::Sender<bool>,
+    /// The last case reading and its device, which the case file keeps for the next start.
+    pub(super) case: watch::Sender<Option<CaseMemory>>,
     /// The latest source request; a watch, so turns of the setting while an open hangs never drop the last.
     pub(super) mic: watch::Sender<mic::Request>,
     /// The resync handle of the source the adapter has open.
@@ -512,7 +515,8 @@ impl Driver {
     }
 
     /// Publishes preferences and state only when each changes.
-    fn publish(&self, next: State) {
+    fn publish(&self, mut next: State) {
+        self.keep_case(&mut next);
         let prefs = Prefs::of(&next);
         self.outlets.prefs.send_if_modified(|kept| {
             let changed = *kept != prefs;
@@ -522,6 +526,23 @@ impl Driver {
             changed
         });
         self.hub.publish(next);
+    }
+
+    /// A link that came up while the buds are worn reads no case, so a fresh kept reading of the same device fills it.
+    fn keep_case(&self, next: &mut State) {
+        let device = self.machine.active_device().or(next.advert_device);
+        let now = case_file::unix_now();
+        self.outlets.case.send_if_modified(|kept| {
+            if let Some(memory) = kept.as_ref() {
+                memory.restore(next, device, now);
+            }
+            let remembered = case_memory::remember(kept.as_ref(), next.batteries.case, device, now);
+            let changed = remembered.is_some();
+            if changed {
+                *kept = remembered;
+            }
+            changed
+        });
     }
 
     fn route_effects(&mut self, effects: Vec<Effect>) {

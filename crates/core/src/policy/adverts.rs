@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use pods_proto::addr::BdAddr;
-use pods_proto::battery::BatteryReport;
+use pods_proto::battery::{BatteryReport, Charge};
 use pods_proto::keys::ProximityKeys;
 use pods_proto::model::{Product, product};
 use pods_proto::proximity::{self, ADVERT_LEN, ConnectionState, Lid};
@@ -14,6 +14,8 @@ use crate::state::{AdvertIntake, LidState, State};
 
 const CONNECT_COOLDOWN_MS: u64 = 30_000;
 const MANUAL_HOLD_CLEAR_MS: u64 = 10_000;
+/// One step of the clear case nibble.
+const PERCENT_PER_TENTH: u8 = 10;
 
 /// An advert as BlueZ reported it: where it came from, and the first `ADVERT_LEN` bytes after Apple's company identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,16 +176,21 @@ fn read(
         headset,
     );
     let mut both_charging = false;
+    let mut exact_case = false;
     if let Ok(report) = decrypted {
         both_charging = [report.batteries.left, report.batteries.right]
             .into_iter()
             .all(|charge| charge.is_some_and(|charge| charge.charging));
+        exact_case = report.batteries.case.is_some();
         state.batteries.apply(&report);
         state.primary = report.primary.or(state.primary);
     }
     // A headset has no case, and its nibble reads 0 rather than the unknown 15.
-    if !headset && advert.case.is_some() {
-        state.batteries.case = advert.case;
+    if !headset
+        && !exact_case
+        && let Some(tenths) = advert.case
+    {
+        state.batteries.case = Some(coarse_case(state.batteries.case, tenths));
     }
     state.ear = advert.ear;
     state.lid_state = match advert.lid {
@@ -193,6 +200,17 @@ fn read(
     };
     let in_case = advert.this_pod_in_case && (advert.lid == Lid::Closed || both_charging);
     Some((in_case, advert.connection))
+}
+
+/// The clear nibble reads the case to ten percent, so a held reading less than ten away keeps its level and takes only the charging flag.
+fn coarse_case(held: Option<Charge>, tenths: Charge) -> Charge {
+    match held {
+        Some(held) if held.level.abs_diff(tenths.level) < PERCENT_PER_TENTH => Charge {
+            charging: tenths.charging,
+            ..held
+        },
+        Some(_) | None => tenths,
+    }
 }
 
 #[cfg(test)]

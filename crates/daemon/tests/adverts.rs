@@ -44,6 +44,9 @@ mod tests {
     pub(super) const LOW_CASE_HEADER: [u8; HEADER_LEN] = [
         0x07, 0x19, 0x01, 0x27, 0x20, 0x62, 0x88, 0x01, 0x00, 0x00, 0x04,
     ];
+    /// `PAYLOAD` with the case at 10 percent and not charging, as `LOW_CASE_HEADER` reads it.
+    pub(super) const LOW_CASE_PAYLOAD: [u8; SEALED_LEN] =
+        [0x00, 0xd0, 0x3c, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     /// The primary byte of 75 percent and charging.
     const PRIMARY_75_CHARGING: u8 = 0xcb;
     const PRIMARY_AT: usize = 1;
@@ -411,11 +414,11 @@ mod tests {
     #[test]
     fn a_low_case_in_an_advert_sends_one_notice() {
         let rig = listening();
-        let low = ours(LOW_CASE_HEADER, PAYLOAD);
+        let low = ours(LOW_CASE_HEADER, LOW_CASE_PAYLOAD);
         let advertiser = rig.bluez().advertise(&low.address, &low.data);
         let calls = rig.omarchy().wait_calls(1, HANG_LIMIT);
         assert_eq!(calls, [low_battery_notice("Case", 10)]);
-        let mut payload = PAYLOAD;
+        let mut payload = LOW_CASE_PAYLOAD;
         payload[PRIMARY_AT] = PRIMARY_75_CHARGING;
         advertiser.update(&ours(LOW_CASE_HEADER, payload).data);
         rig.wait_status("the next advert", |status| status["left"]["level"] == 75);
@@ -440,7 +443,7 @@ mod tests {
         });
         // BlueZ sends a monitor no advert until it has read and activated it.
         rig.bluez().wait_monitors(1, HANG_LIMIT);
-        advertiser.update(&ours(LOW_CASE_HEADER, PAYLOAD).data);
+        advertiser.update(&ours(LOW_CASE_HEADER, LOW_CASE_PAYLOAD).data);
         rig.wait_status("an advert after the power cycle", |status| {
             status["case"]["level"] == 10
         });
