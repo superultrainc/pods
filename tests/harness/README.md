@@ -73,9 +73,10 @@ await() {
 
 A negative control runs the released `Service.qml` of 1.3.6, the last release
 of the earlier Omarchy plugin, before Pods restarted its version numbers at 1.0.
-This repository's history does not hold it, so this arm is only for someone
-who already has those files. Copy `Service.qml` and `Model.js` from a machine
-that still runs 1.3.6 into a directory of your own and point `old` at it:
+This repository's history does not hold that release, so this arm is only for
+someone who already has its `Service.qml` and `Model.js`. Copy them from a
+machine that still runs 1.3.6 into a directory of your own and point `old` at
+it:
 
 ```bash
 old=/path/to/1.3.6 # holds Service.qml and Model.js
