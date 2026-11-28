@@ -47,7 +47,7 @@ Item {
   readonly property string stateDirectory: stateHome + "/pods"
   readonly property string statePath: stateDirectory + "/status.json"
   readonly property bool hasAirPods: daemonReachable && connected
-  // Battery keeps arriving over BLE while the audio link is down, so it is not gated on connected.
+  // Battery keeps arriving over BLE while the AAP control link is down, so it is not gated on connected.
   readonly property bool hasBattery: daemonReachable
     && (isHeadset
       ? headsetBattery.level !== Model.LEVEL_UNKNOWN

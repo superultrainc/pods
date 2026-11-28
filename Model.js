@@ -16,10 +16,10 @@ var EAR_DISABLED = 2
 // Highest schema_version this panel knows how to read.
 var SUPPORTED_SCHEMA = 1
 
-// Level the daemon reports when a pod or the case has not been heard from.
+// The daemon writes level 0, available false, when unheard; the panel uses -1 for that and for an absent member.
 var LEVEL_UNKNOWN = -1
 
-// noise_mode before the daemon has identified the device.
+// The panel's noise_mode when the document has none; the daemon starts at Off, 0.
 var NOISE_UNKNOWN = -1
 
 // A bud or the headphones at or below this, and not charging, reads as low.
@@ -176,7 +176,7 @@ function utf8Length(text) {
 //  "right":{"available":true,"charging":true,"in_ear":false,"level":100},
 //  "schema_version":1,"supports_adaptive":true,"supports_conversational_awareness":true,
 //  "supports_noise_control":true,"supports_noise_off":false,"supports_one_bud_anc":true}
-// A headset (AirPods Max) instead sends "is_headset":true and "headset":{"available":true,"charging":false,"level":100}, with no pods and no case.
+// A headset (AirPods Max) sends "is_headset":true and "headset":{"available":true,"charging":false,"level":100}; the pod and case members are still written.
 function parseStatus(raw) {
   var status = defaultStatus()
   if (utf8Length(String(raw || "")) > MAX_STATUS_BYTES) {
