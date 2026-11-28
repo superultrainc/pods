@@ -1,14 +1,26 @@
 //! Support tests: the case file read at start and written on each new reading, inside a temporary directory.
 
 use std::fs;
+use std::path::Path;
+use std::time::Duration;
 
 use pods_core::case_memory::CaseMemory;
 use pods_proto::addr::BdAddr;
 use pods_proto::battery::Charge;
 use tokio::sync::watch;
+use tokio::time::{Instant, sleep, sleep_until};
 
 use super::{FILE_NAME, follow, load};
 use crate::daemon::paused::on_paused_clock;
+
+/// `RETRY_PAUSE`, written out so a drifted pause goes red.
+const RETRY_PAUSE: Duration = Duration::from_millis(2000);
+
+/// Inside the pause, when the directory standing at the file's path is taken away.
+const REPAIRED_AFTER: Duration = Duration::from_millis(500);
+
+/// The paused clock's step, so the write is seen on neither side of the pause.
+const TICK: Duration = Duration::from_millis(1);
 
 fn memory(level: u8) -> CaseMemory {
     CaseMemory {
@@ -38,7 +50,7 @@ fn each_new_reading_is_written_and_read_back_at_the_next_start() {
         let (kept, changes) = watch::channel(None);
         let follower = tokio::spawn(follow(changes, path.clone(), None));
         kept.send_replace(Some(memory(83)));
-        tokio::task::yield_now().await;
+        holds(&path, memory(83)).await;
         kept.send_replace(Some(memory(84)));
         drop(kept);
         follower.await.unwrap();
@@ -59,4 +71,52 @@ fn a_reading_sent_before_the_writer_starts_is_written() {
         follower.await.unwrap();
         assert_eq!(load(&path), Some(memory(84)));
     });
+}
+
+#[test]
+fn the_memory_already_written_is_not_written_again() {
+    on_paused_clock(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let loaded = Some(memory(83));
+        let (kept, changes) = watch::channel(loaded);
+        let follower = tokio::spawn(follow(changes, path.clone(), loaded));
+        kept.send_replace(loaded);
+        drop(kept);
+        follower.await.unwrap();
+        assert!(!path.exists(), "the loaded memory was written again");
+    });
+}
+
+#[test]
+fn a_failed_write_is_tried_again_the_retry_pause_after() {
+    on_paused_clock(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        // A directory at the file's path fails every write until it is gone.
+        fs::create_dir(&path).unwrap();
+        let (kept, changes) = watch::channel(None);
+        let follower = tokio::spawn(follow(changes, path.clone(), None));
+        let tried = Instant::now();
+        kept.send_replace(Some(memory(83)));
+        sleep(REPAIRED_AFTER).await;
+        fs::remove_dir(&path).unwrap();
+        sleep_until(tried + RETRY_PAUSE - TICK).await;
+        assert!(!path.exists(), "written before the pause ended");
+        sleep_until(tried + RETRY_PAUSE + TICK).await;
+        assert_eq!(
+            load(&path),
+            Some(memory(83)),
+            "not written once the pause ended"
+        );
+        drop(kept);
+        follower.await.unwrap();
+    });
+}
+
+/// Waits on the paused clock until the file at `path` reads back `wanted`.
+async fn holds(path: &Path, wanted: CaseMemory) {
+    while load(path) != Some(wanted) {
+        sleep(TICK).await;
+    }
 }

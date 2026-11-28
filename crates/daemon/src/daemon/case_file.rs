@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use pods_core::case_memory::{self, CaseMemory};
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
+use tokio::time::timeout;
 
+use super::owner_file::Failures;
+use super::prefs::RETRY_PAUSE;
 use super::{log, owner_file};
 
 pub(super) const FILE_NAME: &str = "case.json";
@@ -36,21 +39,35 @@ pub(super) fn unix_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// Writes each memory that differs from `written`, the one loaded at start; a lost write is logged and not retried.
+/// Writes each memory that differs from `written`, the one loaded at start, a failed one again every `RETRY_PAUSE`; once the driver drops the sender it makes one last try and returns.
 pub(super) async fn follow(
     mut changes: watch::Receiver<Option<CaseMemory>>,
     path: PathBuf,
     mut written: Option<CaseMemory>,
 ) {
+    let mut failures = Failures::new(format!("case: {} is written again", path.display()));
     loop {
-        let open = changes.changed().await.is_ok();
+        let open = if failures.failing() {
+            // The owed memory waits out the pause, unless a newer one or the stop comes first.
+            timeout(RETRY_PAUSE, changes.changed())
+                .await
+                .unwrap_or(Ok(()))
+                .is_ok()
+        } else {
+            changes.changed().await.is_ok()
+        };
         let latest = *changes.borrow_and_update();
         if let Some(memory) = latest.filter(|memory| Some(*memory) != written) {
             let target = path.clone();
             let text = case_memory::render(&memory);
             match spawn_blocking(move || owner_file::write(&target, text.as_bytes())).await {
-                Ok(Ok(())) => written = Some(memory),
-                Ok(Err(step)) => log(&format!("case: cannot write {}: {step}", path.display())),
+                Ok(result) => {
+                    if result.is_ok() {
+                        written = Some(memory);
+                    }
+                    let unsaved = |step| format!("case: cannot write {}: {step}", path.display());
+                    failures.note(result.map_err(unsaved));
+                }
                 Err(error) => log(&format!("case: the write did not finish: {error}")),
             }
         }

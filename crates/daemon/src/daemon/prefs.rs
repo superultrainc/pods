@@ -17,7 +17,7 @@ pub(super) const FILE_NAME: &str = "settings.json";
 const UNREADABLE: &str = "prefs: settings unreadable, defaults used";
 
 /// A repair (space freed, a path fixed) is a person's seconds, and one small write per pause costs nothing.
-const RETRY_PAUSE: Duration = Duration::from_secs(2);
+pub(super) const RETRY_PAUSE: Duration = Duration::from_secs(2);
 
 /// A save that failed, worded as the journal shows it.
 #[derive(Debug, PartialEq)]
