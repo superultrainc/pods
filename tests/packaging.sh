@@ -266,6 +266,17 @@ printf 'header\nheader\nCargo.lock registry digest: \n' > "$generated"
 expect_error 'could not compute registry digest for' env PATH="$generator/digest-stub:$PATH" \
     "$generator/packaging/third-party-licenses.sh" --check
 expect_error 'listed no manifest paths for' "${fake_cargo[@]}" FAKE_CARGO_NO_METADATA=1 "$generator/packaging/third-party-licenses.sh"
+mkdir -- "$generator/sort-stub"
+cat > "$generator/sort-stub/sort" <<'STUB'
+#!/bin/sh
+set -eu
+output=$("$FAKE_REAL_SORT" "$@")
+[ -z "$output" ] || printf '%s\n' "$output"
+case $output in */LICENSE-MIT*) exit 3 ;; esac
+STUB
+chmod 0755 -- "$generator/sort-stub/sort"
+expect_error 'could not list licence files in' "${fake_cargo[@]}" PATH="$generator/sort-stub:$generator/cargo-stub:$PATH" \
+    FAKE_REAL_SORT="$(command -v sort)" "$generator/packaging/third-party-licenses.sh"
 
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
 expect_error 'missing executable' "$install" --binary "$fixture/no-such-binary"

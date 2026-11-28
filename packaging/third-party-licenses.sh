@@ -95,16 +95,17 @@ crate_dir() {
 
 licence_files() {
     local dir=$1 file
+    # Called only through a command substitution, so these options stay local to it.
     shopt -s nocaseglob nullglob
     for file in "$dir"/{licen[cs]e,copying,copyright,unlicense,notice}*; do
         if [[ -f $file ]]; then printf '%s\n' "$file"; fi
-    done | sort -u
-    shopt -u nocaseglob nullglob
+    done | sort -u || fail "could not list licence files in $dir"
 }
 
 write_crate() {
-    local name=$1 version=$2 expression=$3 dir file found=0
+    local name=$1 version=$2 expression=$3 dir files file found=0
     dir=$(crate_dir "$name" "$version")
+    files=$(licence_files "$dir")
     printf '\n================================================================\n'
     printf '%s %s (%s)\n' "$name" "$version" "$expression"
     printf '================================================================\n'
@@ -113,7 +114,7 @@ write_crate() {
         found=1
         printf '\n----- %s -----\n\n' "${file##*/}"
         cat -- "$file"
-    done <<< "$(licence_files "$dir")"
+    done <<< "$files"
     ((found)) || fail "no licence file in $dir"
 }
 
