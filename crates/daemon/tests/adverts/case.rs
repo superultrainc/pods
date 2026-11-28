@@ -3,11 +3,12 @@
 use std::fs;
 use std::time::Duration;
 
-use pods_core::case_memory::{self, CaseMemory, TTL_SECS};
+use pods_core::case_memory::{self, CaseMemory, RENEW_SECS, TTL_SECS};
 use pods_fake::Profile;
+use pods_proto::addr::BdAddr;
 use pods_proto::battery::Charge;
-use pods_samples::CASE;
 use pods_samples::advert::{HEADER_LEN, SEALED_LEN};
+use pods_samples::{CASE, LEFT};
 
 use super::support::advert::{HEADER, keyed, ours};
 use super::support::rig::Rig;
@@ -29,6 +30,16 @@ const NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
 /// The case unknown again, with the primary bud at 75 and charging.
 const PRIMARY_75_NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
     [0x00, 0xcb, 0x3c, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// The case percent of `EXACT_83_PAYLOAD`.
+const EXACT_83: Charge = Charge {
+    level: 83,
+    charging: false,
+};
+/// Older than `RENEW_SECS` and well inside the hour.
+const DUE_AGE_SECS: u64 = 2 * RENEW_SECS;
+/// Young enough to stay under `RENEW_SECS` for the whole test.
+const YOUNG_AGE_SECS: u64 = RENEW_SECS / 2;
 
 /// The rig waits for the socket, advert intake and first status with the restored case.
 const WAITS_BEFORE_RESTORE: u64 = 3;
@@ -166,9 +177,7 @@ fn a_restored_case_stays_on_show_past_the_hour() {
         },
         seen: unix_now() - (TTL_SECS - INSIDE_THE_HOUR_SECS),
     };
-    let path = rig.session().case_file();
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, case_memory::render(&kept)).unwrap();
+    seed(&rig, &kept);
     rig.start();
     wait_intake(&rig, "listening");
     let no_case = ours(nibble_header(NO_NIBBLE), NO_CASE_PAYLOAD);
@@ -201,4 +210,95 @@ fn a_case_percent_over_the_link_is_kept_in_case_json() {
         text.contains(&wanted).then_some(())
     });
     rig.finish();
+}
+
+/// Writes `kept` to `case.json` before the daemon starts.
+fn seed(rig: &Rig, kept: &CaseMemory) {
+    let path = rig.session().case_file();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, case_memory::render(kept)).unwrap();
+}
+
+/// Seeds `reading` of `device` dated `age_secs` ago, lets `send` bring the same reading, stops the daemon and returns the seeded and saved records.
+fn renewal(
+    rig: &mut Rig,
+    device: BdAddr,
+    reading: Charge,
+    age_secs: u64,
+    send: impl FnOnce(&Rig),
+) -> (CaseMemory, CaseMemory) {
+    let kept = CaseMemory {
+        device,
+        charge: reading,
+        seen: unix_now().saturating_sub(age_secs),
+    };
+    seed(rig, &kept);
+    rig.start();
+    send(rig);
+    assert!(rig.stop(HANG_LIMIT).success());
+    let text = fs::read_to_string(rig.session().case_file()).unwrap();
+    (kept, case_memory::parse(&text).unwrap())
+}
+
+/// Sends the exact 83 in an advert and waits for the status it makes.
+fn send_exact_83(rig: &Rig) {
+    wait_intake(rig, "listening");
+    let exact = ours(nibble_header(NIBBLE_80), EXACT_83_PAYLOAD);
+    let _advertiser = rig.bluez().advertise(&exact.address, &exact.data);
+    rig.wait_status("the exact 83 in an advert", |status| {
+        status["left"]["level"] == 80 && status["case"]["level"] == 83
+    });
+}
+
+fn advert_renewal(age_secs: u64) -> (CaseMemory, CaseMemory) {
+    let mut rig = keyed();
+    let device = rig.add_pods(Profile::default());
+    rig.session().store_sample_keys(Some(device.address));
+    let records = renewal(&mut rig, device.address, EXACT_83, age_secs, send_exact_83);
+    rig.finish();
+    records
+}
+
+fn link_renewal(age_secs: u64) -> (CaseMemory, CaseMemory) {
+    let mut rig = Rig::new();
+    let device = rig.add_pods(Profile::default());
+    let linked = Charge {
+        level: CASE.level,
+        charging: CASE.charging,
+    };
+    let records = renewal(&mut rig, device.address, linked, age_secs, |rig| {
+        rig.link_up(&device);
+        // The bud levels come in the same battery report as the case.
+        rig.wait_status("the linked batteries", |status| {
+            status["left"]["level"] == LEFT.level
+        });
+    });
+    rig.finish();
+    records
+}
+
+#[test]
+fn the_same_exact_advert_dates_a_due_record_again() {
+    let (kept, saved) = advert_renewal(DUE_AGE_SECS);
+    assert!(saved.seen > kept.seen, "not dated again: {saved:?}");
+    assert_eq!(saved.charge, kept.charge);
+}
+
+#[test]
+fn the_same_exact_advert_leaves_a_young_record_as_it_was() {
+    let (kept, saved) = advert_renewal(YOUNG_AGE_SECS);
+    assert_eq!(saved, kept);
+}
+
+#[test]
+fn the_same_linked_case_dates_a_due_record_again() {
+    let (kept, saved) = link_renewal(DUE_AGE_SECS);
+    assert!(saved.seen > kept.seen, "not dated again: {saved:?}");
+    assert_eq!(saved.charge, kept.charge);
+}
+
+#[test]
+fn the_same_linked_case_leaves_a_young_record_as_it_was() {
+    let (kept, saved) = link_renewal(YOUNG_AGE_SECS);
+    assert_eq!(saved, kept);
 }
