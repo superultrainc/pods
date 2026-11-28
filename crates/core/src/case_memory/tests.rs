@@ -3,7 +3,7 @@
 use pods_proto::addr::BdAddr;
 use pods_proto::battery::Charge;
 
-use super::{CaseMemory, CaseMemoryError, TTL_SECS, parse, remember, render};
+use super::{CaseMemory, CaseMemoryError, RENEW_SECS, TTL_SECS, parse, remember, render};
 use crate::state::State;
 
 const SEEN: u64 = 1_795_000_000;
@@ -80,28 +80,80 @@ fn a_fresh_memory_of_the_same_device_fills_only_a_blank_case() {
 }
 
 #[test]
-fn a_new_reading_is_kept_and_the_same_one_keeps_its_first_time() {
-    let later = SEEN + 600;
+fn a_steady_reading_is_dated_again_every_renewal() {
+    let later = SEEN + 60;
+    let renewed = SEEN + RENEW_SECS;
+    let expired = SEEN + TTL_SECS + 1;
     let rows = [
         (
             "nothing kept",
             None,
-            Some(charge(83, false)),
+            charge(83, false),
             Some(ours()),
+            SEEN,
             Some(kept()),
         ),
         (
-            "the same reading",
+            "the same reading, a minute on",
             Some(kept()),
-            Some(charge(83, false)),
+            charge(83, false),
             Some(ours()),
+            later,
             None,
         ),
         (
+            "the same reading, a renewal on",
+            Some(kept()),
+            charge(83, false),
+            Some(ours()),
+            renewed,
+            Some(CaseMemory {
+                seen: renewed,
+                ..kept()
+            }),
+        ),
+        (
+            "the same reading, past the hour",
+            Some(kept()),
+            charge(83, false),
+            Some(ours()),
+            expired,
+            Some(CaseMemory {
+                seen: expired,
+                ..kept()
+            }),
+        ),
+        (
+            "the same reading, the clock behind the memory",
+            Some(kept()),
+            charge(83, false),
+            Some(ours()),
+            SEEN - 1,
+            Some(CaseMemory {
+                seen: SEEN - 1,
+                ..kept()
+            }),
+        ),
+    ];
+    for (row, held, reading, device, now, wanted) in rows {
+        assert_eq!(
+            remember(held.as_ref(), reading, device, now),
+            wanted,
+            "{row}"
+        );
+    }
+}
+
+#[test]
+fn a_new_reading_or_device_is_kept_and_no_device_keeps_nothing() {
+    let later = SEEN + 60;
+    let rows = [
+        (
             "a new level",
             Some(kept()),
-            Some(charge(84, false)),
+            charge(84, false),
             Some(ours()),
+            later,
             Some(CaseMemory {
                 charge: charge(84, false),
                 seen: later,
@@ -111,8 +163,9 @@ fn a_new_reading_is_kept_and_the_same_one_keeps_its_first_time() {
         (
             "now charging",
             Some(kept()),
-            Some(charge(83, true)),
+            charge(83, true),
             Some(ours()),
+            later,
             Some(CaseMemory {
                 charge: charge(83, true),
                 seen: later,
@@ -122,26 +175,30 @@ fn a_new_reading_is_kept_and_the_same_one_keeps_its_first_time() {
         (
             "another device",
             Some(kept()),
-            Some(charge(83, false)),
+            charge(83, false),
             Some(theirs()),
+            later,
             Some(CaseMemory {
                 device: theirs(),
                 seen: later,
                 ..kept()
             }),
         ),
-        ("no reading", Some(kept()), None, Some(ours()), None),
         (
             "no device",
             Some(kept()),
-            Some(charge(84, false)),
+            charge(84, false),
             None,
+            later,
             None,
         ),
     ];
-    for (row, held, case, device, wanted) in rows {
-        let now = if held.is_some() { later } else { SEEN };
-        assert_eq!(remember(held.as_ref(), case, device, now), wanted, "{row}");
+    for (row, held, reading, device, now, wanted) in rows {
+        assert_eq!(
+            remember(held.as_ref(), reading, device, now),
+            wanted,
+            "{row}"
+        );
     }
 }
 
