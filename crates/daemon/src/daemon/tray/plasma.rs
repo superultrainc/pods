@@ -1,13 +1,17 @@
 //! Whether a Plasma panel or the Plasma system tray holds the Pods widget.
 
 use std::env;
-use std::fs;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
 
 use super::xdg_home;
 
 const PLUGIN: &str = "com.superwhisper.pods";
 /// Where plasmashell keeps every containment and applet of the desktop shell.
 const APPLETS_FILE: &str = "plasma-org.kde.plasma.desktop-appletsrc";
+/// Bounds memory when reading the Plasma desktop layout file.
+const MAX_APPLETS_FILE_BYTES: u64 = 1024 * 1024;
 
 /// An installed widget only shows in Add Widgets, so this reads what the shell actually placed.
 pub(super) async fn widget_placed() -> bool {
@@ -19,11 +23,18 @@ pub(super) async fn widget_placed() -> bool {
     else {
         return false;
     };
-    tokio::task::spawn_blocking(move || {
-        fs::read_to_string(path).is_ok_and(|text| holds_widget(&text))
-    })
-    .await
-    .unwrap_or(false)
+    tokio::task::spawn_blocking(move || read_bounded(&path).is_some_and(|text| holds_widget(&text)))
+        .await
+        .unwrap_or(false)
+}
+
+fn read_bounded(path: &Path) -> Option<String> {
+    let file = File::open(path).ok()?;
+    let mut text = String::new();
+    file.take(MAX_APPLETS_FILE_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
 }
 
 // Sample input: "[Containments][8][Applets][42]\nimmutability=1\nplugin=com.superwhisper.pods\n".
@@ -103,5 +114,20 @@ mod tests {
             [Containments][1][Applets][3][Configuration][General]\nfavorites=a\n\
             [Containments][1][Applets][9]\nplugin=com.superwhisper.pods\n";
         assert!(holds_widget(text));
+    }
+
+    #[test]
+    fn oversized_settings_read_is_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(super::APPLETS_FILE);
+        let pad = "a".repeat(usize::try_from(super::MAX_APPLETS_FILE_BYTES).unwrap() + 128);
+        let body = format!("{pad}\n[Containments][1][Applets][9]\nplugin=com.superwhisper.pods\n");
+        std::fs::write(&path, body).unwrap();
+        let text = super::read_bounded(&path).unwrap();
+        assert_eq!(
+            u64::try_from(text.len()).unwrap(),
+            super::MAX_APPLETS_FILE_BYTES
+        );
+        assert!(!holds_widget(&text));
     }
 }

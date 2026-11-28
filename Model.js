@@ -38,6 +38,8 @@ var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
 var LABEL_HEADPHONES = "Headphones"
+var DEFAULT_NAME = "AirPods"
+var CONNECTED_TEXT = "Connected"
 var NOT_CONNECTED_TEXT = "Not connected"
 var DAEMON_DOWN_GUIDANCE = "Run systemctl --user start podsd to see your AirPods."
 
@@ -102,6 +104,7 @@ function defaultStatus() {
     connected: false,
     deviceName: "",
     modelName: "",
+    modelInt: 0,
     isProSeries: false,
     isHeadset: false,
     supportsNoiseOff: true,
@@ -139,7 +142,7 @@ function podFrom(raw) {
   if (!raw || typeof raw !== "object") return pod
   // available:false means the daemon has stopped hearing from this pod, so its charging and in_ear are stale too.
   if (raw.available !== true) return pod
-  pod.level = intOr(raw.level, LEVEL_UNKNOWN)
+  pod.level = Math.max(LEVEL_UNKNOWN, Math.min(100, intOr(raw.level, LEVEL_UNKNOWN)))
   pod.charging = raw.charging === true
   pod.inEar = raw.in_ear === true
   return pod
@@ -212,6 +215,7 @@ function parseStatus(raw) {
   status.connected = parsed.connected === true
   status.deviceName = String(parsed.device_name || "")
   status.modelName = String(parsed.model_name || "")
+  status.modelInt = intOr(parsed.model_int, 0)
   status.isProSeries = parsed.is_pro_series === true
   // Older daemons send neither key, so this stays false and the pod rows keep drawing.
   status.isHeadset = parsed.is_headset === true

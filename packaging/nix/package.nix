@@ -30,6 +30,7 @@ rustPlatform.buildRustPackage {
     install -d "$plasmoid/contents/ui" "$plasmoid/contents/config"
     install -m644 packaging/plasma-widget/com.superwhisper.pods/metadata.json "$plasmoid"
     install -m644 packaging/plasma-widget/com.superwhisper.pods/contents/ui/{*.qml,*.js} "$plasmoid/contents/ui"
+    install -m644 Model.js "$plasmoid/contents/ui/Model.js"
     install -m644 packaging/plasma-widget/com.superwhisper.pods/contents/config/{main.xml,config.qml} "$plasmoid/contents/config"
     install -Dm644 packaging/systemd/podsd.service "$out/share/systemd/user/podsd.service"
     substituteInPlace "$out/share/systemd/user/podsd.service" \
@@ -45,6 +46,7 @@ rustPlatform.buildRustPackage {
     plasmoid="$out/share/plasma/plasmoids/com.superwhisper.pods"
     test -f "$plasmoid/metadata.json"
     test -f "$plasmoid/contents/ui/main.qml"
+    test -f "$plasmoid/contents/ui/Model.js"
     test -f "$plasmoid/contents/ui/PodsModel.js"
     test -f "$plasmoid/contents/config/main.xml"
     for variant in buds pro max; do

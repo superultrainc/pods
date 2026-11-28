@@ -82,6 +82,7 @@ stage_desktop_assets() {
         install -m 0644 -- "$destination"/icons/pods-*-symbolic.svg "$destination/$extension" &&
         install -m 0644 -- "$source/$plasmoid/metadata.json" "$destination/$plasmoid" &&
         install -m 0644 -- "$source/$plasmoid"/contents/ui/{*.qml,*.js} "$destination/$plasmoid/contents/ui" &&
+        install -m 0644 -- "$destination/plugin/Model.js" "$destination/$plasmoid/contents/ui/Model.js" &&
         install -m 0644 -- "$source/$plasmoid"/contents/config/{main.xml,config.qml} "$destination/$plasmoid/contents/config"
 }
 

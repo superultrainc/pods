@@ -6,6 +6,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
+import "Model.js" as Model
 import "PodsModel.js" as PodsModel
 
 Item {
@@ -14,12 +15,12 @@ Item {
     required property var applet
 
     readonly property var status: full.applet.status
-    readonly property var batteryRows: PodsModel.batteryRows(status)
-    readonly property var modes: PodsModel.availableModes(status)
+    readonly property var batteryRows: PodsModel.batteryRows(Model, status)
+    readonly property var modes: PodsModel.availableModes(Model, status)
     readonly property bool showSwitches: status.connected
         && (status.supportsConversationalAwareness || status.supportsOneBudANC)
     readonly property bool showEar: PodsModel.showsEarDetection(status)
-    readonly property var earOptions: PodsModel.earOptions(status.isHeadset)
+    readonly property var earOptions: Model.earChoices(status.isHeadset)
     // The system tray already draws an applet header with the icon; avoid doubling it there.
     readonly property bool inTray: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading) !== 0
     // Waits this long after the slider stops so a drag sends one change, not twenty.
@@ -47,7 +48,7 @@ Item {
                 visible: !full.inTray
                 Layout.preferredWidth: Kirigami.Units.iconSizes.large
                 Layout.preferredHeight: Kirigami.Units.iconSizes.large
-                source: PodsModel.iconName(full.status)
+                source: PodsModel.iconName(Model, full.status)
                 fallback: "audio-headphones-symbolic"
                 opacity: full.applet.daemonUp && full.status.connected ? 1 : 0.5
             }
@@ -60,7 +61,7 @@ Item {
                     Layout.fillWidth: true
                     level: 3
                     type: Kirigami.Heading.Type.Primary
-                    text: full.applet.daemonUp ? PodsModel.displayName(full.status) : PodsModel.DEFAULT_NAME
+                    text: full.applet.daemonUp ? PodsModel.displayName(Model, full.status) : Model.DEFAULT_NAME
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
@@ -93,7 +94,7 @@ Item {
         PlasmaComponents3.Label {
             Layout.fillWidth: true
             visible: !full.applet.daemonUp
-            text: PodsModel.DAEMON_DOWN_GUIDANCE
+            text: Model.DAEMON_DOWN_GUIDANCE
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
         }
@@ -103,7 +104,7 @@ Item {
             visible: full.batteryRows.length > 0
             level: 4
             type: Kirigami.Heading.Type.Primary
-            text: PodsModel.LABEL_BATTERY
+            text: Model.LABEL_BATTERY
             textFormat: Text.PlainText
         }
 
@@ -126,7 +127,7 @@ Item {
             visible: full.modes.length > 0
             level: 4
             type: Kirigami.Heading.Type.Primary
-            text: PodsModel.LABEL_LISTENING_MODE
+            text: Model.LABEL_LISTENING_MODE
             textFormat: Text.PlainText
         }
 
@@ -135,15 +136,15 @@ Item {
             delegate: ColumnLayout {
                 id: modeRow
                 required property int modelData
-                readonly property bool adaptiveOpen: modelData === PodsModel.NOISE_ADAPTIVE
-                    && full.status.noiseMode === PodsModel.NOISE_ADAPTIVE
+                readonly property bool adaptiveOpen: modelData === Model.NOISE_ADAPTIVE
+                    && full.status.noiseMode === Model.NOISE_ADAPTIVE
                 Layout.fillWidth: true
                 spacing: 0
 
                 PlasmaComponents3.RadioButton {
                     id: modeButton
                     Layout.fillWidth: true
-                    text: PodsModel.noiseModeName(modeRow.modelData)
+                    text: Model.noiseModeName(modeRow.modelData)
                     autoExclusive: false
                     checked: full.status.noiseMode === modeRow.modelData
                     onToggled: {
@@ -164,7 +165,7 @@ Item {
 
                         PlasmaComponents3.Label {
                             Layout.fillWidth: true
-                            text: PodsModel.LABEL_ADAPTIVE_NOISE
+                            text: Model.LABEL_ADAPTIVE_NOISE
                             textFormat: Text.PlainText
                             opacity: 0.7
                         }
@@ -191,7 +192,7 @@ Item {
                         to: PodsModel.ADAPTIVE_MAX
                         // No stepSize: Breeze would draw twenty tick marks; the model snaps instead.
                         value: full.status.adaptiveNoiseLevel
-                        Accessible.name: PodsModel.LABEL_ADAPTIVE_NOISE
+                        Accessible.name: Model.LABEL_ADAPTIVE_NOISE
                         onMoved: sliderTimer.restart()
                         onPressedChanged: if (!pressed) sliderTimer.restart()
 
@@ -213,8 +214,8 @@ Item {
         ToggleRow {
             Layout.fillWidth: true
             visible: full.status.connected && full.status.supportsConversationalAwareness
-            title: PodsModel.LABEL_CONVERSATION_AWARENESS
-            caption: PodsModel.CAPTION_CONVERSATION_AWARENESS
+            title: Model.LABEL_CONVERSATION_AWARENESS
+            caption: Model.CAPTION_CONVERSATION_AWARENESS
             active: full.status.conversationalAwareness
             onToggled: (enabled) => full.applet.setConversationAwareness(enabled)
         }
@@ -222,8 +223,8 @@ Item {
         ToggleRow {
             Layout.fillWidth: true
             visible: full.status.connected && full.status.supportsOneBudANC
-            title: PodsModel.LABEL_ONE_BUD_ANC
-            caption: PodsModel.CAPTION_ONE_BUD_ANC
+            title: Model.LABEL_ONE_BUD_ANC
+            caption: Model.CAPTION_ONE_BUD_ANC
             active: full.status.oneBudANC
             onToggled: (enabled) => full.applet.setOneBudAnc(enabled)
         }
@@ -240,7 +241,7 @@ Item {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                text: PodsModel.LABEL_EAR_DETECTION
+                text: Model.LABEL_EAR_DETECTION
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
             }
@@ -249,11 +250,11 @@ Item {
                 id: earBox
                 model: full.earOptions
                 textRole: "label"
-                currentIndex: PodsModel.earOptionIndex(full.status.isHeadset, full.status.earDetectionBehavior)
-                Accessible.name: PodsModel.LABEL_EAR_DETECTION
+                currentIndex: Model.earChoiceIndex(full.status.earDetectionBehavior, full.status.isHeadset)
+                Accessible.name: Model.LABEL_EAR_DETECTION
                 onActivated: (index) => {
-                    full.applet.setEarDetection(full.earOptions[index].behavior)
-                    currentIndex = Qt.binding(() => PodsModel.earOptionIndex(full.status.isHeadset, full.status.earDetectionBehavior))
+                    full.applet.setEarDetection(full.earOptions[index].sets)
+                    currentIndex = Qt.binding(() => Model.earChoiceIndex(full.status.earDetectionBehavior, full.status.isHeadset))
                 }
             }
         }

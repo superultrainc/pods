@@ -5,13 +5,14 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as Plasma5Support
 import org.kde.kirigami as Kirigami
+import "Model.js" as Model
 import "PodsModel.js" as PodsModel
 
 PlasmoidItem {
     id: root
 
     property bool daemonUp: false
-    property var status: PodsModel.defaultStatus()
+    property var status: Model.defaultStatus()
     // The change the popup already shows, held over polls until the daemon reports it.
     property var pending: null
     property string errorText: ""
@@ -19,8 +20,8 @@ PlasmoidItem {
     // Single slot: a newer change replaces the queued one, which is what a held key or a wheel produces.
     property string queuedCommand: ""
 
-    readonly property var battery: PodsModel.panelBattery(status)
-    readonly property string subtitle: PodsModel.subtitle(daemonUp, status)
+    readonly property var battery: PodsModel.panelBattery(Model, status)
+    readonly property string subtitle: PodsModel.subtitle(Model, daemonUp, status)
     // The same bounds and default as contents/config/main.xml.
     readonly property int minPollSeconds: 1
     readonly property int maxPollSeconds: 60
@@ -32,16 +33,16 @@ PlasmoidItem {
     readonly property int settlePollMs: 400
     readonly property int errorLifetimeMs: 5000
 
-    Plasmoid.icon: PodsModel.iconName(status)
+    Plasmoid.icon: PodsModel.iconName(Model, status)
     Plasmoid.status: {
-        const name = PodsModel.plasmoidStatus(daemonUp, status)
+        const name = PodsModel.plasmoidStatus(Model, daemonUp, status)
         if (name === PodsModel.STATUS_PASSIVE) return PlasmaCore.Types.PassiveStatus
         if (name === PodsModel.STATUS_ATTENTION) return PlasmaCore.Types.NeedsAttentionStatus
         return PlasmaCore.Types.ActiveStatus
     }
 
     toolTipTextFormat: Text.PlainText
-    toolTipMainText: daemonUp ? PodsModel.displayName(status) : PodsModel.DEFAULT_NAME
+    toolTipMainText: daemonUp ? PodsModel.displayName(Model, status) : Model.DEFAULT_NAME
     toolTipSubText: battery.text === "" ? subtitle : subtitle + ", " + battery.text
 
     switchWidth: Kirigami.Units.gridUnit * 12
@@ -74,40 +75,40 @@ PlasmoidItem {
     }
 
     function setMode(mode) {
-        if (mode === status.noiseMode || PodsModel.availableModes(status).indexOf(mode) < 0) return
-        send(PodsModel.modeCommand(mode), "noiseMode", mode)
+        if (mode === status.noiseMode || PodsModel.availableModes(Model, status).indexOf(mode) < 0) return
+        send(PodsModel.modeCommand(Model, mode), "noiseMode", mode)
     }
 
     function cycleMode() {
-        const next = PodsModel.nextMode(status)
-        if (next !== PodsModel.NOISE_UNKNOWN) setMode(next)
+        const next = PodsModel.nextMode(Model, status)
+        if (next !== Model.NOISE_UNKNOWN) setMode(next)
     }
 
     function setAdaptive(level) {
         const snapped = PodsModel.snapAdaptive(level)
         if (snapped === status.adaptiveNoiseLevel) return
-        send(PodsModel.adaptiveCommand(snapped), "adaptiveNoiseLevel", snapped)
+        send(PodsModel.adaptiveCommand(Model, snapped), "adaptiveNoiseLevel", snapped)
     }
 
     function stepAdaptive(steps) {
-        if (!status.connected || status.noiseMode !== PodsModel.NOISE_ADAPTIVE) return
+        if (!status.connected || status.noiseMode !== Model.NOISE_ADAPTIVE) return
         setAdaptive(PodsModel.stepAdaptive(status.adaptiveNoiseLevel, steps))
     }
 
     function setConversationAwareness(on) {
-        send(PodsModel.switchCommand("conversational_awareness", on), "conversationalAwareness", on)
+        send(PodsModel.switchCommand(Model, "conversational_awareness", on), "conversationalAwareness", on)
     }
 
     function setOneBudAnc(on) {
-        send(PodsModel.switchCommand("one_bud_anc", on), "oneBudANC", on)
+        send(PodsModel.switchCommand(Model, "one_bud_anc", on), "oneBudANC", on)
     }
 
     function setEarDetection(behavior) {
-        send(PodsModel.earCommand(behavior), "earDetectionBehavior", behavior)
+        send(PodsModel.earCommand(Model, behavior), "earDetectionBehavior", behavior)
     }
 
     function applyStatus(exitCode, stdout) {
-        const read = PodsModel.readStatus(exitCode, stdout)
+        const read = PodsModel.readStatus(Model, exitCode, stdout)
         const settled = PodsModel.settle(read.status, pending)
         daemonUp = read.daemonUp
         pending = settled.pending
@@ -121,7 +122,7 @@ PlasmoidItem {
             pending = null
             queuedCommand = ""
             settleTimer.stop()
-            errorText = PodsModel.commandFailureText(exitCode, stderr)
+            errorText = PodsModel.commandFailureText(Model, exitCode, stderr)
             errorTimer.restart()
             refresh()
             return

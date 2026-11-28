@@ -12,7 +12,7 @@ literals:
 |---|---|
 | Omarchy | `Model.js` |
 | GNOME | `packaging/gnome-extension/pods@superwhisper.com/shared.js` |
-| Plasma | `packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js` |
+| Plasma | `Model.js` (staged into the widget) |
 | Tray | `crates/daemon/src/daemon/tray/labels.rs` |
 
 A surface column reads `yes` when that surface shows the label as written,

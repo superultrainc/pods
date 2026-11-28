@@ -7,7 +7,7 @@ mod plasma;
 
 use std::collections::HashMap;
 use std::env;
-use std::future::poll_fn;
+use std::future::{Future, poll_fn};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::time::Duration;
@@ -34,15 +34,25 @@ const EXTENSION_UUID: &str = "pods@superwhisper.com";
 const EXTENSION_ACTIVE: f64 = 1.0;
 /// The same lifetime as the GNOME extension's error banner.
 const ERROR_ROW_LIFETIME: Duration = Duration::from_secs(5);
+/// Bounds queued tray outcomes so bursts cannot grow memory without limit.
+const OUTCOME_QUEUE_CAPACITY: usize = 16;
 
-/// A refusal's sentence, or `None` when a command went through.
-type Report = Option<&'static str>;
+/// One submitted command's outcome future, owned and awaited by the tray task.
+type PendingOutcome = Pin<Box<dyn Future<Output = Outcome> + Send>>;
 
-/// Queues a command and reports how it ended to the menu's error row.
-#[derive(Debug, Clone)]
+/// Queues a command and sends its pending outcome to the tray's owned refusal task.
+#[derive(Clone)]
 pub(super) struct Commands {
     hub: Hub,
-    reports: mpsc::UnboundedSender<Report>,
+    outcomes: mpsc::Sender<PendingOutcome>,
+}
+
+impl std::fmt::Debug for Commands {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Commands")
+            .field("hub", &self.hub)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Commands {
@@ -51,17 +61,10 @@ impl Commands {
     }
 
     fn submit(&self, command: Command) {
-        // Hub queues synchronously with try_send, so commands keep their order before the spawn.
-        let outcome = self.hub.submit(command);
-        let reports = self.reports.clone();
-        drop(tokio::spawn(async move {
-            let report = match outcome.await {
-                Outcome::Refused(error) => Some(error.message()),
-                Outcome::Sent | Outcome::Confirmed => None,
-            };
-            // The menu outlives every command, so a failed send only means the tray is closing.
-            reports.send(report).ok();
-        }));
+        // Hub queues synchronously with try_send, so commands keep their order before awaiting.
+        let outcome = Box::pin(self.hub.submit(command));
+        // Full or closed queue drops only the refusal display; the command itself is already queued.
+        drop(self.outcomes.try_send(outcome));
     }
 }
 
@@ -142,8 +145,11 @@ pub(super) async fn serve(connection: &Connection, hub: Hub) {
 async fn run(connection: &Connection, hub: Hub) -> zbus::Result<()> {
     let mut updates = hub.subscribe();
     let initial = updates.borrow_and_update().clone();
-    let (reports, outcomes) = mpsc::unbounded_channel();
-    let commands = Commands { hub, reports };
+    let (outcomes_tx, outcomes) = mpsc::channel(OUTCOME_QUEUE_CAPACITY);
+    let commands = Commands {
+        hub,
+        outcomes: outcomes_tx,
+    };
     let objects = connection.object_server();
     objects
         .at(MENU_PATH, Menu::new(commands.clone(), &initial))
@@ -168,7 +174,7 @@ async fn run(connection: &Connection, hub: Hub) -> zbus::Result<()> {
 /// Shows the last refusal as a menu row until a command succeeds or the row times out.
 async fn show_refusals(
     connection: &Connection,
-    mut outcomes: mpsc::UnboundedReceiver<Report>,
+    mut outcomes: mpsc::Receiver<PendingOutcome>,
 ) -> zbus::Result<()> {
     let menu = connection
         .object_server()
@@ -177,14 +183,17 @@ async fn show_refusals(
     let mut showing = false;
     loop {
         let next = if showing {
-            tokio::time::timeout(ERROR_ROW_LIFETIME, outcomes.recv())
-                .await
-                .unwrap_or(Some(None))
+            tokio::time::timeout(ERROR_ROW_LIFETIME, outcomes.recv()).await
         } else {
-            outcomes.recv().await
+            Ok(outcomes.recv().await)
         };
-        let Some(report) = next else {
-            return Ok(());
+        let report = match next {
+            Ok(Some(pending)) => match pending.await {
+                Outcome::Refused(error) => Some(error.message()),
+                Outcome::Sent | Outcome::Confirmed => None,
+            },
+            Ok(None) => return Ok(()),
+            Err(_) => None,
         };
         showing = report.is_some();
         let revision = menu.get_mut().await.set_error(report);

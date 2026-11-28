@@ -151,7 +151,10 @@ for file in metadata.json contents/config/main.xml contents/config/config.qml \
     cmp -- "$plasma_source/$file" "$bundled_plasma/$file"
     grep -Fq -- "  plasma-widget/$plasma_id/$file" "extracted/$name/MANIFEST.sha256"
 done
-[[ $(cd -- "$plasma_source" && find . -type f | sort) == "$(cd -- "$bundled_plasma" && find . -type f | sort)" ]]
+cmp -- "$root/Model.js" "$bundled_plasma/contents/ui/Model.js"
+grep -Fq -- "  plasma-widget/$plasma_id/contents/ui/Model.js" "extracted/$name/MANIFEST.sha256"
+expected_plasma=$({ cd -- "$plasma_source" && find . -type f; printf './contents/ui/Model.js\n'; } | sort)
+[[ $expected_plasma == "$(cd -- "$bundled_plasma" && find . -type f | sort)" ]]
 # Sample input: version = "1.0.0" in crates/daemon/Cargo.toml.
 repo_version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$root/crates/daemon/Cargo.toml")
 grep -Fq "\"Version\": \"$repo_version\"" "$bundled_plasma/metadata.json"

@@ -25,6 +25,9 @@ mod tests {
     use super::support::{Proto1, Session, binary, outcome, set_request, wait_for};
 
     const MODEL_JS: &str = include_str!("../../../Model.js");
+    const PLASMA_MODEL_JS: &str = include_str!(
+        "../../../packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js"
+    );
 
     /// The document the C++ daemon wrote with nothing connected.
     const CPP_STATUS: &str = include_str!("../../core/tests/fixtures/status-disconnected.json");
@@ -308,6 +311,24 @@ mod tests {
                 "set {key} {value}: {output:?}"
             );
         }
+        // Plasma runs `pods status` and `pods set <key> <value>` from the same Model.js words.
+        assert_eq!(
+            var_string(PLASMA_MODEL_JS, "PODS_PREFIX"),
+            r#"PATH=\"$HOME/.local/bin:$PATH\" pods"#
+        );
+        assert!(
+            PLASMA_MODEL_JS.contains("PODS_PREFIX + \" status\""),
+            "PodsModel.js must read status via `pods status`"
+        );
+        assert!(
+            PLASMA_MODEL_JS.contains("PODS_PREFIX + \" set \" + change.key + \" \" + change.value"),
+            "PodsModel.js must write changes via `pods set <key> <value>`"
+        );
+        let status_out = rig.client(&["status"]);
+        assert_eq!(status_out.status.code(), Some(0), "pods status failed");
+        let parsed: Value = serde_json::from_slice(&status_out.stdout).unwrap();
+        assert_eq!(parsed["connected"], true);
+        assert!(parsed["model_int"].as_i64().unwrap() > 0);
         rig.finish();
     }
 

@@ -144,45 +144,46 @@ function trayLabels() {
 }
 
 function plasmaLabels() {
-    const P = new Function(`${read('packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js')}; ` +
-        'return {noiseModeName, earOptions, podMeta, caseMeta, ' +
+    const M = new Function(`${read('Model.js')}; return {noiseModeName, earChoices, podMeta, lidText, ` +
         'LABEL_BATTERY, LABEL_LISTENING_MODE, LABEL_ADAPTIVE_NOISE, LABEL_EAR_DETECTION, ' +
         'LABEL_CONVERSATION_AWARENESS, CAPTION_CONVERSATION_AWARENESS, LABEL_ONE_BUD_ANC, CAPTION_ONE_BUD_ANC, ' +
         'LABEL_LEFT, LABEL_RIGHT, LABEL_CASE, LABEL_HEADPHONES, CONNECTED_TEXT, NOT_CONNECTED_TEXT, ' +
         'DAEMON_DOWN_TEXT, DAEMON_DOWN_GUIDANCE, NOISE_OFF, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, NOISE_ANC, ' +
         'LID_OPEN, LID_CLOSED}')();
-    const [one, both, off] = P.earOptions(false).map(choice => choice.label);
-    const [pause, headsetOff] = P.earOptions(true).map(choice => choice.label);
+    const P = new Function(`${read('packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js')}; ` +
+        'return {caseMeta}')();
+    const [one, both, off] = M.earChoices(false).map(choice => choice.label);
+    const [pause, headsetOff] = M.earChoices(true).map(choice => choice.label);
     return {
-        'mode.off': P.noiseModeName(P.NOISE_OFF),
-        'mode.transparency': P.noiseModeName(P.NOISE_TRANSPARENCY),
-        'mode.adaptive': P.noiseModeName(P.NOISE_ADAPTIVE),
-        'mode.anc': P.noiseModeName(P.NOISE_ANC),
-        'section.battery': P.LABEL_BATTERY,
-        'section.mode': P.LABEL_LISTENING_MODE,
-        'adaptive.title': P.LABEL_ADAPTIVE_NOISE,
-        'switch.ca': P.LABEL_CONVERSATION_AWARENESS,
-        'switch.ca.caption': P.CAPTION_CONVERSATION_AWARENESS,
-        'switch.onebud': P.LABEL_ONE_BUD_ANC,
-        'switch.onebud.caption': P.CAPTION_ONE_BUD_ANC,
-        'ear.title': P.LABEL_EAR_DETECTION,
+        'mode.off': M.noiseModeName(M.NOISE_OFF),
+        'mode.transparency': M.noiseModeName(M.NOISE_TRANSPARENCY),
+        'mode.adaptive': M.noiseModeName(M.NOISE_ADAPTIVE),
+        'mode.anc': M.noiseModeName(M.NOISE_ANC),
+        'section.battery': M.LABEL_BATTERY,
+        'section.mode': M.LABEL_LISTENING_MODE,
+        'adaptive.title': M.LABEL_ADAPTIVE_NOISE,
+        'switch.ca': M.LABEL_CONVERSATION_AWARENESS,
+        'switch.ca.caption': M.CAPTION_CONVERSATION_AWARENESS,
+        'switch.onebud': M.LABEL_ONE_BUD_ANC,
+        'switch.onebud.caption': M.CAPTION_ONE_BUD_ANC,
+        'ear.title': M.LABEL_EAR_DETECTION,
         'ear.buds.one': one,
         'ear.buds.both': both,
         'ear.buds.off': off,
         'ear.headset.pause': pause,
         'ear.headset.off': headsetOff,
-        'battery.left': P.LABEL_LEFT,
-        'battery.right': P.LABEL_RIGHT,
-        'battery.case': P.LABEL_CASE,
-        'battery.headphones': P.LABEL_HEADPHONES,
-        'meta.in-ear': P.podMeta({charging: false, inEar: true}),
-        'meta.charging': P.podMeta({charging: true, inEar: true}),
-        'meta.open': P.caseMeta({lidState: P.LID_OPEN, caseBattery: {charging: false}}),
-        'meta.closed': P.caseMeta({lidState: P.LID_CLOSED, caseBattery: {charging: false}}),
-        'status.connected': P.CONNECTED_TEXT,
-        'status.not-connected': P.NOT_CONNECTED_TEXT,
-        'status.daemon-down': P.DAEMON_DOWN_TEXT,
-        'status.guidance': P.DAEMON_DOWN_GUIDANCE,
+        'battery.left': M.LABEL_LEFT,
+        'battery.right': M.LABEL_RIGHT,
+        'battery.case': M.LABEL_CASE,
+        'battery.headphones': M.LABEL_HEADPHONES,
+        'meta.in-ear': M.podMeta({charging: false, inEar: true}),
+        'meta.charging': M.podMeta({charging: true, inEar: true}),
+        'meta.open': P.caseMeta(M, {lidState: M.LID_OPEN, caseBattery: {charging: false}}),
+        'meta.closed': P.caseMeta(M, {lidState: M.LID_CLOSED, caseBattery: {charging: false}}),
+        'status.connected': M.CONNECTED_TEXT,
+        'status.not-connected': M.NOT_CONNECTED_TEXT,
+        'status.daemon-down': M.DAEMON_DOWN_TEXT,
+        'status.guidance': M.DAEMON_DOWN_GUIDANCE,
     };
 }
 
@@ -229,6 +230,7 @@ Deno.test('each surface spells the shared labels in its one source file only', (
         'packaging/plasma-widget/com.superwhisper.pods/contents/ui/BatteryRow.qml',
         'packaging/plasma-widget/com.superwhisper.pods/contents/ui/ToggleRow.qml',
         'packaging/plasma-widget/com.superwhisper.pods/contents/ui/ConfigGeneral.qml',
+        'packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js',
         'crates/daemon/src/daemon/tray/menu.rs',
         'crates/daemon/src/daemon/tray/item.rs',
     ];
