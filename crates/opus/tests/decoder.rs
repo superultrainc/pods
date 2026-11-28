@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn valid_short_and_multibitrate_packets_decode_cleanly() {
         let packets: [&[u8]; 9] = [
-            // Sol 15-byte lowband-folding regression packet (`pkt15`).
+            // The 15-byte lowband-folding regression packet (`pkt15`).
             &[
                 0xb8, 0x7f, 0x54, 0xce, 0xa7, 0x4d, 0x11, 0xf1, 0x21, 0x86, 0xed, 0x67, 0x4e, 0x14,
                 0x34,

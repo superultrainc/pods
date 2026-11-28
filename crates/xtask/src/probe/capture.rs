@@ -35,11 +35,11 @@ use wires::{RECV_TIMEOUT_MS, Wake, Wires, receive};
 
 /// The probe reports the unanswered handshake step after the legacy two-second retry interval.
 pub(crate) const HANDSHAKE_STEP_TIMEOUT_MS: u64 = 2_000;
-/// How long START waits for an ear detection packet: kEarReportWaitMs in pull request 85 of this repository.
+/// How long START waits for an ear detection packet.
 const EAR_REPORT_WAIT_MS: u64 = 3_000;
 /// The receive buffer of aacp.rs in librepods-org/librepods pull request 655.
 const RECV_BUFFER_LEN: usize = 4096;
-/// How long the channel stays open after STOP: pull request 85 of this repository flushes for up to 1 s before it closes.
+/// How long the channel stays open after STOP, so up to 1 s of late packets is still read before it closes.
 pub(crate) const STOP_TAIL_MS: u64 = 1_000;
 /// How long a side change waits for the pods to report it; chosen to match the ear wait.
 const SIDE_REPORT_WAIT_MS: u64 = 3_000;

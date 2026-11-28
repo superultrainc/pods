@@ -27,7 +27,7 @@ mod tests {
     const TOLERANCE_LSB: f64 = 1.0;
     const AGREEMENT_OF_PEAK: f64 = 1e-3;
 
-    /// Committed valid 15-90 byte `0xb8` packets spanning VBR 6-12 kbps and CBR 12-36 kbps (including Sol's 15-byte `pkt15`).
+    /// Committed valid 15-90 byte `0xb8` packets spanning VBR 6-12 kbps and CBR 12-36 kbps (including the 15-byte `pkt15`).
     const MULTIBITRATE_PACKETS: &[&[u8]] = &[
         &[
             0xb8, 0x7f, 0x54, 0xce, 0xa7, 0x4d, 0x11, 0xf1, 0x21, 0x86, 0xed, 0x67, 0x4e, 0x14,
@@ -102,8 +102,8 @@ mod tests {
         out
     }
 
-    /// Generates Sol's exact 81-byte `pkt19` (`dec_uint` saturation regression case, plain xorshift64).
-    fn sol_pkt19() -> Vec<u8> {
+    /// Generates the exact 81-byte `pkt19` (`dec_uint` saturation regression case, plain xorshift64).
+    fn saturating_pkt19() -> Vec<u8> {
         let mut state = 0x5eed_c0de_1234_5678_u64;
         let mut next = || {
             state ^= state << 13;
@@ -135,8 +135,8 @@ mod tests {
         0x7f, 0x49, 0xbf, 0xae, 0x19, 0xc1,
     ];
 
-    /// Sol's 2-packet 6 kbps ordered pair exercising stateful `oldLogE`/`oldLogE2` transient anti-collapse parity.
-    const SOL_R2_PAIR_HEX: &[&str] = &[
+    /// A 2-packet 6 kbps ordered pair exercising stateful `oldLogE`/`oldLogE2` transient anti-collapse parity.
+    const ORDERED_PAIR_HEX: &[&str] = &[
         "b87f54cea74d11f12186ed674e1434",
         "b870b1fd520c4eaa170ec74de16e0a",
     ];
@@ -376,7 +376,7 @@ mod tests {
         let silent = vec![vec![TOC_CELT_WIDEBAND_20MS_MONO]; 50];
         let silent_refs: Vec<&[u8]> = silent.iter().map(Vec::as_slice).collect();
         let pkt15_refs: [&[u8]; 1] = [MULTIBITRATE_PACKETS[0]];
-        let pkt19 = sol_pkt19();
+        let pkt19 = saturating_pkt19();
         let pkt19_refs: [&[u8]; 1] = [pkt19.as_slice()];
         let cap_carry_refs: [&[u8]; 1] = [BAND0_CAP_CARRY_PKT];
         // Short 3..6 byte packets exercise the `< 15` remaining-bit coarse-energy fallback (`0, -1, +1` and `0, -1`) including stateful `old_e` carry-over.
@@ -386,8 +386,8 @@ mod tests {
             &[0xb8, 0x40, 0x12, 0x34, 0x56],
             &[0xb8, 0x10, 0xab, 0xcd, 0xef, 0x01],
         ];
-        let sol_pair: Vec<Vec<u8>> = SOL_R2_PAIR_HEX.iter().map(|h| decode_hex(h)).collect();
-        let sol_pair_refs: Vec<&[u8]> = sol_pair.iter().map(Vec::as_slice).collect();
+        let ordered_pair: Vec<Vec<u8>> = ORDERED_PAIR_HEX.iter().map(|h| decode_hex(h)).collect();
+        let ordered_pair_refs: Vec<&[u8]> = ordered_pair.iter().map(Vec::as_slice).collect();
         let stress_vecs: Vec<(&str, Vec<u8>)> = STRESS_REGRESSION_HEX
             .iter()
             .map(|&(name, h)| (name, decode_hex(h)))
@@ -407,7 +407,7 @@ mod tests {
             ("pkt19", pkt19_refs.to_vec()),
             ("band0_cap_carry", cap_carry_refs.to_vec()),
             ("short_energy_3_6b", short_energy_stream),
-            ("sol_r2_pair", sol_pair_refs),
+            ("ordered_pair", ordered_pair_refs),
         ];
         for (name, pkt) in &stress_vecs {
             suites.push((name, vec![pkt.as_slice()]));
