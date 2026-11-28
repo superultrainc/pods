@@ -38,6 +38,7 @@ const EXACT_83: Charge = Charge {
 };
 /// Older than `RENEW_SECS` and well inside the hour.
 const DUE_AGE_SECS: u64 = 2 * RENEW_SECS;
+const _: () = assert!(DUE_AGE_SECS < TTL_SECS);
 /// Young enough to stay under `RENEW_SECS` for the whole test.
 const YOUNG_AGE_SECS: u64 = RENEW_SECS / 2;
 
@@ -281,7 +282,7 @@ fn link_renewal(age_secs: u64) -> (CaseMemory, CaseMemory) {
 fn the_same_exact_advert_dates_a_due_record_again() {
     let (kept, saved) = advert_renewal(DUE_AGE_SECS);
     assert!(saved.seen > kept.seen, "not dated again: {saved:?}");
-    assert_eq!(saved.charge, kept.charge);
+    assert_eq!((saved.device, saved.charge), (kept.device, kept.charge));
 }
 
 #[test]
@@ -294,7 +295,7 @@ fn the_same_exact_advert_leaves_a_young_record_as_it_was() {
 fn the_same_linked_case_dates_a_due_record_again() {
     let (kept, saved) = link_renewal(DUE_AGE_SECS);
     assert!(saved.seen > kept.seen, "not dated again: {saved:?}");
-    assert_eq!(saved.charge, kept.charge);
+    assert_eq!((saved.device, saved.charge), (kept.device, kept.charge));
 }
 
 #[test]
