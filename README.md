@@ -105,8 +105,8 @@ against real AirPods, so CI does not check them.
   answers in a tenth of a second.
 - **A change made on the AirPods: within a second.** Switch mode from a stem
   and `pods watch` prints the new state.
-- **Battery over the air: within a second.** That is from the AirPods
-  advertising new levels to the status showing them.
+- **Battery over the air: within a second.** When the AirPods advertise new
+  levels, the status has them.
 - **Joining the running microphone: under 100 ms.** An app that starts
   recording while the stream is up gets its first sound that fast. Pods
   buffers 75 ms of audio for dictation and 85 ms for the general stream, to
@@ -295,7 +295,7 @@ restart the Bluetooth service or reboot. This turns on BlueZ's advertisement
 monitor, which is how Pods sees the case battery, the lid and the ear state
 while the AirPods are away, and how auto connect knows you put a bud in. It
 needs a Bluetooth adapter that can monitor advertisements, and AirPods that
-are already paired with this machine. The installer prints a reminder when it
+have connected to this machine once. The installer prints a reminder when it
 is off.
 
 ## CLI and D-Bus
