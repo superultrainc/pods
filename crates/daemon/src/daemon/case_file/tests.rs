@@ -42,6 +42,36 @@ fn an_absent_or_damaged_file_restores_nothing() {
     assert_eq!(load(&path), None, "damaged");
 }
 
+/// A byte no UTF-8 text holds, which the loader reads as U+FFFD.
+const INVALID_UTF8: u8 = 0xff;
+
+/// The bytes of `memory(83)` with `inside` replaced by `damaged`, its `~` standing for an invalid byte.
+fn damaged_83(inside: &str, damaged: &str) -> Vec<u8> {
+    case_memory::render(&memory(83))
+        .replacen(inside, damaged, 1)
+        .into_bytes()
+        .into_iter()
+        .map(|byte| if byte == b'~' { INVALID_UTF8 } else { byte })
+        .collect()
+}
+
+#[test]
+fn an_invalid_byte_inside_the_device_or_the_percent_restores_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+    fs::write(&path, case_memory::render(&memory(83))).unwrap();
+    assert_eq!(load(&path), Some(memory(83)), "intact");
+    let rows = [
+        ("device", damaged_83("0a1b2c3d4e5f", "0a1b2c~d4e5f")),
+        ("percent", damaged_83(":83,", ":8~,")),
+    ];
+    for (row, bytes) in rows {
+        assert!(bytes.contains(&INVALID_UTF8), "{row}: nothing was damaged");
+        fs::write(&path, bytes).unwrap();
+        assert_eq!(load(&path), None, "{row}");
+    }
+}
+
 #[test]
 fn each_new_reading_is_written_and_read_back_at_the_next_start() {
     on_paused_clock(async {
