@@ -8,7 +8,7 @@ use pods_fake::Profile;
 use pods_proto::addr::BdAddr;
 use pods_proto::battery::Charge;
 use pods_samples::advert::{HEADER_LEN, SEALED_LEN};
-use pods_samples::{CASE, LEFT};
+use pods_samples::{CASE, Cell, LEFT};
 
 use super::support::advert::{HEADER, keyed, ours};
 use super::support::rig::Rig;
@@ -19,6 +19,8 @@ use super::tests::{CASE_AT, wait_intake};
 const NIBBLE_80: u8 = 0x08;
 /// The case nibble of 90 percent and not charging, which rules out a kept 83 though it is less than ten away.
 const NIBBLE_90: u8 = 0x09;
+/// The case nibble of 80 percent and charging, which keeps a kept 83 and shows its charging flag.
+const NIBBLE_80_CHARGING: u8 = 0x48;
 /// The unknown 15 tenths, an advert with no case field.
 const NO_NIBBLE: u8 = 0x0f;
 /// Primary 80 charging, secondary 60, case 83 not charging.
@@ -241,13 +243,20 @@ fn renewal(
     (kept, case_memory::parse(&text).unwrap())
 }
 
-/// Sends the exact 83 in an advert and waits for the status it makes.
+/// Shows the kept 83 from a case-less advert, then sends the exact 83 under a nibble that only the exact percent can override.
 fn send_exact_83(rig: &Rig) {
     wait_intake(rig, "listening");
-    let exact = ours(nibble_header(NIBBLE_80), EXACT_83_PAYLOAD);
-    let _advertiser = rig.bluez().advertise(&exact.address, &exact.data);
-    rig.wait_status("the exact 83 in an advert", |status| {
-        status["left"]["level"] == 80 && status["case"]["level"] == 83
+    let first = ours(nibble_header(NO_NIBBLE), PRIMARY_75_NO_CASE_PAYLOAD);
+    let advertiser = rig.bluez().advertise(&first.address, &first.data);
+    rig.wait_status("the kept 83 before the exact advert", |status| {
+        status["left"]["level"] == 75 && status["case"]["level"] == EXACT_83.level
+    });
+    let exact = ours(nibble_header(NIBBLE_90), EXACT_83_PAYLOAD);
+    advertiser.update(&exact.data);
+    rig.wait_status("the exact 83 over the 90 nibble", |status| {
+        status["left"]["level"] == 80
+            && status["case"]["level"] == EXACT_83.level
+            && status["case"]["charging"] == EXACT_83.charging
     });
 }
 
@@ -261,17 +270,29 @@ fn advert_renewal(age_secs: u64) -> (CaseMemory, CaseMemory) {
 }
 
 fn link_renewal(age_secs: u64) -> (CaseMemory, CaseMemory) {
-    let mut rig = Rig::new();
-    let device = rig.add_pods(Profile::default());
-    let linked = Charge {
-        level: CASE.level,
-        charging: CASE.charging,
-    };
-    let records = renewal(&mut rig, device.address, linked, age_secs, |rig| {
+    let mut rig = keyed();
+    let device = rig.add_pods(Profile {
+        case: Cell {
+            level: EXACT_83.level,
+            charging: EXACT_83.charging,
+        },
+        ..Profile::default()
+    });
+    rig.session().store_sample_keys(Some(device.address));
+    let records = renewal(&mut rig, device.address, EXACT_83, age_secs, |rig| {
+        wait_intake(rig, "listening");
+        let coarse = ours(nibble_header(NIBBLE_80_CHARGING), NO_CASE_PAYLOAD);
+        let advertiser = rig.bluez().advertise(&coarse.address, &coarse.data);
+        rig.wait_status("the kept 83 with charging from the nibble", |status| {
+            status["case"]["level"] == EXACT_83.level && status["case"]["charging"] == true
+        });
+        drop(advertiser);
         rig.link_up(&device);
-        // The bud levels come in the same battery report as the case.
-        rig.wait_status("the linked batteries", |status| {
+        // Only the linked case percent clears the charging flag the nibble set.
+        rig.wait_status("the linked batteries and case charging flag", |status| {
             status["left"]["level"] == LEFT.level
+                && status["case"]["level"] == EXACT_83.level
+                && status["case"]["charging"] == EXACT_83.charging
         });
     });
     rig.finish();
