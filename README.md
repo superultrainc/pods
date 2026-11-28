@@ -79,7 +79,7 @@ not pull playback off A2DP.
   appears.
 - The stream starts when an app opens it and keeps running for a minute after
   the last app leaves, so two recordings close together share one start. With
-  a bud in and sound playing, it stops only once playback does.
+  a bud in, playback can keep the stream running past that minute.
 - `pods set microphone off` removes it. `always` keeps it running while you
   wear a bud.
 
