@@ -256,6 +256,15 @@ printf 'dual v1.0.0|MIT\ngit v0.1.0 (https://example.com/git#abc)|MIT\n' > "$gen
 expect_error 'unsupported crate source: git v0.1.0' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
 printf 'dual v1.0.0|MIT\nexternal v0.1.0 (/elsewhere/external)|MIT\n' > "$generator/tree"
 expect_error 'unsupported crate source: external v0.1.0' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
+mkdir -- "$generator/digest-stub"
+printf '#!/bin/sh\nexit 42\n' > "$generator/digest-stub/sha256sum"
+chmod 0755 -- "$generator/digest-stub/sha256sum"
+printf 'dual v1.0.0|MIT\n' > "$generator/tree"
+expect_error 'could not compute registry digest for' "${fake_cargo[@]}" PATH="$generator/digest-stub:$generator/cargo-stub:$PATH" \
+    "$generator/packaging/third-party-licenses.sh"
+printf 'header\nheader\nCargo.lock registry digest: \n' > "$generated"
+expect_error 'could not compute registry digest for' env PATH="$generator/digest-stub:$PATH" \
+    "$generator/packaging/third-party-licenses.sh" --check
 
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
 expect_error 'missing executable' "$install" --binary "$fixture/no-such-binary"
