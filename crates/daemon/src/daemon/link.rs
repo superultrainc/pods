@@ -226,6 +226,8 @@ struct Driver {
     resets: u32,
     /// The lifetime counters at the open edge of the current recorder span.
     mic_span_start: Option<MicCounts>,
+    /// The Unix second the kept case is dated and aged by.
+    unix_now: fn() -> u64,
 }
 
 /// A shutdown held until the uplink's exit is done or `by` passes, on the clock of `started`.
@@ -263,6 +265,7 @@ impl Driver {
             dictation_inhibitor: None,
             resets: 0,
             mic_span_start: None,
+            unix_now: case_file::unix_now,
         }
     }
 
@@ -517,7 +520,7 @@ impl Driver {
     fn advert(&mut self, next: &mut State, sighting: &Sighting, now: Duration) -> Option<BdAddr> {
         let active = self.machine.active_device();
         let ours = active.or(next.advert_device).or(self.policy.keyed_device());
-        let filled = self.restore_case(next, ours, case_file::unix_now());
+        let filled = self.restore_case(next, ours, (self.unix_now)());
         let connect = self.policy.advert(next, sighting, active, now);
         // An advert that did not resolve to the kept device leaves the case blank, as it found it.
         if filled && active.or(next.advert_device) != ours {
@@ -551,7 +554,7 @@ impl Driver {
     /// Keeps each case percent the pods send, forgets one a nibble rules out, and fills a blank case from a fresh one.
     fn keep_case(&mut self, next: &mut State) {
         let device = self.machine.active_device().or(next.advert_device);
-        let now = case_file::unix_now();
+        let now = (self.unix_now)();
         let reading = self
             .machine
             .take_case_reading()

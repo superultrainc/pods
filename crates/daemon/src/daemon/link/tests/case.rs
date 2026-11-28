@@ -1,7 +1,5 @@
 //! Support tests: the driver fills a blank case from a fresh kept reading, before an advert's nibble and at publish, keeps it on show past the hour, and keeps each reading the pods send.
 
-use std::time::Duration;
-
 use pods_core::case_memory::{CaseMemory, TTL_SECS};
 use pods_core::link::{Event, SavedKeys};
 use pods_core::policy::{Fact, Sighting};
@@ -14,7 +12,7 @@ use pods_samples::{IDENTITY_KEY, PAYLOAD_KEY};
 use tokio::sync::{mpsc, watch};
 
 use super::super::{Driver, Outlets, REQUEST_QUEUE, queue};
-use super::{block_on, device, refusing, unread_outlets};
+use super::{device, refusing, unread_outlets};
 use crate::daemon::case_file::unix_now;
 use crate::daemon::hub::Hub;
 
@@ -175,20 +173,18 @@ fn no_case_field() -> Fact {
     advert(IDENTITY_KEY, header, NO_CASE_PAYLOAD)
 }
 
-/// How often the wall clock is read while waiting out the hour.
-const CLOCK_POLL: Duration = Duration::from_millis(50);
+/// The Unix second the driver's stepped clock reads before the hour passes.
+const NOW: u64 = 1_000_000_000;
 
-/// A record one second short of the hour restored on show, then the wall clock waited past the hour.
+/// A record exactly an hour old restored on show, then the driver's clock stepped one second past the hour.
 fn restored_then_past_the_hour() -> (Driver, Hub, watch::Receiver<Option<CaseMemory>>) {
-    let kept = seen_at(unix_now().saturating_sub(TTL_SECS - 1));
+    let kept = seen_at(NOW - TTL_SECS);
     let (mut driver, hub, memory) = keyed_driver(Some(kept), Some(sample_keys()));
+    driver.unix_now = || NOW;
     driver.observe(no_case_field());
     assert_eq!(hub.state().batteries.case, Some(KEPT), "within the hour");
-    block_on(async {
-        while kept.fresh(unix_now()) {
-            tokio::time::sleep(CLOCK_POLL).await;
-        }
-    });
+    driver.unix_now = || NOW + 1;
+    assert!(!kept.fresh(NOW + 1), "the clock is still inside the hour");
     (driver, hub, memory)
 }
 
