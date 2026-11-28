@@ -268,7 +268,8 @@ cmp -- "$one_crate" "$generated"
 header_lines=3
 head -n "$header_lines" "$two_crates" > "$generated"
 expect_error 'does not match a fresh generation' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh" --verify
-[[ -z $(find "$generator/packaging" -name '.third-party-licenses.*') ]]
+leftover_scratch=$(find "$generator/packaging" -name '.third-party-licenses.*')
+[[ -z $leftover_scratch ]]
 printf 'pods v1.0.0 (%s/crates/daemon)|MIT\n' "$generator" > "$generator/tree"
 expect_error 'cargo tree listed no crates' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
 printf 'dual v1.0.0|MIT\ngit v0.1.0 (https://example.com/git#abc)|MIT\n' > "$generator/tree"
