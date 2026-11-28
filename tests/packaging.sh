@@ -231,11 +231,12 @@ printf 'dual v1.0.0|ISC AND (Apache-2.0 OR ISC)\ndual v1.0.0|ISC AND (Apache-2.0
 generated="$generator/packaging/third-party-licenses.txt"
 separators_per_crate=2
 grep -Fqx -- 'dual 1.0.0 (ISC AND (Apache-2.0 OR ISC))' "$generated"
+grep -Fqx -- 'dual licence text' "$generated"
 [[ $(grep -cx -- '================================================================' "$generated") == "$separators_per_crate" ]]
 "$generator/packaging/third-party-licenses.sh" --check
 printf 'pods v1.0.0 (/src/crates/daemon)|MIT\n' > "$generator/tree"
 expect_error 'cargo tree listed no crates' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
-printf 'git v0.1.0 (https://example.com/git#abc)|MIT\n' > "$generator/tree"
+printf 'dual v1.0.0|MIT\ngit v0.1.0 (https://example.com/git#abc)|MIT\n' > "$generator/tree"
 expect_error 'unsupported crate source: git v0.1.0' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
 
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
