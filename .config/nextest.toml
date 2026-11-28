@@ -5,6 +5,14 @@ retries = 0
 # Most integration tests spend their time waiting on wall-clock deadlines.
 test-threads = 36
 
+[profile.ci]
+# Depot and public GitHub runners have 4 vCPUs; integration tests wait on wall-clock timers.
+test-threads = 16
+
+[profile.ci.test-groups]
+realtime-audio = { max-threads = 4 }
+cpu-heavy = { max-threads = 4 }
+
 [test-groups]
 realtime-audio = { max-threads = 4 }
 cpu-heavy = { max-threads = 6 }
