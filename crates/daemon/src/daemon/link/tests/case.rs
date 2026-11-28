@@ -157,9 +157,15 @@ fn the_first_advert_after_a_restart_keeps_the_exact_case_over_the_nibble() {
 
 #[test]
 fn an_advert_from_other_pods_leaves_the_case_blank() {
-    let (mut driver, hub, _memory) = keyed_driver(Some(seen_at(unix_now())), Some(sample_keys()));
+    let kept = seen_at(unix_now());
+    let (mut driver, hub, memory) = keyed_driver(Some(kept), Some(sample_keys()));
     driver.observe(nibble_only(OTHER_IDENTITY));
     assert_eq!(hub.state().batteries.case, None);
+    assert_eq!(
+        *memory.borrow(),
+        Some(kept),
+        "another advert forgot the record"
+    );
 }
 
 /// The advert of worn pods with neither a case nibble nor a decrypted case.

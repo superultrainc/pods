@@ -181,6 +181,8 @@ fn after_a_failed_removal_the_file_is_removed_the_retry_pause_after() {
         kept.send_replace(None);
         sleep(REPAIRED_AFTER).await;
         unblock_holding(&path, memory(83));
+        sleep_until(tried + RETRY_PAUSE - TICK).await;
+        assert!(path.exists(), "removed before the pause ended");
         sleep_until(tried + RETRY_PAUSE + TICK).await;
         assert!(!path.exists(), "the removal was not tried again");
         drop(kept);
