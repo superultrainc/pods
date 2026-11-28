@@ -1,6 +1,6 @@
 <h1 align="center">Pods</h1>
 
-<p align="center"><b>AirPods battery, listening controls and the high-resolution microphone, on the Linux desktop.</b></p>
+<p align="center"><b>AirPods on Linux, tuned for dictation by Superwhisper.</b></p>
 
 <p align="center">
   <a href="#supported-desktops">Supported desktops</a> &nbsp;·&nbsp;
