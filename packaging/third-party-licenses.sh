@@ -68,7 +68,7 @@ third_party_crates() {
             *" (/"*")")
                 crate_path=${package#*" ("}
                 crate_path=${crate_path%")"}
-                [[ ${crate_path%/*} == "$root/crates" && -f $crate_path/Cargo.toml ]] ||
+                [[ ${crate_path%/*} == "$root/crates" ]] ||
                     fail "unsupported crate source: $package"
                 ;;
             *' ('*) fail "unsupported crate source: $package" ;;

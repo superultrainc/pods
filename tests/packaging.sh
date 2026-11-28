@@ -232,9 +232,8 @@ expect_error 'is stale for' "$stale/packaging/package.sh" --binary "$fixture/pod
 
 printf '%s\n' 'Testing the third-party licence generator against cargo tree output'
 generator="$fixture/generator"
-mkdir -p -- "$generator/cargo-stub" "$generator/registry/dual-1.0.0" "$generator/crates/daemon"
+mkdir -p -- "$generator/cargo-stub" "$generator/registry/dual-1.0.0"
 cp -a -- "$root"/{packaging,Cargo.lock} "$generator"
-cp -- "$root/crates/daemon/Cargo.toml" "$generator/crates/daemon"
 printf 'dual licence text\n' > "$generator/registry/dual-1.0.0/LICENSE-MIT"
 cat > "$generator/cargo-stub/cargo" <<'STUB'
 #!/bin/sh
