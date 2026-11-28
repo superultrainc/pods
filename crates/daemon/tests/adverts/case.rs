@@ -3,9 +3,11 @@
 use std::fs;
 
 use pods_fake::Profile;
+use pods_samples::CASE;
 use pods_samples::advert::{HEADER_LEN, SEALED_LEN};
 
 use super::support::advert::{HEADER, keyed, ours};
+use super::support::rig::Rig;
 use super::support::{HANG_LIMIT, wait_for};
 use super::tests::{CASE_AT, wait_intake};
 
@@ -19,6 +21,9 @@ const EXACT_83_PAYLOAD: [u8; SEALED_LEN] =
 /// The same buds with the case unknown, as worn pods seal it.
 const NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
     [0x00, 0xd0, 0x3c, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+/// The case unknown again, with the primary bud at 75 and charging.
+const PRIMARY_75_NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
+    [0x00, 0xcb, 0x3c, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 fn nibble_header(nibble: u8) -> [u8; HEADER_LEN] {
     let mut header = HEADER;
@@ -26,13 +31,10 @@ fn nibble_header(nibble: u8) -> [u8; HEADER_LEN] {
     header
 }
 
-#[test]
-fn a_restart_keeps_the_exact_case_under_the_clear_nibble() {
-    let mut rig = keyed();
-    let device = rig.add_pods(Profile::default());
-    rig.session().store_sample_keys(Some(device.address));
+/// Keeps the exact 83 in `case.json`, then restarts the daemon with no advert on the air.
+fn restart_with_83_kept(rig: &mut Rig) {
     rig.start();
-    wait_intake(&rig, "listening");
+    wait_intake(rig, "listening");
     let exact = ours(nibble_header(NIBBLE_80), EXACT_83_PAYLOAD);
     let advertiser = rig.bluez().advertise(&exact.address, &exact.data);
     rig.wait_status("the exact case", |status| status["case"]["level"] == 83);
@@ -42,9 +44,22 @@ fn a_restart_keeps_the_exact_case_under_the_clear_nibble() {
     });
     drop(advertiser);
     assert!(rig.stop(HANG_LIMIT).success());
-
     rig.start();
-    wait_intake(&rig, "listening");
+    wait_intake(rig, "listening");
+}
+
+/// A keyed rig whose saved keys name its one pair of pods.
+fn keyed_pods() -> Rig {
+    let mut rig = keyed();
+    let device = rig.add_pods(Profile::default());
+    rig.session().store_sample_keys(Some(device.address));
+    rig
+}
+
+#[test]
+fn a_restart_keeps_the_exact_case_under_the_clear_nibble() {
+    let mut rig = keyed_pods();
+    restart_with_83_kept(&mut rig);
     let coarse = ours(nibble_header(NIBBLE_80), NO_CASE_PAYLOAD);
     let advertiser = rig.bluez().advertise(&coarse.address, &coarse.data);
     let status = rig.wait_status("the first advert after the restart", |status| {
@@ -53,10 +68,45 @@ fn a_restart_keeps_the_exact_case_under_the_clear_nibble() {
     assert_eq!(status["case"]["level"], 83, "{status}");
     assert_eq!(status["case"]["charging"], false, "{status}");
 
+    let steady = ours(nibble_header(NIBBLE_80), PRIMARY_75_NO_CASE_PAYLOAD);
+    advertiser.update(&steady.data);
+    let status = rig.wait_status("a later advert in the same ten", |status| {
+        status["left"]["level"] == 75
+    });
+    assert_eq!(status["case"]["level"], 83, "{status}");
+
     let topped_up = ours(nibble_header(NIBBLE_90), NO_CASE_PAYLOAD);
     advertiser.update(&topped_up.data);
     rig.wait_status("a nibble that rules out the kept 83", |status| {
         status["case"]["level"] == 90
+    });
+    rig.finish();
+}
+
+#[test]
+fn a_first_advert_in_another_ten_shows_its_nibble_over_the_kept_case() {
+    let mut rig = keyed_pods();
+    restart_with_83_kept(&mut rig);
+    let topped_up = ours(nibble_header(NIBBLE_90), NO_CASE_PAYLOAD);
+    let _advertiser = rig.bluez().advertise(&topped_up.address, &topped_up.data);
+    let status = rig.wait_status("the first advert after the restart", |status| {
+        status["left"]["level"] == 80
+    });
+    assert_eq!(status["case"]["level"], 90, "{status}");
+    rig.finish();
+}
+
+#[test]
+fn a_case_percent_over_the_link_is_kept_in_case_json() {
+    let mut rig = Rig::new();
+    let device = rig.add_pods(Profile::default());
+    rig.start();
+    rig.link_up(&device);
+    rig.wait_filled();
+    let wanted = format!("\"level\":{}", CASE.level);
+    wait_for("case.json holding the linked case", || {
+        let text = fs::read_to_string(rig.session().case_file()).ok()?;
+        text.contains(&wanted).then_some(())
     });
     rig.finish();
 }
