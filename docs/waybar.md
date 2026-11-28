@@ -11,8 +11,8 @@ appears in the Waybar tray on Hyprland and Sway when AirPods are connected or
 reporting battery levels nearby. Middle click cycles the listening mode, and
 scrolling steps the Adaptive level by 5 percent while Adaptive is on.
 
-The README's [tray icon notes](../README.md#tray-icon) cover when the daemon
-hides the item and how `PODS_TRAY` overrides that.
+The README's [tray notes](../README.md#waybar-and-other-trays) cover when the
+daemon hides the item and how `PODS_TRAY` overrides that.
 
 ## Battery text module
 
