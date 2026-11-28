@@ -30,8 +30,8 @@ curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/instal
 
 One command, on x86-64 or ARM64. The installer covers Arch, Debian, Ubuntu,
 Fedora, openSUSE and the distros built on them
-([which releases](#your-distro)), and NixOS has a flake. Pods runs as a
-sandboxed systemd user service, not as root.
+([which releases](#your-distro)). NixOS has a flake. Pods runs as a sandboxed
+systemd user service, not as root.
 
 ## What you get
 
@@ -45,9 +45,10 @@ sandboxed systemd user service, not as root.
 - **Ear detection.** Take a bud out and Pods pauses your MPRIS media players.
   Put it back and it resumes the ones it paused. Choose whether one bud, both
   buds or nothing pauses them.
-- **Auto connect.** After the AirPods have connected to this machine once,
-  put a bud in your ear and Pods connects them. It needs the same BlueZ
-  setting as the case battery, and an adapter that can monitor advertisements.
+- **Auto connect.** Connect your AirPods once with Pods running. After that,
+  putting a bud in your ear reconnects them. Auto connect needs the same
+  BlueZ setting as the case battery and an adapter that can monitor
+  advertisements.
 - **Notifications on Omarchy.** A low battery warning when a bud or the case
   falls to 10 percent or below off charge, and a notice when the AirPods drop
   while you wear them. `pods set notifications false` turns them off.
@@ -101,14 +102,14 @@ four are tests CI runs against simulated AirPods. The last two are gates in
 the [hardware run](docs/hardware-tests.md), which a person starts by hand
 against real AirPods, so CI does not check them.
 
-- **Adaptive noise: within 100 ms.** Ask for a new level and the daemon
-  answers in a tenth of a second.
+- **Adaptive noise: within 100 ms.** That is how fast the daemon answers a
+  request for a new level.
 - **A change made on the AirPods: within a second.** Switch mode from a stem
   and `pods watch` prints the new state.
 - **Battery over the air: within a second.** When the AirPods advertise new
   levels, the status has them.
-- **Joining the running microphone: under 100 ms.** An app that starts
-  recording while the stream is up gets its first sound that fast. Pods
+- **Joining the running general stream: under 100 ms.** An app that starts
+  recording while that stream is up gets its first sound that fast. Pods
   buffers 75 ms of audio for dictation and 85 ms for the general stream, to
   ride out radio jitter.
 - **Start and reconnect, on real AirPods.** After a service start, the name,
@@ -295,8 +296,8 @@ restart the Bluetooth service or reboot. This turns on BlueZ's advertisement
 monitor, which is how Pods sees the case battery, the lid and the ear state
 while the AirPods are away, and how auto connect knows you put a bud in. It
 needs a Bluetooth adapter that can monitor advertisements, and AirPods that
-have connected to this machine once. The installer prints a reminder when it
-is off.
+have connected once while Pods was running. The installer prints a reminder
+when it is off.
 
 ## CLI and D-Bus
 
