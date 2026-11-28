@@ -18,8 +18,21 @@ panel being edited at all.
 
 ## Build and test
 
-The Rust workspace gate runs the same checks as the hosted `ci-ok` job apart
-from the workflow audit.
+`cargo xtask ci` is the Rust part of the hosted checks. It runs five gates in
+order and stops at the first that fails: `cargo fmt --all --check`,
+`cargo clippy`, the test suite under `cargo nextest`, the doc tests and
+`cargo deny check`.
+
+The gate needs these on the machine first:
+
+- The PipeWire runtime library `libpipewire-0.3.so.0`, which the workspace
+  links, and the programs `pipewire`, `pw-cli`, `pw-dump`, `pw-link`, `pw-play`
+  and `pw-record`, because the audio tests start a private PipeWire server. On
+  Ubuntu 24.04 the hosted `test` job gets both with
+  `sudo apt-get install pipewire pipewire-bin`. No development headers are
+  needed.
+- `dbus-daemon` on `PATH`, because the D-Bus tests start a private bus.
+- `cargo-nextest` and `cargo-deny`, which the first line below installs once.
 
 ```bash
 cargo install --locked cargo-nextest cargo-deny
@@ -27,9 +40,16 @@ cargo xtask ci
 ```
 
 `rust-toolchain.toml` pins the compiler, `rustfmt` and `clippy`, so rustup fetches
-those by itself. `cargo-nextest` and `cargo-deny` are separate tools and need the
-install line once; without them the gate stops at the first one missing. The D-Bus
-tests start a private `dbus-daemon`, so it must be on `PATH` as well.
+those by itself. Without `cargo-nextest` or `cargo-deny` the gate stops at the
+gate that needs it.
+
+The hosted `ci-ok` check covers more than this gate. Its `fast` job audits the
+workflows and refuses a tracked symlink. When a change touches those files, it
+also runs the Deno tests of the desktop code, and lints and tests the
+packaging scripts. Its `test` job also verifies the systemd unit. Three more jobs run when a change touches their files: `slow`
+runs the tests marked ignored (the `run-slow` label also starts it), `pw-ffi`
+checks that the generated PipeWire bindings match the headers, and `sanitize`
+runs the `pods-pw` tests under the address sanitizer.
 
 Git hooks are optional and run the same gates. With [hk](https://hk.jdx.dev) 2.4.0 or
 newer installed, `hk install` in your clone sets them up from `hk.pkl`: a commit runs
@@ -40,13 +60,15 @@ records: a commit is refused while the tree differs from the index, a push while
 differs from the checked out commit, and either while an untracked file is present.
 A push is judged by the checked out commit, so push the branch you have checked out.
 
-The plugin's `Model.js` has its own suite, which the hosted `plugin` job runs:
-`deno test --allow-read tests/model.test.js`. The real `Service.qml` runs in the
-real Quickshell through [tests/harness](tests/harness/README.md), against a state
-directory the run makes; it needs a desktop session.
+The plugin's `Model.js` has its own suite, which the hosted `fast` job runs
+with the other Deno tests: `deno test --allow-read tests/model.test.js`. The
+real `Service.qml` runs in the real Quickshell through
+[tests/harness](tests/harness/README.md), against a state directory the run
+makes; it needs a desktop session.
 
 Run `tests/packaging.sh` to exercise the installers and archive in a temporary
-home. It uses Python 3 for a loopback HTTP server and `script` for a test terminal.
+home. It needs `zstd` and `curl`, Python 3 for a loopback HTTP server and
+`script` for a test terminal.
 
 A release build of the daemon must pass
 `cargo xtask release-check target/release/pods <version>`, which the release
@@ -78,8 +100,10 @@ If something genuinely cannot be driven (a suspend cycle, a controller quirk you
 do not own), say so plainly in the PR and describe what you did instead. That is
 an accepted answer here. Claiming a test you did not run is not.
 
-The Rust daemon's link has its own hardware checks, `cargo xtask hw link`, run by
-hand on a machine with AirPods; [docs/hardware-tests.md](docs/hardware-tests.md) says how.
+The Rust daemon's link has its own hardware checks. A person runs them by hand
+on a machine with AirPods, from release builds of `pods` and `xtask`:
+`./xtask hw link --binary ./pods`.
+[docs/hardware-tests.md](docs/hardware-tests.md) says how.
 
 ## House style
 
@@ -114,9 +138,12 @@ with the fact rather than with more code:
   wanted.
 - "The C++ daemon" in a comment or a test name is the daemon the earlier
   Omarchy plugin shipped, up to its release 1.3.6. Pods restarted its version
-  numbers at 1.0. The Rust daemon still reads that daemon's settings and keys
-  and answers its one-verb socket dialect, so an upgrade loses nothing.
-- `connected` means the L2CAP audio link, not the daemon. Battery keeps arriving
+  numbers at 1.0. From an install of that daemon the Rust daemon carries over
+  two settings, the ear detection behaviour and the notification switch, and
+  the two proximity keys, all read from `AirPodsTrayApp.conf`. It writes every
+  key of that daemon's status document and still answers its one-verb socket
+  dialect. That daemon's other settings are not carried over.
+- `connected` means the AAP control link, not the daemon. Battery keeps arriving
   over BLE while `connected` is false, which is the pods-in-case case.
 - `qs.Ui` and `qs.Commons` come from `/usr/share/omarchy/shell/`. They are not
   missing imports and not this repo's to change.
@@ -129,9 +156,10 @@ with the fact rather than with more code:
 - Conventional subject, 60 characters or less: `fix:`, `feat:`, `docs:`,
   `test:`, `chore:`. The body explains why, in two to four lines, not what the
   diff already shows.
-- **Your work keeps your name.** Maintainers push review fixes to your branch,
-  so leave "Allow edits from maintainers" ticked. The squash commit on `main`
-  still names you as its author.
+- **Your work keeps your name.** Maintainers merge with GitHub's squash merge,
+  which credits the pull request's author. If your branch is on a personal
+  fork, you may tick "Allow edits from maintainers" so a maintainer can push a
+  review fix to it. That is optional.
 - **No AI attribution anywhere**: no `Co-Authored-By` for a tool, no "Generated
   with" line, in commits, PR bodies or comments. Tools are welcome here, bylines
   for them are not.
@@ -151,8 +179,7 @@ line of code the reviewer assumed was missing. Do not change code you believe is
 correct just to close a finding faster, and do not expect a finding to stick just
 because it sounds serious.
 
-Merges are squashed into one commit on `main`, which keeps the PR author as its
-author.
+A merged pull request lands on `main` as one squash commit.
 
 ## Security
 
