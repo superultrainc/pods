@@ -64,6 +64,11 @@ impl Adverts {
         }
     }
 
+    /// The device the saved keys were bound to, when they record one.
+    pub(super) fn device(&self) -> Option<BdAddr> {
+        self.keys.as_ref().and_then(|saved| saved.device)
+    }
+
     pub(super) const fn wanted(&self) -> bool {
         self.keys.is_some() && !self.link_up
     }

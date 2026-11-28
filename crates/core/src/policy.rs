@@ -108,6 +108,12 @@ impl Policy {
         Vec::from_iter(self.adverts.wanted().then_some(Effect::Monitor(true)))
     }
 
+    /// The device whose adverts the saved keys resolve, when the keys record one.
+    #[must_use]
+    pub fn keyed_device(&self) -> Option<BdAddr> {
+        self.adverts.device()
+    }
+
     /// Updates the state from an advert and returns the device a wear edge can connect.
     #[must_use]
     pub fn advert(

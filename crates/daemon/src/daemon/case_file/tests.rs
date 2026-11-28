@@ -36,10 +36,25 @@ fn each_new_reading_is_written_and_read_back_at_the_next_start() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE_NAME);
         let (kept, changes) = watch::channel(None);
-        let follower = tokio::spawn(follow(changes, path.clone()));
+        let follower = tokio::spawn(follow(changes, path.clone(), None));
         kept.send_replace(Some(memory(83)));
         tokio::task::yield_now().await;
         kept.send_replace(Some(memory(84)));
+        drop(kept);
+        follower.await.unwrap();
+        assert_eq!(load(&path), Some(memory(84)));
+    });
+}
+
+#[test]
+fn a_reading_sent_before_the_writer_starts_is_written() {
+    on_paused_clock(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let loaded = Some(memory(83));
+        let (kept, changes) = watch::channel(loaded);
+        kept.send_replace(Some(memory(84)));
+        let follower = tokio::spawn(follow(changes, path.clone(), loaded));
         drop(kept);
         follower.await.unwrap();
         assert_eq!(load(&path), Some(memory(84)));

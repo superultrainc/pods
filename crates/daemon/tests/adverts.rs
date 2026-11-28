@@ -9,6 +9,10 @@
 mod support;
 
 #[cfg(test)]
+#[path = "adverts/case.rs"]
+mod case;
+
+#[cfg(test)]
 #[path = "adverts/pairs.rs"]
 mod pairs;
 

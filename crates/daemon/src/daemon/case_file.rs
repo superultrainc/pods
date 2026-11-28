@@ -36,9 +36,12 @@ pub(super) fn unix_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// Writes each new memory; a lost write only costs the restore after the next start, so it is logged and not retried.
-pub(super) async fn follow(mut changes: watch::Receiver<Option<CaseMemory>>, path: PathBuf) {
-    let mut written = *changes.borrow();
+/// Writes each memory that differs from `written`, the one loaded at start; a lost write is logged and not retried.
+pub(super) async fn follow(
+    mut changes: watch::Receiver<Option<CaseMemory>>,
+    path: PathBuf,
+    mut written: Option<CaseMemory>,
+) {
     loop {
         let open = changes.changed().await.is_ok();
         let latest = *changes.borrow_and_update();

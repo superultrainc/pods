@@ -154,7 +154,7 @@ async fn serve(paths: Paths) -> ExitCode {
     let (keys, pairs) = keys::queue();
     let (monitor, monitor_wanted) = watch::channel(false);
     let (system_bus, sleep_bus) = watch::channel(None);
-    let (case, case_changes) = watch::channel(startup.case);
+    let (case, readings) = watch::channel(startup.case);
     let driver = tokio::spawn(link::drive(
         hub.clone(),
         inputs,
@@ -200,7 +200,7 @@ async fn serve(paths: Paths) -> ExitCode {
     let follow = tokio::spawn(state_file::follow(updates, file.clone(), failures));
     let prefs_writer = tokio::spawn(prefs::follow(prefs_changes, startup.settings));
     let keys_writer = tokio::spawn(keys::follow(pairs, startup.keys_file, startup.stored));
-    let case_writer = tokio::spawn(case_file::follow(case_changes, startup.case_file));
+    let case_writer = tokio::spawn(case_file::follow(readings, startup.case_file, startup.case));
     // After the bind, so a missing or slow bus never delays the socket or the state file.
     let bus = tokio::spawn(session_bus(hub.clone(), link.clone(), media_queue));
     let watcher = tokio::spawn(bluez::watch(link.clone(), watcher_requests, monitor_wanted));

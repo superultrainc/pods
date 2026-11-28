@@ -191,6 +191,11 @@ impl Session {
         self.state_home().join("pods").join("keys.json")
     }
 
+    /// The last case reading the daemon keeps across restarts.
+    pub(crate) fn case_file(&self) -> PathBuf {
+        self.state_home().join("pods").join("case.json")
+    }
+
     /// Copies the daemon's state directory to `<KEEP_STATE>/<label>/pods/` when `KEEP_STATE` is set.
     pub(crate) fn keep_state(&self, label: &str) {
         let alphabet =
