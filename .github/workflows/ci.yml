@@ -70,14 +70,14 @@ jobs:
                 packaging=true ;;
             esac
             case "$path" in
-              Cargo.lock|Cargo.toml|*/Cargo.toml|packaging/third-party-licenses.*|.github/workflows/ci.yml)
+              Cargo.lock|Cargo.toml|*/Cargo.toml|packaging/third-party-licenses.*|.gitattributes|packaging/.gitattributes|.github/workflows/ci.yml)
                 licenses=true ;;
             esac
             case "$path" in
               crates/daemon/tests/*_slow.rs|.config/nextest.toml)
                 slow=true ;;
             esac
-          done < <(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          done < <(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
           printf 'rust=%s\npw_ffi=%s\npw_sanitize=%s\nplugin=%s\npackaging=%s\nlicenses=%s\nslow=%s\n' \
             "$rust" "$pw_ffi" "$pw_sanitize" "$plugin" "$packaging" "$licenses" "$slow" >> "$GITHUB_OUTPUT"
 
