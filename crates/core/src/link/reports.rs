@@ -31,7 +31,7 @@ impl Machine {
         match incoming {
             Incoming::Battery(report) => {
                 state.batteries.apply(&report);
-                self.case_reading = report.batteries.case.or(self.case_reading);
+                self.case_reading = report.batteries.case;
                 // corner: a report that names no primary bud keeps the last one, as `Batteries::apply` keeps a missing part.
                 if let Some(primary) = report.primary {
                     state.primary = Some(primary);
