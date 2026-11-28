@@ -435,7 +435,7 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasBattery && pods.hasAirPods
+          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || pods.hasAirPods)
         }
 
         Column {
@@ -478,7 +478,7 @@ Panel {
         }
 
         SectionRule {
-          visible: root.caVisible || root.oneBudVisible
+          visible: (root.caVisible || root.oneBudVisible) && root.modesVisible
         }
 
         Column {
@@ -518,7 +518,7 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasAirPods
+          visible: pods.hasAirPods && (root.modesVisible || root.caVisible || root.oneBudVisible)
         }
 
         Column {
