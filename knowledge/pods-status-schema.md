@@ -76,7 +76,7 @@ the line positionally will be wrong.
 
 The daemon writes more keys than the panel reads: the thirteen `*_total`
 counters, `model_number`, `model_int`, `notifications_enabled`, `audio_server`,
-`microphone`, `mic_source`, `mic_start_failures` and the other `mic_*` keys.
+`microphone` and every `mic_*` key except `mic_dictation`.
 They are daemon telemetry, identity and settings, not panel data.
 `Model.parseStatus` copies `model_int`, but nothing in the panel uses it.
 

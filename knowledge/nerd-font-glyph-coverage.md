@@ -30,12 +30,12 @@ Its output for this font is not reproduced here.
 
 # The lesson
 
-**A fontconfig charset hit is not proof the glyph draws.** `fc-match
+**A fontconfig answer is not proof the glyph draws.** `fc-match
 :charset=<cp>` prints the best match fontconfig finds, which says nothing
-about whether that font covers the codepoint. `fc-query` reads the charset
-from the font's cmap, and a cmap entry can point at a glyph the family does not
-actually carry at that size, or one the fallback chain resolves elsewhere.
-The only test that counts is rendering it in the real bar and looking.
+about whether that font covers the codepoint. `fc-query` prints the charset
+fontconfig computes for one font file. This note does not record whether that
+charset holds the earbuds codepoints. The only test that counts is rendering
+it in the real bar and looking.
 
 Both earbuds codepoints are in the Material Design Icons block, well above the
 range this build of the font draws, while `nf-md-check` in the same block is
