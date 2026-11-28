@@ -25,6 +25,10 @@ order and stops at the first that fails: `cargo fmt --all --check`,
 
 The gate needs these on the machine first:
 
+- Rust through [rustup](https://rustup.rs), a C compiler to link with and GNU
+  binutils, because the tests build small programs and run `objcopy` and
+  `readelf` on them. On Ubuntu 24.04 that is
+  `sudo apt-get install build-essential binutils`.
 - The PipeWire runtime library `libpipewire-0.3.so.0`, which the workspace
   links, and the programs `pipewire`, `pw-cli`, `pw-dump`, `pw-link`, `pw-play`
   and `pw-record`, because the audio tests start a private PipeWire server. On
@@ -43,15 +47,16 @@ cargo xtask ci
 those by itself. Without `cargo-nextest` or `cargo-deny` the gate stops at the
 gate that needs it.
 
-The hosted `ci-ok` check covers more than this gate. Its `fast` job audits the
-workflows and refuses a tracked symlink. When a change touches the desktop code
-or its tests, the `fast` job also runs the Deno tests. When a change touches the
-packaging files or the desktop code, it also lints and tests the packaging
-scripts. Its `test` job also verifies the systemd unit. Three more jobs run when
-a change touches their files: `slow` runs the tests marked ignored (the
-`run-slow` label also starts it), `pw-ffi` checks that the generated PipeWire
-bindings match the headers, and `sanitize` runs the `pods-pw` tests under the
-address sanitizer.
+The hosted `ci-ok` check covers more than this gate. Its `fast` job always
+audits the workflows and refuses a tracked symlink. The other checks are the
+Deno tests, the lint and tests of the packaging scripts, a check of the systemd
+unit, and three jobs: `slow` runs the tests marked ignored in the `pods` and
+`xtask` packages, `pw-ffi` checks that the generated PipeWire bindings match
+the headers, and `sanitize` runs the `pods-pw` tests under the address
+sanitizer. On a pull request each of them
+runs only when the change touches the files it covers, and the `run-slow` label
+also starts `slow`. Every other event runs all of them. The path lists are in
+the `changes` job of `.github/workflows/ci.yml`.
 
 Git hooks are optional and run the same gates. With [hk](https://hk.jdx.dev) 2.4.0 or
 newer installed, `hk install` in your clone sets them up from `hk.pkl`: a commit runs
@@ -145,8 +150,9 @@ with the fact rather than with more code:
   the two proximity keys, all read from `AirPodsTrayApp.conf`. It writes every
   key of that daemon's status document and still answers its one-verb socket
   dialect. That daemon's other settings are not carried over.
-- `connected` means the AAP control link, not the daemon. Battery keeps arriving
-  over BLE while `connected` is false, which is the pods-in-case case.
+- `connected` means the AAP control link, not the daemon. Once the pods'
+  proximity keys are saved, battery keeps arriving over BLE while `connected`
+  is false, which is the pods-in-case case.
 - `qs.Ui` and `qs.Commons` come from `/usr/share/omarchy/shell/`. They are not
   missing imports and not this repo's to change.
 - Volume, output device, connect, disconnect and forget are deliberately absent

@@ -13,8 +13,9 @@ Omarchy plugin ID is `superwhisper.pods`.
 
 ## Build and test
 
-Run `cargo xtask ci` from the repository root. It needs the PipeWire runtime
-library and programs, `dbus-daemon`, `cargo-nextest` and `cargo-deny` first;
+Run `cargo xtask ci` from the repository root. It needs rustup, a C compiler,
+binutils, the PipeWire runtime library and programs, `dbus-daemon`,
+`cargo-nextest` and `cargo-deny` first;
 CONTRIBUTING.md lists them under "Build and test".
 
 ## What gets a change sent back

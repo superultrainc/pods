@@ -50,4 +50,4 @@ The panel builds both its row list and its right-click cycle from
 `Service.availableModes()`. Device knowledge stays in the daemon, where it can
 be corrected for one model without touching the display. A daemon too old to
 send the field is treated as supporting Off, which was true of every model
-before the Pro 3.
+with listening modes before the Pro 3.
