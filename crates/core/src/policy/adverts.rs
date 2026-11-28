@@ -54,6 +54,8 @@ pub(super) struct Adverts {
     last_connect: Option<Duration>,
     manual_hold: bool,
     out_since: Option<Duration>,
+    /// The case percent the last advert decrypted, until the driver takes it.
+    case_reading: Option<Charge>,
 }
 
 impl Adverts {
@@ -67,6 +69,10 @@ impl Adverts {
     /// The device the saved keys were bound to, when they record one.
     pub(super) fn device(&self) -> Option<BdAddr> {
         self.keys.as_ref().and_then(|saved| saved.device)
+    }
+
+    pub(super) const fn take_case_reading(&mut self) -> Option<Charge> {
+        self.case_reading.take()
     }
 
     pub(super) const fn wanted(&self) -> bool {
@@ -85,7 +91,8 @@ impl Adverts {
         if active_device.is_some_and(|device| saved.device != Some(device)) {
             return None;
         }
-        let (in_case, connection) = read(state, &saved.keys, sighting)?;
+        let (in_case, connection, case_reading) = read(state, &saved.keys, sighting)?;
+        self.case_reading = case_reading;
         state.advert_device = saved.device;
         if state.connected || state.advert_intake != AdvertIntake::Listening {
             return None;
@@ -159,12 +166,12 @@ impl Adverts {
     }
 }
 
-/// Updates status from a resolved proximity advert and returns case evidence and the connection state.
+/// Updates status from a resolved proximity advert and returns case evidence, the connection state and the decrypted case.
 fn read(
     state: &mut State,
     keys: &ProximityKeys,
     sighting: &Sighting,
-) -> Option<(bool, ConnectionState)> {
+) -> Option<(bool, ConnectionState, Option<Charge>)> {
     if !proximity::resolves(sighting.address, &keys.identity) {
         return None;
     }
@@ -181,18 +188,18 @@ fn read(
         headset,
     );
     let mut both_charging = false;
-    let mut exact_case = false;
+    let mut exact_case = None;
     if let Ok(report) = decrypted {
         both_charging = [report.batteries.left, report.batteries.right]
             .into_iter()
             .all(|charge| charge.is_some_and(|charge| charge.charging));
-        exact_case = report.batteries.case.is_some();
+        exact_case = report.batteries.case;
         state.batteries.apply(&report);
         state.primary = report.primary.or(state.primary);
     }
     // A headset has no case, and its nibble reads 0 rather than the unknown 15.
     if !headset
-        && !exact_case
+        && exact_case.is_none()
         && let Some(tenths) = advert.case
     {
         state.batteries.case = Some(coarse_case(state.batteries.case, tenths));
@@ -204,16 +211,18 @@ fn read(
         Lid::Unknown => LidState::Unknown,
     };
     let in_case = advert.this_pod_in_case && (advert.lid == Lid::Closed || both_charging);
-    Some((in_case, advert.connection))
+    Some((in_case, advert.connection, exact_case))
 }
 
-/// The clear nibble reads the case to ten percent, so a held reading less than ten away keeps its level and takes only the charging flag.
+/// Assumes the clear nibble is the percent's tens digit, so a held reading in the same ten keeps its level and takes only the charging flag.
 fn coarse_case(held: Option<Charge>, tenths: Charge) -> Charge {
     match held {
-        Some(held) if held.level.abs_diff(tenths.level) < PERCENT_PER_TENTH => Charge {
-            charging: tenths.charging,
-            ..held
-        },
+        Some(held) if held.level / PERCENT_PER_TENTH == tenths.level / PERCENT_PER_TENTH => {
+            Charge {
+                charging: tenths.charging,
+                ..held
+            }
+        }
         Some(_) | None => tenths,
     }
 }

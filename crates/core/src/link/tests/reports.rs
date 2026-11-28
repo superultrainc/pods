@@ -124,6 +124,8 @@ fn battery_ear_noise_and_metadata_reach_the_state() {
     );
     assert_eq!(batteries.headset, None);
     assert_eq!(sim.state.primary, Some(Component::Right));
+    assert_eq!(sim.machine.take_case_reading(), batteries.case);
+    assert_eq!(sim.machine.take_case_reading(), None, "taken twice");
 
     sim.feed(Input::Packet(pods_samples::ear()));
     assert_eq!(

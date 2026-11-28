@@ -441,7 +441,8 @@ fn an_advert_that_does_not_resolve_parse_or_find_keys_changes_nothing() {
 }
 
 #[test]
-fn the_clear_nibble_fills_a_case_the_payload_cannot_read_without_blurring_a_closer_reading() {
+fn the_clear_nibble_fills_a_case_the_payload_cannot_read_without_blurring_a_reading_in_the_same_ten()
+ {
     let mut unread = PAYLOAD;
     unread[3] = 0x7f;
     let rows = [
@@ -453,13 +454,19 @@ fn the_clear_nibble_fills_a_case_the_payload_cannot_read_without_blurring_a_clos
             Some(charge(73, true)),
         ),
         (
-            "held 66 keeps its percent",
+            "held 79 keeps its percent",
             0x07,
-            Some(charge(66, true)),
-            Some(charge(66, false)),
+            Some(charge(79, true)),
+            Some(charge(79, false)),
         ),
         (
-            "held 83 is ten or more away",
+            "held 66 is in the ten below",
+            0x47,
+            Some(charge(66, false)),
+            Some(charge(70, true)),
+        ),
+        (
+            "held 83 is in the ten above",
             0x47,
             Some(charge(83, false)),
             Some(charge(70, true)),
@@ -492,7 +499,21 @@ fn the_clear_nibble_fills_a_case_the_payload_cannot_read_without_blurring_a_clos
                 .is_none()
         );
         assert_eq!(state.batteries.case, wanted, "{row}");
+        assert_eq!(policy.take_case_reading(), None, "{row}");
     }
+}
+
+#[test]
+fn only_the_decrypted_case_is_a_reading_and_it_is_taken_once() {
+    let mut policy = Policy::new(Some(keys()));
+    let mut state = State::default();
+    assert!(
+        policy
+            .advert(&mut state, &ours(), None, Duration::ZERO)
+            .is_none()
+    );
+    assert_eq!(policy.take_case_reading(), Some(charge(40, false)));
+    assert_eq!(policy.take_case_reading(), None);
 }
 
 #[test]

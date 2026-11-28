@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use pods_proto::addr::BdAddr;
 use pods_proto::awareness::Awareness;
+use pods_proto::battery::Charge;
 use pods_proto::ear::EarReport;
 use pods_proto::handshake::Handshake;
 use pods_proto::packets::{HANDSHAKE, REQUEST_NOTIFICATIONS};
@@ -214,6 +215,8 @@ pub struct Machine {
     handshake: Handshake,
     /// A battery report came on this channel, so the notification request needs no repeat.
     battery_seen: bool,
+    /// The case percent the last battery report carried, until the driver takes it.
+    case_reading: Option<Charge>,
     /// Whether this channel knows the noise mode, and the last value written for each setting.
     channel_settings: commands::ChannelSettings,
     /// A setting written in the last step, answered by the next event.
@@ -224,6 +227,11 @@ impl Machine {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The case percent a battery report carried since the last call, once.
+    pub const fn take_case_reading(&mut self) -> Option<Charge> {
+        self.case_reading.take()
     }
 
     /// Takes one event at `now` and changes `state` in one go; the driver carries out the actions in order.

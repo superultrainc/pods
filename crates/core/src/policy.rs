@@ -14,6 +14,7 @@ mod sleep;
 use std::time::Duration;
 
 use pods_proto::addr::BdAddr;
+use pods_proto::battery::Charge;
 use pods_proto::uplink::UplinkState;
 
 use crate::link::{SavedKeys, Signal};
@@ -112,6 +113,11 @@ impl Policy {
     #[must_use]
     pub fn keyed_device(&self) -> Option<BdAddr> {
         self.adverts.device()
+    }
+
+    /// The case percent the last advert decrypted, once; the nibble's tenths never count as one.
+    pub const fn take_case_reading(&mut self) -> Option<Charge> {
+        self.adverts.take_case_reading()
     }
 
     /// Updates the state from an advert and returns the device a wear edge can connect.
