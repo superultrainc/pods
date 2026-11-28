@@ -1,7 +1,7 @@
 ---
 type: reference
 title: The pods status file, key by key
-description: The exact wire format the panel parses, where the daemon publishes it, and the keys that vanish entirely rather than going false
+description: The exact wire format the panel parses, where the daemon publishes it, and what the panel reads when a key is missing
 tags: [pods, ipc, schema]
 status: stable
 verified:

@@ -1,7 +1,7 @@
 ---
 type: reference
-title: fontconfig claims glyphs the shipped Nerd Font cannot draw
-description: nf-md-earbuds is reported in the charset and renders as fallback junk, which is why the bar mark is drawn rather than typed
+title: A fontconfig answer does not prove the shipped Nerd Font draws a glyph
+description: nf-md-earbuds renders as fallback junk in the bar and panel, which is why the bar mark is drawn rather than typed
 tags: [omarchy, fonts, icons]
 status: stable
 verified:

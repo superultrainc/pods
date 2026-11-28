@@ -24,4 +24,4 @@ observable, the file says so in its own words instead of guessing.
 | [ipc-socket-location](ipc-socket-location.md) | why the control socket lives under XDG_RUNTIME_DIR rather than /tmp |
 | [plugin-design-decisions](plugin-design-decisions.md) | what this panel owns against the stock audio and Bluetooth panels |
 | [airpods-pro-3-has-no-off-mode](airpods-pro-3-has-no-off-mode.md) | why the mode list comes from the daemon and not from a constant |
-| [nerd-font-glyph-coverage](nerd-font-glyph-coverage.md) | why the bar mark is drawn: fontconfig claims glyphs the font cannot draw |
+| [nerd-font-glyph-coverage](nerd-font-glyph-coverage.md) | why the bar mark is drawn: the font renders the earbuds glyphs as fallback junk |
