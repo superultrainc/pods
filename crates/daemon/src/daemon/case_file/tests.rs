@@ -174,9 +174,14 @@ fn a_removal_fails_until_its_directory_is_synced() {
     fs::write(&path, case_memory::render(&memory(83))).unwrap();
     fs::set_permissions(dir.path(), Permissions::from_mode(NO_READ)).unwrap();
     let removed = save(&path, None);
+    let absent_after_first_save = path.try_exists();
     let retried = save(&path, None);
     fs::set_permissions(dir.path(), Permissions::from_mode(OWNER_ALL)).unwrap();
     let recovered = save(&path, None);
+    assert!(
+        matches!(absent_after_first_save, Ok(false)),
+        "the first save did not unlink: {absent_after_first_save:?}"
+    );
     assert!(!path.exists(), "the file was not removed");
     assert!(
         matches!(&removed, Err(error) if error.contains("syncing")),
