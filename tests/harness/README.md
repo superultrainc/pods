@@ -28,8 +28,8 @@ reason is printed as `harness refused: ...`.
 
 These checks compare path strings only. They do not prove that the run made
 the directories, and an absolute `XDG_STATE_HOME` can still name the real
-state directory. What isolates a run is the setup below, which points `HOME`
-and every XDG directory into a fresh `mktemp -d`.
+state directory. The setup below puts `HOME` and the XDG state, config, cache,
+data and runtime directories inside a fresh `mktemp -d`.
 
 ## Requirements
 

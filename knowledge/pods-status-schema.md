@@ -16,11 +16,11 @@ The daemon writes the whole status object, one line of compact JSON, to
 reader never sees a half-written file. Three properties of that path are
 load-bearing for the panel:
 
-- **It writes only when the state changes.** `Hub::publish` compares the new
-  daemon `State` with the last one and drops it when they are equal. The file
-  writer serialises every update it receives. A command that leaves the state
-  as it was therefore produces no write, and no watch fires. That is why the
-  panel's settle timer rereads the file when its hold ends.
+- **State updates trigger writes.** The daemon writes an initial snapshot at
+  startup and retries failed writes. `Hub::publish` drops a new `State` when
+  it equals the last one. The file writer serialises each state it reads. An
+  equal state triggers no new write, so the panel's settle timer rereads the
+  file when its hold ends.
 - **It removes the file on quit**, during daemon shutdown, so an absent state
   file is how a watcher learns the daemon stopped. Measured: `systemctl --user
   stop podsd` removes it.
@@ -64,7 +64,7 @@ variants (Lightning, USB-C, wireless case).
 | `supports_adaptive` | bool | AirPods 4 with ANC, AirPods 5, Pro 2, Pro 3 and Max 2 | `is_pro_series` |
 | `supports_conversational_awareness` | bool | the same five | `is_pro_series` |
 | `supports_one_bud_anc` | bool | AirPods 4 with ANC, AirPods 5, Pro, Pro 2 and Pro 3 | `is_pro_series` |
-| `mic` | string | the microphone's status word, see [protocol 1](../docs/protocol-1.md) | empty, an idle microphone |
+| `mic` | string | the microphone's status word, see [protocol 1](../docs/protocol-1.md) | empty string |
 | `mic_dictation` | string | the dictation status word, see [protocol 1](../docs/protocol-1.md) | empty |
 
 A battery member whose `available` is not true reads the same as a missing one,
@@ -108,16 +108,17 @@ this field carries.
 **`left`, `right`, `case` and `headset` are always present.** A member with no
 reading carries `available: false`, `charging: false` and `level: 0`, so a level
 of 0 alone does not mean an empty battery. `Model.parseStatus` checks
-`available` first and reads such a member as unknown. It also returns a
-complete default shape when a key is missing or the line does not parse.
+`available` first and reads such a member as unknown. In a valid document,
+missing optional keys use their individual fallbacks. A parse failure returns
+the default fields and an error.
 
 **`connected` false does not mean nothing is known.** `connected` is the AAP
 control link. While that link is down, the daemon can still read battery, case,
-lid and ear state from the pods' BLE proximity adverts. It does so only when it
-holds the pods' saved proximity keys and BlueZ delivers their adverts
-(`advert_intake` reads `listening`). That is the in-case state where the user
-wants to see the battery. The panel therefore gates the battery section on any
-known level and the control sections on `connected`.
+lid and ear state from the pods' BLE proximity adverts. It uses the saved
+proximity keys to recognise the AirPods and read adverts delivered by BlueZ.
+The `advert_intake` field reports the monitor state. That is the in-case state
+where the user wants to see the battery. The panel therefore gates the battery
+section on any known level and the control sections on `connected`.
 
 # Control verbs
 
