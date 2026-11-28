@@ -1,18 +1,21 @@
 //! Desktop tray surfaces on the daemon's session connection.
 
 mod item;
+mod labels;
 mod menu;
 
+use std::collections::HashMap;
 use std::env;
 use std::future::poll_fn;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::time::Duration;
 
+use pods_core::command::{Command, Outcome};
 use pods_core::state::State;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use zbus::export::futures_core::Stream;
-use zbus::{Connection, MessageStream};
+use zbus::{Connection, MessageStream, OwnedVariant};
 
 use super::{both, hub::Hub, log};
 use item::{ITEM_PATH, Item, Presentation};
@@ -21,6 +24,45 @@ use menu::{MENU_PATH, Menu};
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(2);
+const SHELL: &str = "org.gnome.Shell";
+const SHELL_PATH: &str = "/org/gnome/Shell";
+const SHELL_EXTENSIONS: &str = "org.gnome.Shell.Extensions";
+const SHELL_TIMEOUT: Duration = Duration::from_secs(2);
+const EXTENSION_UUID: &str = "pods@superwhisper.com";
+/// `ExtensionState.ACTIVE` in GNOME Shell 46 to 51, sent as a double.
+const EXTENSION_ACTIVE: f64 = 1.0;
+/// The same lifetime as the GNOME extension's error banner.
+const ERROR_ROW_LIFETIME: Duration = Duration::from_secs(5);
+
+/// A refusal's sentence, or `None` when a command went through.
+type Report = Option<&'static str>;
+
+/// Queues a command and reports how it ended to the menu's error row.
+#[derive(Debug, Clone)]
+pub(super) struct Commands {
+    hub: Hub,
+    reports: mpsc::UnboundedSender<Report>,
+}
+
+impl Commands {
+    fn state(&self) -> State {
+        self.hub.state()
+    }
+
+    fn submit(&self, command: Command) {
+        // Hub queues synchronously with try_send, so commands keep their order before the spawn.
+        let outcome = self.hub.submit(command);
+        let reports = self.reports.clone();
+        drop(tokio::spawn(async move {
+            let report = match outcome.await {
+                Outcome::Refused(error) => Some(error.message()),
+                Outcome::Sent | Outcome::Confirmed => None,
+            };
+            // The menu outlives every command, so a failed send only means the tray is closing.
+            reports.send(report).ok();
+        }));
+    }
+}
 
 fn xdg_home(variable: &str, default: &str) -> Option<PathBuf> {
     env::var_os(variable)
@@ -29,7 +71,7 @@ fn xdg_home(variable: &str, default: &str) -> Option<PathBuf> {
         .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(default)))
 }
 
-async fn enabled() -> bool {
+async fn enabled(connection: &Connection) -> bool {
     match env::var("PODS_TRAY").as_deref() {
         Ok("0") => return false,
         Ok("1") => return true,
@@ -37,24 +79,56 @@ async fn enabled() -> bool {
     }
     let omarchy_path = xdg_home("XDG_CONFIG_HOME", ".config")
         .map(|path| path.join("omarchy/plugins/superwhisper.pods"));
-    let gnome_path = env::var("XDG_CURRENT_DESKTOP")
-        .is_ok_and(|desktop| desktop.contains("GNOME"))
+    let gnome = env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.contains("GNOME"));
+    let extension_path = gnome
         .then(|| {
             xdg_home("XDG_DATA_HOME", ".local/share")
-                .map(|path| path.join("gnome-shell/extensions/pods@superwhisper.com"))
+                .map(|path| path.join("gnome-shell/extensions").join(EXTENSION_UUID))
         })
         .flatten();
-    tokio::task::spawn_blocking(move || {
-        let omarchy = omarchy_path.is_some_and(|path| path.exists());
-        let gnome = gnome_path.is_some_and(|path| path.exists());
-        !omarchy && !gnome
+    let Ok((omarchy, extension_installed)) = tokio::task::spawn_blocking(move || {
+        (
+            omarchy_path.is_some_and(|path| path.exists()),
+            extension_path.is_some_and(|path| path.exists()),
+        )
     })
     .await
-    .unwrap_or(false)
+    else {
+        return false;
+    };
+    if omarchy {
+        return false;
+    }
+    if !gnome {
+        return true;
+    }
+    // The shell knows whether the extension runs; its folder only says it was installed.
+    match extension_active(connection).await {
+        Some(active) => !active,
+        None => !extension_installed,
+    }
+}
+
+/// `None` when GNOME Shell does not answer in time, for example before it owns its name.
+async fn extension_active(connection: &Connection) -> Option<bool> {
+    let call = connection.call_method(
+        Some(SHELL),
+        SHELL_PATH,
+        Some(SHELL_EXTENSIONS),
+        "GetExtensionInfo",
+        &(EXTENSION_UUID,),
+    );
+    let reply = tokio::time::timeout(SHELL_TIMEOUT, call).await.ok()?.ok()?;
+    // Sample input: {"uuid": <"pods@superwhisper.com">, "state": <1.0>, ...}; an unknown uuid gives {}.
+    let info: HashMap<String, OwnedVariant> = reply.body().deserialize().ok()?;
+    let state = info
+        .get("state")
+        .and_then(|state| f64::try_from(&**state).ok());
+    Some(state.is_some_and(|state| (state - EXTENSION_ACTIVE).abs() < f64::EPSILON))
 }
 
 pub(super) async fn serve(connection: &Connection, hub: Hub) {
-    if enabled().await
+    if enabled(connection).await
         && let Err(error) = run(connection, hub).await
     {
         log(&format!("desktop tray: {error}"));
@@ -64,19 +138,56 @@ pub(super) async fn serve(connection: &Connection, hub: Hub) {
 async fn run(connection: &Connection, hub: Hub) -> zbus::Result<()> {
     let mut updates = hub.subscribe();
     let initial = updates.borrow_and_update().clone();
+    let (reports, outcomes) = mpsc::unbounded_channel();
+    let commands = Commands { hub, reports };
     let objects = connection.object_server();
-    objects.at(MENU_PATH, Menu::new(hub, &initial)).await?;
-    objects.at(ITEM_PATH, Item::new(&initial)).await?;
+    objects
+        .at(MENU_PATH, Menu::new(commands.clone(), &initial))
+        .await?;
+    objects.at(ITEM_PATH, Item::new(commands, &initial)).await?;
     both(
         async {
             if let Err(error) = announce(connection, updates).await {
                 log(&format!("desktop tray: cannot announce changes: {error}"));
             }
         },
-        watch_host(connection),
+        both(watch_host(connection), async {
+            if let Err(error) = show_refusals(connection, outcomes).await {
+                log(&format!("desktop tray: cannot show a refusal: {error}"));
+            }
+        }),
     )
     .await;
     Ok(())
+}
+
+/// Shows the last refusal as a menu row until a command succeeds or the row times out.
+async fn show_refusals(
+    connection: &Connection,
+    mut outcomes: mpsc::UnboundedReceiver<Report>,
+) -> zbus::Result<()> {
+    let menu = connection
+        .object_server()
+        .interface::<_, Menu>(MENU_PATH)
+        .await?;
+    let mut showing = false;
+    loop {
+        let next = if showing {
+            tokio::time::timeout(ERROR_ROW_LIFETIME, outcomes.recv())
+                .await
+                .unwrap_or(Some(None))
+        } else {
+            outcomes.recv().await
+        };
+        let Some(report) = next else {
+            return Ok(());
+        };
+        showing = report.is_some();
+        let revision = menu.get_mut().await.set_error(report);
+        if let Some(revision) = revision {
+            Menu::layout_updated(menu.signal_emitter(), revision, 0).await?;
+        }
+    }
 }
 
 async fn announce(

@@ -13,86 +13,31 @@ mod tests {
     use std::time::Duration;
 
     use pods_fake::Profile;
-    use pods_samples::{ADAPTIVE_LEVEL, CONVERSATION_AWARENESS, NOISE, setting};
+    use pods_samples::{ADAPTIVE_LEVEL, CONVERSATION_AWARENESS, Cell, NOISE, Placed, setting};
     use tokio::runtime::Builder as Runtime;
-    use tokio::sync::mpsc;
-    use zbus::connection::Builder;
     use zbus::export::futures_core::Stream;
     use zbus::export::serde::Serialize;
     use zbus::{
         Connection, DynamicType, Message, MessageStream, ObjectPath, OwnedVariant, Variant,
-        interface,
     };
 
     use super::support::bus::{BUS_NAME, INTERFACE, OBJECT_PATH, owned_connection};
-    use super::support::players::PROPERTIES;
-    use super::support::rig::{ADAPTIVE, Rig};
+    use super::support::rig::{ADAPTIVE, ANC, OFF, Rig, TRANSPARENCY};
+    use super::support::tray::{ITEM, ITEM_PATH, call, property, registered, watcher};
     use super::support::{HANG_LIMIT, wait_for};
 
-    const WATCHER: &str = "org.kde.StatusNotifierWatcher";
-    const WATCHER_PATH: &str = "/StatusNotifierWatcher";
-    const ITEM: &str = "org.kde.StatusNotifierItem";
-    const ITEM_PATH: &str = "/StatusNotifierItem";
     const MENU: &str = "com.canonical.dbusmenu";
     const MENU_PATH: &str = "/MenuBar";
     const QUIET_WINDOW: Duration = Duration::from_millis(100);
+    const PRO_NAME: &str = "AirPods Pro 2 (USB-C)";
+    const SUMMARY: &str = "L 99%+ · R 100% · Case 50%";
+    const LEFT_ROW: &str = "Left 99%, charging";
     const POLL: Duration = Duration::from_millis(10);
 
     type Properties = HashMap<String, OwnedVariant>;
     type Layout = (i32, Properties, Vec<OwnedVariant>);
     type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
     type ToolTip = (String, Pixmaps, String, String);
-
-    #[derive(Debug)]
-    struct Watcher(mpsc::UnboundedSender<String>);
-
-    #[interface(name = "org.kde.StatusNotifierWatcher")]
-    impl Watcher {
-        fn register_status_notifier_item(&self, path: &str) {
-            self.0.send(path.to_owned()).unwrap();
-        }
-    }
-
-    async fn watcher(address: &str) -> (Connection, mpsc::UnboundedReceiver<String>) {
-        let (sent, received) = mpsc::unbounded_channel();
-        let connection = Builder::address(address)
-            .serve_at(WATCHER_PATH, Watcher(sent))
-            .name(WATCHER)
-            .build()
-            .await
-            .unwrap();
-        (connection, received)
-    }
-
-    async fn registered(requests: &mut mpsc::UnboundedReceiver<String>) {
-        let requested = tokio::time::timeout(HANG_LIMIT, requests.recv()).await;
-        assert_eq!(
-            requested
-                .expect("watcher registration timed out")
-                .as_deref(),
-            Some(ITEM_PATH)
-        );
-    }
-
-    async fn call(
-        bus: &Connection,
-        path: &str,
-        interface: &str,
-        member: &str,
-        body: &(impl Serialize + DynamicType),
-    ) -> Message {
-        bus.call_method(Some(BUS_NAME), path, Some(interface), member, body)
-            .await
-            .unwrap()
-    }
-
-    async fn property(bus: &Connection, path: &str, interface: &str, name: &str) -> OwnedVariant {
-        call(bus, path, PROPERTIES, "Get", &(interface, name))
-            .await
-            .body()
-            .deserialize()
-            .unwrap()
-    }
 
     async fn layout(bus: &Connection) -> (u32, Layout) {
         call(
@@ -129,6 +74,10 @@ mod tests {
             .0
     }
 
+    async fn item_call(bus: &Connection, member: &str, body: &(impl Serialize + DynamicType)) {
+        call(bus, ITEM_PATH, ITEM, member, body).await;
+    }
+
     async fn click(bus: &Connection, id: i32) {
         call(
             bus,
@@ -160,6 +109,21 @@ mod tests {
         .unwrap()
     }
 
+    async fn menu_without(bus: &Connection, text: &str) -> Vec<Layout> {
+        tokio::time::timeout(HANG_LIMIT, async {
+            loop {
+                let (_, (_, _, menu)) = layout(bus).await;
+                let rows = children(menu);
+                if !rows.iter().any(|(_, props, _)| label(props) == text) {
+                    return rows;
+                }
+                tokio::time::sleep(POLL).await;
+            }
+        })
+        .await
+        .expect("menu kept the row")
+    }
+
     async fn menu_with_battery(bus: &Connection, text: &str) -> (u32, Vec<Layout>) {
         tokio::time::timeout(HANG_LIMIT, async {
             loop {
@@ -180,15 +144,26 @@ mod tests {
         assert_eq!(String::try_from(icon).unwrap(), "pods-pro-symbolic");
         let pixmaps = property(bus, ITEM_PATH, ITEM, "IconPixmap").await;
         let pixmaps = Pixmaps::try_from(pixmaps).unwrap();
-        assert_eq!(pixmaps.len(), 1);
-        let (width, height, data) = &pixmaps[0];
-        assert_eq!((*width, *height, data.len()), (22, 22, 22 * 22 * 4));
-        assert!(data.as_chunks::<4>().0.iter().any(|argb| argb[0] == 0));
-        assert!(
-            data.as_chunks::<4>()
-                .0
-                .iter()
-                .any(|argb| argb[0] == u8::MAX)
+        let sizes: Vec<_> = pixmaps
+            .iter()
+            .map(|(width, height, _)| (*width, *height))
+            .collect();
+        assert_eq!(sizes, [(16, 16), (22, 22), (24, 24), (32, 32), (48, 48)]);
+        for (width, height, data) in &pixmaps {
+            let pixels = usize::try_from(width.checked_mul(*height).unwrap()).unwrap();
+            assert_eq!(Some(data.len()), pixels.checked_mul(4));
+            assert!(data.as_chunks::<4>().0.iter().any(|argb| argb[0] == 0));
+            assert!(
+                data.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|argb| argb[0] == u8::MAX)
+            );
+        }
+        let attention = property(bus, ITEM_PATH, ITEM, "AttentionIconName").await;
+        assert_eq!(
+            String::try_from(attention).unwrap(),
+            "battery-caution-symbolic"
         );
         let tooltip = property(bus, ITEM_PATH, ITEM, "ToolTip").await;
         assert_eq!(
@@ -213,10 +188,10 @@ mod tests {
         assert!(
             !menu
                 .iter()
-                .any(|(_, props, _)| label(props).starts_with("Adaptive Noise")),
-            "Adaptive Noise submenu must stay hidden outside Adaptive mode"
+                .any(|(_, props, _)| label(props).starts_with("Adaptive noise")),
+            "Adaptive noise submenu must stay hidden outside Adaptive mode"
         );
-        click(bus, row_at(menu, "Adaptive")).await;
+        click(bus, row_at(menu, "_Adaptive")).await;
         device
             .pods
             .wait_heard(&setting(NOISE, ADAPTIVE.wire), 1, HANG_LIMIT)
@@ -227,7 +202,7 @@ mod tests {
         let adaptive_menu = wait_for_adaptive_menu(bus).await;
         let adaptive = adaptive_menu
             .iter()
-            .find(|(_, props, _)| label(props) == "Adaptive Noise (50%)")
+            .find(|(_, props, _)| label(props) == "Adaptive noise (50%)")
             .unwrap();
         let presets = children(
             adaptive
@@ -249,7 +224,7 @@ mod tests {
             ),
             (
                 &adaptive_menu[..],
-                "Conversation Awareness",
+                "_Conversation Awareness",
                 "conversational_awareness",
                 serde_json::json!(true),
                 CONVERSATION_AWARENESS,
@@ -275,12 +250,58 @@ mod tests {
         }
         assert_ear_detection_submenu(rig, bus, &adaptive_menu).await;
         click(bus, i32::MAX).await;
+        assert_pointer_gestures(rig, device, bus).await;
+    }
+
+    /// Scroll steps the Adaptive level by 5, then middle click cycles Adaptive on to Noise Cancellation.
+    async fn assert_pointer_gestures(
+        rig: &Rig,
+        device: &super::support::rig::Device,
+        bus: &Connection,
+    ) {
+        item_call(bus, "Scroll", &(120_i32, "vertical")).await;
+        device
+            .pods
+            .wait_heard(&setting(ADAPTIVE_LEVEL, 80), 1, HANG_LIMIT)
+            .unwrap();
+        rig.wait_status("adaptive_noise_level", |state| {
+            state["adaptive_noise_level"] == serde_json::json!(80)
+        });
+        item_call(bus, "Scroll", &(120_i32, "horizontal")).await;
+        item_call(bus, "SecondaryActivate", &(0_i32, 0_i32)).await;
+        device
+            .pods
+            .wait_heard(&setting(NOISE, ANC.wire), 1, HANG_LIMIT)
+            .unwrap();
+        rig.wait_status("noise_mode", |state| {
+            state["noise_mode"] == serde_json::json!(ANC.status)
+        });
+        item_call(bus, "Scroll", &(-120_i32, "vertical")).await;
+        tokio::time::sleep(QUIET_WINDOW).await;
+        let times = |sdu: Vec<u8>| {
+            device
+                .pods
+                .heard()
+                .iter()
+                .filter(|heard| heard.sdu == sdu)
+                .count()
+        };
+        assert_eq!(
+            times(setting(ADAPTIVE_LEVEL, 85)),
+            0,
+            "horizontal scroll is ignored"
+        );
+        assert_eq!(
+            times(setting(ADAPTIVE_LEVEL, 75)),
+            1,
+            "scroll outside Adaptive sends nothing"
+        );
     }
 
     async fn assert_ear_detection_submenu(rig: &Rig, bus: &Connection, menu: &[Layout]) {
         let ear = menu
             .iter()
-            .find(|(_, props, _)| label(props) == "Ear Detection")
+            .find(|(_, props, _)| label(props) == "_Ear detection")
             .unwrap();
         let ear_choices = children(
             ear.2
@@ -345,7 +366,7 @@ mod tests {
                 let entries = children(items);
                 if let Some(ear) = entries
                     .iter()
-                    .find(|(_, props, _)| label(props) == "Ear Detection")
+                    .find(|(_, props, _)| label(props) == "_Ear detection")
                 {
                     let choices = children(
                         ear.2
@@ -364,7 +385,7 @@ mod tests {
             }
         })
         .await
-        .expect("Ear Detection radio state did not update after click")
+        .expect("Ear detection radio state did not update after click")
     }
 
     async fn wait_for_adaptive_menu(bus: &Connection) -> Vec<Layout> {
@@ -374,7 +395,7 @@ mod tests {
                 let entries = children(items);
                 if entries
                     .iter()
-                    .any(|(_, props, _)| label(props) == "Adaptive Noise (50%)")
+                    .any(|(_, props, _)| label(props) == "Adaptive noise (50%)")
                 {
                     return entries;
                 }
@@ -382,7 +403,7 @@ mod tests {
             }
         })
         .await
-        .expect("Adaptive Noise submenu did not appear after switching to Adaptive mode")
+        .expect("Adaptive noise submenu did not appear after switching to Adaptive mode")
     }
 
     #[test]
@@ -404,7 +425,11 @@ mod tests {
             let status = property(&bus, ITEM_PATH, ITEM, "Status").await;
             assert_eq!(String::try_from(status).unwrap(), "Passive");
             let (passive, (_, _, menu)) = layout(&bus).await;
-            assert_eq!(children(menu).len(), 1);
+            let labels: Vec<_> = children(menu)
+                .iter()
+                .map(|(_, props, _)| label(props).to_owned())
+                .collect();
+            assert_eq!(labels, ["AirPods", "Not connected"]);
 
             first.close().await.unwrap();
             let (second, mut requests) = watcher(&address).await;
@@ -425,29 +450,43 @@ mod tests {
                 .unwrap();
             assert!(revision > passive);
             assert_eq!(parent, 0);
-            let summary = "L 99%+ · R 100% · Case 50%";
-            let (revision, menu) = menu_with_battery(&bus, summary).await;
+            let (revision, menu) = menu_with_battery(&bus, LEFT_ROW).await;
             assert!(revision > passive);
-            assert_pro_item(&bus, "AirPods Pro", summary).await;
+            assert_pro_item(&bus, PRO_NAME, SUMMARY).await;
             let labels: Vec<_> = menu.iter().map(|(_, props, _)| label(props)).collect();
             assert_eq!(
                 labels,
                 [
-                    "AirPods Pro",
-                    summary,
+                    PRO_NAME,
+                    LEFT_ROW,
+                    "Right 100%, in ear",
+                    "Case 50%",
                     "",
-                    "Off",
-                    "Transparency",
-                    "Adaptive",
-                    "Noise Cancellation",
+                    "_Off",
+                    "_Transparency",
+                    "_Adaptive",
+                    "_Noise Cancellation",
                     "",
-                    "Conversation Awareness",
-                    "One-Bud ANC",
-                    "Ear Detection"
+                    "_Conversation Awareness",
+                    "One-_Bud ANC",
+                    "_Ear detection"
                 ]
             );
             assert!(!bool::try_from(&*menu[0].1["enabled"]).unwrap());
-            for (text, kind) in [("Off", "radio"), ("Conversation Awareness", "checkmark")] {
+            for (row, icon) in [
+                (1, "battery-level-90-charging-symbolic"),
+                (2, "battery-level-100-symbolic"),
+                (3, "battery-level-50-symbolic"),
+            ] {
+                let props = &menu[row].1;
+                assert!(
+                    bool::try_from(&*props["enabled"]).unwrap(),
+                    "battery rows draw at full contrast"
+                );
+                assert_eq!(<&str>::try_from(&*props["icon-name"]).unwrap(), icon);
+                assert!(!props.contains_key("toggle-type"));
+            }
+            for (text, kind) in [("_Off", "radio"), ("_Conversation Awareness", "checkmark")] {
                 let (_, props, _) = menu
                     .iter()
                     .find(|(_, props, _)| label(props) == text)
@@ -465,96 +504,13 @@ mod tests {
     }
 
     #[test]
-    fn watcher_can_appear_after_the_daemon() {
-        let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
-        let mut rig = Rig::new();
-        let address = rig.session_bus().to_owned();
-        rig.start();
-        runtime.block_on(async {
-            let _bus = owned_connection(&address, rig.daemon()).await;
-            tokio::time::sleep(QUIET_WINDOW).await;
-            let (_watcher, mut requests) = watcher(&address).await;
-            registered(&mut requests).await;
-        });
-        assert!(!rig.daemon().log().contains("desktop tray:"));
-        rig.finish();
-    }
-
-    #[test]
-    fn tray_respects_overrides_and_desktop_integrations() {
-        let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
-        for (setting, omarchy, gnome, enabled) in [
-            (Some("0"), false, false, false),
-            (None, true, false, false),
-            (None, false, true, false),
-            (Some("1"), true, true, true),
-        ] {
-            let mut rig = Rig::new();
-            if omarchy {
-                fs::create_dir_all(
-                    rig.session()
-                        .config_home()
-                        .join("omarchy/plugins/superwhisper.pods"),
-                )
-                .unwrap();
-            }
-            let data = rig.session().config_home().join("data");
-            if gnome {
-                fs::create_dir_all(data.join("gnome-shell/extensions/pods@superwhisper.com"))
-                    .unwrap();
-            }
-            rig.prepare(move |command| {
-                command.env("XDG_DATA_HOME", data).env(
-                    "XDG_CURRENT_DESKTOP",
-                    if gnome { "ubuntu:GNOME" } else { "KDE" },
-                );
-                if let Some(setting) = setting {
-                    command.env("PODS_TRAY", setting);
-                }
-            });
-            let address = rig.session_bus().to_owned();
-            let (_watcher, mut requests) = runtime.block_on(watcher(&address));
-            rig.start();
-            runtime.block_on(async {
-                let bus = owned_connection(&address, rig.daemon()).await;
-                if enabled {
-                    registered(&mut requests).await;
-                    assert_eq!(
-                        String::try_from(property(&bus, ITEM_PATH, ITEM, "Status").await).unwrap(),
-                        "Passive"
-                    );
-                } else {
-                    let reply = bus
-                        .call_method(
-                            Some(BUS_NAME),
-                            ITEM_PATH,
-                            Some(PROPERTIES),
-                            "Get",
-                            &(ITEM, "Status"),
-                        )
-                        .await;
-                    assert!(
-                        matches!(reply, Err(zbus::Error::FDO(ref error)) if matches!(**error, zbus::fdo::Error::UnknownObject(_))),
-                        "{reply:?}"
-                    );
-                    assert!(
-                        tokio::time::timeout(QUIET_WINDOW, requests.recv())
-                            .await
-                            .is_err()
-                    );
-                }
-            });
-            rig.finish();
-        }
-    }
-
-    #[test]
     fn plain_buds_hide_noise_controls_and_escape_device_name() {
         let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
         let mut rig = Rig::new();
         let profile = Profile {
             name: "Tom & <Jerry>\n_Pods\r\x07".to_owned(),
             model_number: "A2031".to_owned(),
+            primary: Placed::OutOfEar,
             ..Profile::default()
         };
         let device = rig.add_pods(profile);
@@ -566,12 +522,18 @@ mod tests {
         rig.link_up(&device);
         rig.wait_filled();
         runtime.block_on(async {
-            let summary = "L 99%+ · R 100% · Case 50%";
-            let (_, menu) = menu_with_battery(&bus, summary).await;
+            let (_, menu) = menu_with_battery(&bus, LEFT_ROW).await;
             let labels: Vec<_> = menu.iter().map(|(_, props, _)| label(props)).collect();
             assert_eq!(
                 labels,
-                ["Tom & <Jerry> __Pods", summary, "", "Ear Detection"]
+                [
+                    "AirPods (2nd generation)",
+                    LEFT_ROW,
+                    "Right 100%",
+                    "Case 50%",
+                    "",
+                    "_Ear detection"
+                ]
             );
             let icon = property(&bus, ITEM_PATH, ITEM, "IconName").await;
             assert_eq!(String::try_from(icon).unwrap(), "pods-buds-symbolic");
@@ -579,8 +541,109 @@ mod tests {
             let (tip_icon, _, tip_title, tip_body): (String, Pixmaps, String, String) =
                 tip.try_into().unwrap();
             assert_eq!(tip_icon, "pods-buds-symbolic");
+            assert_eq!(tip_title, "AirPods (2nd generation)");
+            assert_eq!(tip_body, SUMMARY);
+            // Plain AirPods offer no listening modes, so middle click and scroll send nothing.
+            item_call(&bus, "SecondaryActivate", &(0_i32, 0_i32)).await;
+            item_call(&bus, "Scroll", &(120_i32, "vertical")).await;
+            tokio::time::sleep(QUIET_WINDOW).await;
+        });
+        for heard in device.pods.heard() {
+            for wire in [OFF.wire, ANC.wire, TRANSPARENCY.wire, ADAPTIVE.wire] {
+                assert_ne!(
+                    heard.sdu,
+                    setting(NOISE, wire),
+                    "plain AirPods heard a noise write"
+                );
+            }
+        }
+        rig.finish();
+    }
+
+    #[test]
+    fn unknown_model_escapes_the_reported_name() {
+        let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
+        let mut rig = Rig::new();
+        let profile = Profile {
+            name: "Tom & <Jerry>\n_Pods\r\x07".to_owned(),
+            model_number: "A0001".to_owned(),
+            ..Profile::default()
+        };
+        let device = rig.add_pods(profile);
+        let address = rig.session_bus().to_owned();
+        let (_watcher, mut requests) = runtime.block_on(watcher(&address));
+        rig.start();
+        let bus = runtime.block_on(owned_connection(&address, rig.daemon()));
+        runtime.block_on(registered(&mut requests));
+        rig.link_up(&device);
+        rig.wait_filled();
+        runtime.block_on(async {
+            let (_, menu) = menu_with_battery(&bus, LEFT_ROW).await;
+            assert_eq!(label(&menu[0].1), "Tom & <Jerry> __Pods");
+            let tip = property(&bus, ITEM_PATH, ITEM, "ToolTip").await;
+            let (_, _, tip_title, _): (String, Pixmaps, String, String) = tip.try_into().unwrap();
             assert_eq!(tip_title, "Tom &amp; &lt;Jerry&gt; _Pods");
-            assert_eq!(tip_body, summary);
+        });
+        rig.finish();
+    }
+
+    #[test]
+    fn low_bud_asks_for_attention_and_a_refusal_shows_until_a_command_succeeds() {
+        const REFUSAL: &str = "The AirPods are not in an ear.";
+        let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
+        let mut rig = Rig::new();
+        let profile = Profile {
+            model_number: "A3047".to_owned(),
+            left: Cell {
+                level: 15,
+                charging: false,
+            },
+            primary: Placed::OutOfEar,
+            secondary: Placed::OutOfEar,
+            ..Profile::default()
+        };
+        let device = rig.add_pods(profile);
+        let address = rig.session_bus().to_owned();
+        let (_watcher, mut requests) = runtime.block_on(watcher(&address));
+        rig.start();
+        let bus = runtime.block_on(owned_connection(&address, rig.daemon()));
+        runtime.block_on(registered(&mut requests));
+        rig.link_up(&device);
+        rig.wait_filled();
+        runtime.block_on(async {
+            let (_, menu) = menu_with_battery(&bus, "Left 15%").await;
+            let status = property(&bus, ITEM_PATH, ITEM, "Status").await;
+            assert_eq!(String::try_from(status).unwrap(), "NeedsAttention");
+            let left = &menu[1].1;
+            assert_eq!(
+                <&str>::try_from(&*left["icon-name"]).unwrap(),
+                "battery-level-10-symbolic"
+            );
+
+            // A noise write with no bud in an ear is refused, and the refusal shows under the name.
+            click(&bus, row_at(&menu, "_Transparency")).await;
+            let (_, menu) = menu_with_battery(&bus, REFUSAL).await;
+            assert_eq!(label(&menu[1].1), REFUSAL);
+            assert_eq!(
+                <&str>::try_from(&*menu[1].1["icon-name"]).unwrap(),
+                "dialog-warning-symbolic"
+            );
+            assert!(bool::try_from(&*menu[1].1["enabled"]).unwrap());
+
+            // Ear detection goes through without a link write, which clears the row.
+            let ear = menu
+                .iter()
+                .find(|(_, props, _)| label(props) == "_Ear detection")
+                .unwrap();
+            let choices = children(
+                ear.2
+                    .iter()
+                    .map(|value| value.try_clone().unwrap())
+                    .collect(),
+            );
+            click(&bus, row_at(&choices, "Never pause")).await;
+            let menu = menu_without(&bus, REFUSAL).await;
+            assert_eq!(label(&menu[1].1), "Left 15%");
         });
         rig.finish();
     }

@@ -6,19 +6,23 @@ use pods_proto::noise::NoiseMode;
 use zbus::object_server::SignalEmitter;
 use zbus::{OwnedVariant, Result, Variant, fdo, interface};
 
-use super::Hub;
-use super::item::{battery_summary, plain_label};
+use super::Commands;
+use super::labels::{Part, battery_rows, device_label, mnemonic_safe, offered_modes};
 
 pub(super) const MENU_PATH: &str = "/MenuBar";
 const MENU_VERSION: u32 = 3;
 const ROOT: i32 = 0;
+const NOT_CONNECTED_ROW: i32 = 2;
 const ADAPTIVE_MENU: i32 = 8;
 const EAR_MENU: i32 = 11;
+const ERROR_ROW: i32 = 21;
+const ERROR_ICON: &str = "dialog-warning-symbolic";
+/// Underscores mark `DBusMenu` mnemonics; O, T, A, N, C, B and E never collide.
 const MODES: [(i32, &str, NoiseMode); 4] = [
-    (4, "Off", NoiseMode::Off),
-    (6, "Transparency", NoiseMode::Transparency),
-    (7, "Adaptive", NoiseMode::Adaptive),
-    (5, "Noise Cancellation", NoiseMode::Anc),
+    (4, "_Off", NoiseMode::Off),
+    (6, "_Transparency", NoiseMode::Transparency),
+    (7, "_Adaptive", NoiseMode::Adaptive),
+    (5, "_Noise Cancellation", NoiseMode::Anc),
 ];
 const PRESETS: [(i32, u8); 5] = [(13, 0), (14, 25), (15, 50), (16, 75), (17, 100)];
 const EAR_BEHAVIORS: [(i32, &str, EarDetectionBehavior); 3] = [
@@ -71,6 +75,19 @@ impl Row {
         )
     }
 
+    /// Enabled with no command, so hosts draw it at full contrast and a click only closes the menu.
+    fn info(id: i32, label: String, icon: String) -> Self {
+        Self::new(
+            id,
+            ROOT,
+            [
+                ("label", label.into()),
+                ("icon-name", icon.into()),
+                ("enabled", true.into()),
+            ],
+        )
+    }
+
     fn separator(id: i32) -> Self {
         Self::new(id, ROOT, [("type", "separator".into())])
     }
@@ -105,36 +122,46 @@ impl Row {
     }
 }
 
-fn rows(state: &State) -> Vec<Row> {
+fn battery_id(part: Part) -> i32 {
+    match part {
+        Part::Left => 22,
+        Part::Right => 23,
+        Part::Case => 24,
+        Part::Headphones => 25,
+    }
+}
+
+fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
     let mut rows = vec![
         Row::new(ROOT, ROOT, [("children-display", "submenu".into())]),
-        Row::text(
-            1,
-            if state.connected {
-                // DBusMenu uses underscores for keyboard mnemonics.
-                plain_label(&state.device_name).replace('_', "__")
-            } else {
-                "AirPods".to_owned()
-            },
-        ),
+        Row::text(1, mnemonic_safe(&device_label(state))),
     ];
-    let battery = battery_summary(state);
-    if !battery.is_empty() {
-        rows.push(Row::text(2, battery));
+    if !state.connected {
+        rows.push(Row::text(NOT_CONNECTED_ROW, "Not connected".to_owned()));
+    }
+    if let Some(message) = error {
+        rows.push(Row::info(
+            ERROR_ROW,
+            mnemonic_safe(message),
+            ERROR_ICON.to_owned(),
+        ));
+    }
+    for battery in battery_rows(state) {
+        rows.push(Row::info(
+            battery_id(battery.part),
+            battery.label,
+            battery.icon,
+        ));
     }
     if !state.connected {
         return rows;
     }
     let caps = state.capabilities();
-    if caps.noise_control {
+    let modes = offered_modes(state);
+    if !modes.is_empty() {
         rows.push(Row::separator(3));
         for (id, label, mode) in MODES {
-            let available = match mode {
-                NoiseMode::Off => caps.noise_off,
-                NoiseMode::Anc | NoiseMode::Transparency => true,
-                NoiseMode::Adaptive => caps.adaptive,
-            };
-            if available {
+            if modes.contains(&mode) {
                 rows.push(Row::toggle(
                     id,
                     ROOT,
@@ -152,7 +179,7 @@ fn rows(state: &State) -> Vec<Row> {
             ADAPTIVE_MENU,
             ROOT,
             [
-                ("label", format!("Adaptive Noise ({level}%)").into()),
+                ("label", format!("Adaptive noise ({level}%)").into()),
                 ("children-display", "submenu".into()),
             ],
         ));
@@ -181,14 +208,14 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
     for (id, label, available, selected, command) in [
         (
             10,
-            "Conversation Awareness",
+            "_Conversation Awareness",
             caps.conversational_awareness,
             state.conversational_awareness,
             Command::SetConversationalAwareness(!state.conversational_awareness),
         ),
         (
             12,
-            "One-Bud ANC",
+            "One-_Bud ANC",
             caps.one_bud_anc,
             state.one_bud_anc_mode,
             Command::SetOneBudAnc(!state.one_bud_anc_mode),
@@ -210,7 +237,7 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
             EAR_MENU,
             ROOT,
             [
-                ("label", "Ear Detection".into()),
+                ("label", "_Ear detection".into()),
                 ("children-display", "submenu".into()),
             ],
         ));
@@ -229,22 +256,37 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
 
 #[derive(Debug)]
 pub(super) struct Menu {
-    hub: Hub,
+    commands: Commands,
     revision: u32,
+    state: State,
+    /// The last refusal, until the next command succeeds or the row times out.
+    error: Option<&'static str>,
     rows: Vec<Row>,
 }
 
 impl Menu {
-    pub(super) fn new(hub: Hub, state: &State) -> Self {
+    pub(super) fn new(commands: Commands, state: &State) -> Self {
         Self {
-            hub,
+            commands,
             revision: 1,
-            rows: rows(state),
+            state: state.clone(),
+            error: None,
+            rows: rows(state, None),
         }
     }
 
     pub(super) fn update(&mut self, state: &State) -> Option<u32> {
-        let rows = rows(state);
+        self.state.clone_from(state);
+        self.refresh()
+    }
+
+    pub(super) fn set_error(&mut self, error: Option<&'static str>) -> Option<u32> {
+        self.error = error;
+        self.refresh()
+    }
+
+    fn refresh(&mut self) -> Option<u32> {
+        let rows = rows(&self.state, self.error);
         if self.rows == rows {
             return None;
         }
@@ -279,8 +321,7 @@ impl Menu {
         if event == "clicked"
             && let Some(command) = row.command
         {
-            // Hub queues synchronously with try_send. The state subscription publishes the result.
-            drop(self.hub.submit(command));
+            self.commands.submit(command);
         }
         true
     }

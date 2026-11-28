@@ -18,6 +18,7 @@ pub(crate) mod relay;
 pub(crate) mod rig;
 pub(crate) mod settings;
 pub(crate) mod sleep;
+pub(crate) mod tray;
 pub(crate) mod uplink;
 pub(crate) mod watch;
 

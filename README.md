@@ -84,9 +84,12 @@ omarchy bar set superwhisper.pods hideWhenDisconnected false --json
 
 Pods provides a built-in D-Bus tray item and menu. It appears on KDE Plasma
 and in the Waybar tray on Hyprland and Sway when AirPods are connected or
-reporting battery levels nearby. Set `PODS_TRAY=0` or `PODS_TRAY=1` in the
-daemon's environment to disable or force the tray. The daemon normally
-suppresses it when it finds the Omarchy widget or the GNOME extension on GNOME.
+reporting battery levels nearby. Middle click cycles the listening mode, and
+scrolling steps the Adaptive level by 5 percent while Adaptive is on. Set
+`PODS_TRAY=0` or `PODS_TRAY=1` in the daemon's environment to disable or force
+the tray. The daemon normally suppresses it when it finds the Omarchy widget,
+or when GNOME Shell reports the GNOME extension enabled. If GNOME Shell does
+not answer when the daemon starts, an installed extension still suppresses it.
 
 ### GNOME Shell
 
