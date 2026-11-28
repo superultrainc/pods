@@ -19,12 +19,17 @@ runs Quickshell on that folder.
 
 | Variable | Meaning |
 |---|---|
-| `XDG_STATE_HOME` | Required, absolute. The harness refuses to start without it, so the real state directory is never read. |
+| `XDG_STATE_HOME` | Required, absolute. The harness refuses to start when it is unset or relative. |
 | `PODS_HARNESS_SECONDS` | How long the harness runs before it ends itself. Default 10. |
-| `PODS_HARNESS_CHANGE` | The key `noise` and a mode as `pods set` takes them, such as `noise anc`. The harness calls `setNoiseMode` with that mode once, one second after start, and prints `harness sent noise anc`. Refused unless `XDG_RUNTIME_DIR` sits beside `XDG_STATE_HOME` in the run's directory, because with the session's own runtime directory and a client on `PATH` the change would reach real AirPods. |
+| `PODS_HARNESS_CHANGE` | The key `noise` and a mode as `pods set` takes them, such as `noise anc`. The harness calls `setNoiseMode` with that mode once, one second after start, and prints `harness sent noise anc`. Refused unless `XDG_RUNTIME_DIR` and `XDG_STATE_HOME` have the same parent directory, because with the session's own runtime directory and a client on `PATH` the change would reach real AirPods. |
 
 Exit status 0 is a run that ended on its timer, 2 is a refusal, and its
 reason is printed as `harness refused: ...`.
+
+These checks compare path strings only. They do not prove that the run made
+the directories, and an absolute `XDG_STATE_HOME` can still name the real
+state directory. What isolates a run is the setup below, which points `HOME`
+and every XDG directory into a fresh `mktemp -d`.
 
 ## Requirements
 
@@ -36,7 +41,8 @@ a client started by `Service.qml` cannot find a running daemon's socket.
 
 ## Setup, shared by every arm
 
-Every arm runs in a directory of its own. Nothing outside it is written.
+The setup needs Bash, Quickshell and a running Wayland session. Every arm
+runs in a directory of its own. Nothing outside it is written.
 
 ```bash
 run=$(mktemp -d)
@@ -44,10 +50,15 @@ mkdir -p "$run/state/pods" "$run/home" "$run/config"
 mkdir -m 700 "$run/runtime"
 cp tests/harness/shell.qml Service.qml Model.js "$run/config/"
 state="$run/state/pods/status.json"
+# An absolute WAYLAND_DISPLAY is kept as it is; a bare socket name is in the session's runtime directory.
+case "$WAYLAND_DISPLAY" in
+  /*) display="$WAYLAND_DISPLAY" ;;
+  *) display="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;;
+esac
 sandbox=(env HOME="$run/home" XDG_STATE_HOME="$run/state"
   XDG_CONFIG_HOME="$run/home/.config" XDG_CACHE_HOME="$run/home/.cache"
   XDG_DATA_HOME="$run/home/.local/share"
-  XDG_RUNTIME_DIR="$run/runtime" WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY")
+  XDG_RUNTIME_DIR="$run/runtime" WAYLAND_DISPLAY="$display")
 away='{"connected":false,"noise_mode":-1,"schema_version":1}'
 near='{"connected":true,"noise_mode":2,"schema_version":1,"supports_noise_control":true}'
 # The same with advert_intake, the key only the Rust daemon writes.
@@ -282,8 +293,9 @@ grep -F -e 'harness' -e 'Values' "$run/out"; cat "$run/pods.log"
 Passes when `pods.log` holds `set noise anc`, a `harness {` line with
 `"connected":false` comes before the first line with
 `"actionStatus":"That setting does not take this value."`, and no line of the
-output holds `Values`. The negative control is the same run with
-`root.actionStatus = commandProcess.command[0] === Model.SET_PROGRAM` in the
-run's copy of `Service.qml` replaced by `root.actionStatus = root.daemonCurrent`:
+output holds `Values`. The negative control is the same run with the second
+argument of `Model.commandFailureText` in the run's copy of `Service.qml`,
+`commandProcess.command[0] === Model.SET_PROGRAM`, replaced by
+`root.daemonCurrent`:
 the panel has read the old daemon's document by the exit, so it words the
 refusal as `pods-ctl`'s, and `actionStatus` holds the `Values` line.
