@@ -46,13 +46,28 @@ case ${1:-} in
     *) fail 'usage: third-party-licenses.sh [--check]' ;;
 esac
 
-# Sample input: aes v0.9.4|MIT OR Apache-2.0, or pods-core v0.0.0 (/path/crates/core)|MIT for a workspace crate.
 linked_crates() {
     local target
     for target in "${targets[@]}"; do
         (cd -- "$root" && cargo tree --locked -p pods -e normal,no-proc-macro --target "$target" --prefix none --format '{p}|{l}') ||
             fail "cargo tree failed for $target"
-    done | grep -v ' (' | sort -u
+    done
+}
+
+# Sample input: aes v0.9.4|MIT OR Apache-2.0, serde v1.0.229|MIT OR Apache-2.0 (*), pods-core v0.0.0 (/path/crates/core)|MIT
+third_party_crates() {
+    local line package
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        line=${line% (\*)}
+        package=${line%%|*}
+        case $package in
+            # corner: every path crate here is a workspace crate, covered by the repository LICENSE
+            *' (/'*) ;;
+            *' ('*) fail "unsupported crate source: $package" ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done <<< "$1" | sort -u
 }
 
 # Sample input: "manifest_path":"/home/u/.cargo/registry/src/index.crates.io-x/aes-0.9.4/Cargo.toml"
@@ -95,7 +110,8 @@ write_crate() {
     ((found)) || fail "no licence file in $dir"
 }
 
-crates=$(linked_crates)
+tree=$(linked_crates)
+crates=$(third_party_crates "$tree")
 [[ -n $crates ]] || fail 'cargo tree listed no crates'
 manifests=$(manifest_paths)
 [[ -n $manifests ]] || fail 'cargo metadata listed no manifests'
