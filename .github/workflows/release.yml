@@ -14,11 +14,13 @@ jobs:
       matrix:
         include:
           - arch: x86_64
-            runner: ubuntu-24.04
+            runner: depot-ubuntu-24.04-4
           - arch: aarch64
-            runner: ubuntu-24.04-arm
+            runner: depot-ubuntu-24.04-arm-4
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,14 +53,16 @@ jobs:
       matrix:
         include:
           - arch: x86_64
-            runner: ubuntu-24.04
+            runner: depot-ubuntu-24.04-4
           - arch: aarch64
-            runner: ubuntu-24.04-arm
+            runner: depot-ubuntu-24.04-arm-4
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       PODS_TRAP_EXPECT_NO_RADIO: "1"
       NEXTEST_SUCCESS_OUTPUT: final
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,7 +92,7 @@ jobs:
   publish:
     if: github.ref_type == 'tag'
     needs: [build, prove]
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write

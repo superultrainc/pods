@@ -14,29 +14,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: quay.io/archlinux/archlinux:latest
-            runner: ubuntu-24.04
+          - image: public.ecr.aws/docker/library/archlinux:latest
+            runner: depot-ubuntu-24.04
             manager: pacman
-          - image: mirror.gcr.io/library/ubuntu:24.04
-            runner: ubuntu-24.04
+          - image: public.ecr.aws/docker/library/ubuntu:24.04
+            runner: depot-ubuntu-24.04
             manager: apt
-          - image: mirror.gcr.io/library/ubuntu:24.04
-            runner: ubuntu-24.04-arm
+          - image: public.ecr.aws/docker/library/ubuntu:24.04
+            runner: depot-ubuntu-24.04-arm
             manager: apt
-          - image: mirror.gcr.io/library/debian:trixie
-            runner: ubuntu-24.04
+          - image: public.ecr.aws/docker/library/debian:trixie
+            runner: depot-ubuntu-24.04
             manager: apt
-          - image: quay.io/fedora/fedora:latest
-            runner: ubuntu-24.04
+          - image: public.ecr.aws/docker/library/fedora:latest
+            runner: depot-ubuntu-24.04
             manager: dnf
-          - image: quay.io/fedora/fedora:latest
-            runner: ubuntu-24.04-arm
+          - image: public.ecr.aws/docker/library/fedora:latest
+            runner: depot-ubuntu-24.04-arm
             manager: dnf
-          - image: quay.io/almalinuxorg/almalinux:10
-            runner: ubuntu-24.04
+          - image: public.ecr.aws/docker/library/almalinux:10
+            runner: depot-ubuntu-24.04
             manager: dnf
           - image: registry.opensuse.org/opensuse/tumbleweed:latest
-            runner: ubuntu-24.04
+            runner: depot-ubuntu-24.04
             manager: zypper
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
