@@ -211,6 +211,33 @@ cp -- "$root/crates/daemon/Cargo.toml" "$stale/crates/daemon"
 printf '\n[[package]]\nname = "unlisted"\nversion = "0.0.1"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >> "$stale/Cargo.lock"
 expect_error 'is stale for' "$stale/packaging/package.sh" --binary "$fixture/pods-good" --output "$fixture/stale-dist"
 
+printf '%s\n' 'Testing the third-party licence generator against cargo tree output'
+generator="$fixture/generator"
+mkdir -p -- "$generator/cargo-stub" "$generator/registry/dual-1.0.0"
+cp -a -- "$root"/{packaging,Cargo.lock} "$generator"
+printf 'dual licence text\n' > "$generator/registry/dual-1.0.0/LICENSE-MIT"
+cat > "$generator/cargo-stub/cargo" <<'STUB'
+#!/bin/sh
+set -eu
+case $1 in
+    tree) cat -- "$FAKE_CARGO_TREE" ;;
+    metadata) printf '{"manifest_path":"%s/registry/dual-1.0.0/Cargo.toml"}\n' "$FAKE_CARGO_ROOT" ;;
+esac
+STUB
+chmod 0755 -- "$generator/cargo-stub/cargo"
+fake_cargo=(env PATH="$generator/cargo-stub:$PATH" FAKE_CARGO_TREE="$generator/tree" FAKE_CARGO_ROOT="$generator")
+printf 'dual v1.0.0|ISC AND (Apache-2.0 OR ISC)\ndual v1.0.0|ISC AND (Apache-2.0 OR ISC) (*)\npods v1.0.0 (/src/crates/daemon)|MIT\n' > "$generator/tree"
+"${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
+generated="$generator/packaging/third-party-licenses.txt"
+separators_per_crate=2
+grep -Fqx -- 'dual 1.0.0 (ISC AND (Apache-2.0 OR ISC))' "$generated"
+[[ $(grep -cx -- '================================================================' "$generated") == "$separators_per_crate" ]]
+"$generator/packaging/third-party-licenses.sh" --check
+printf 'pods v1.0.0 (/src/crates/daemon)|MIT\n' > "$generator/tree"
+expect_error 'cargo tree listed no crates' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
+printf 'git v0.1.0 (https://example.com/git#abc)|MIT\n' > "$generator/tree"
+expect_error 'unsupported crate source: git v0.1.0' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
+
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
 expect_error 'missing executable' "$install" --binary "$fixture/no-such-binary"
 expect_error 'requires one path' "$install" --binary
