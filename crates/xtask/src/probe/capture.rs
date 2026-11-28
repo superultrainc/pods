@@ -1,4 +1,4 @@
-//! The capture loop: one thread reads the open channels, stamps and logs every packet, and follows a script.
+//! The capture loop: one thread reads the open channels, stamps and logs each packet or marks one it cannot log, and follows a script.
 
 mod answer;
 mod att;
