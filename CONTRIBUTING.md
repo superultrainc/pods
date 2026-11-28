@@ -68,8 +68,9 @@ differs from the checked out commit, and either while an untracked file is prese
 A push is judged by the checked out commit, so push the branch you have checked out.
 
 The plugin's `Model.js` has its own suite, which the hosted `fast` job runs
-with the other Deno tests: `deno test --allow-read tests/model.test.js`. The
-real `Service.qml` runs in the real Quickshell through
+with the other Deno tests. With Deno installed, run it yourself:
+`deno test --allow-read tests/model.test.js`. The real `Service.qml` runs in
+the real Quickshell through
 [tests/harness](tests/harness/README.md), against a state directory the run
 makes; it needs a desktop session.
 
@@ -150,9 +151,9 @@ with the fact rather than with more code:
   the two proximity keys, all read from `AirPodsTrayApp.conf`. It writes every
   key of that daemon's status document and still answers its one-verb socket
   dialect. That daemon's other settings are not carried over.
-- `connected` means the AAP control link, not the daemon. Once the pods'
-  proximity keys are saved, battery keeps arriving over BLE while `connected`
-  is false, which is the pods-in-case case.
+- `connected` means the AAP control link, not the daemon. While it is false,
+  battery can still arrive from BLE adverts that match the saved proximity
+  keys, including while the AirPods are in the case.
 - `qs.Ui` and `qs.Commons` come from `/usr/share/omarchy/shell/`. They are not
   missing imports and not this repo's to change.
 - Volume, output device, connect, disconnect and forget are deliberately absent
