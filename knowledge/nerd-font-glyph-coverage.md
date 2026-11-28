@@ -5,7 +5,7 @@ description: nf-md-earbuds is reported in the charset and renders as fallback ju
 tags: [omarchy, fonts, icons]
 status: stable
 verified:
-  - by: rendered each candidate in the live bar and panel on the box, then screenshotted
+  - by: rendered each candidate in the live bar and panel, then screenshotted
     at: 2026-08-16
 ---
 
@@ -45,7 +45,7 @@ working. The bar and hero mark is drawn in `AirPodsIcon.qml` with
 `QtQuick.Shapes`, the same choice the stock Tailscale plugin makes for its dot
 grid, and for the same reason: a mark that cannot depend on what the active
 theme's font happens to carry. Since 2026-08-20 it draws one of three product
-outlines lifted from the chapter nav on apple.com/airpods, picked from
+outlines taken from the chapter nav on apple.com/airpods, picked from
 `is_headset` and `is_pro_series`, and each outline is fitted to its measured ink
 box because Apple's artboards sit the art low and leave uneven margin. They are
 Apple's marks, not ours, and the README licence section says so.

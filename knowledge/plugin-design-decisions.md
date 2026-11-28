@@ -5,7 +5,7 @@ description: The split against the stock audio and Bluetooth panels, why nothing
 tags: [omarchy, quickshell, design]
 status: stable
 verified:
-  - by: measured against the stock panels on the box, and by counting the plugin's spawns and watching a daemon stop and start under it
+  - by: measured against the stock panels on a running machine, and by counting the plugin's spawns and watching a daemon stop and start under it
     at: 2026-08-16
 ---
 
@@ -50,7 +50,7 @@ runs no process while idle. An earlier design polled `pods-ctl status` on a
 `refreshIntervalSec` manifest setting; the daemon gained a state file instead,
 so the setting, its clamp and the timer were all deleted.
 
-Measured on the box: 0 spawns across 20 idle samples, a change visible in under
+Measured: 0 spawns across 20 idle samples, a change visible in under
 2s, and an absent file read as a stopped daemon. `FileView` with
 `watchChanges: true` also picks up a file **created** after the shell started:
 with the daemon stopped and the shell restarted, starting the daemon moved the

@@ -100,6 +100,6 @@ battery section on any known level and the control sections on `connected`.
 `ear:one`, `ear:both`, `ear:off`, `ca:on`, `ca:off`, `onebud:on`,
 `onebud:off`, `adaptive:N` for N in 0-100.
 
-The daemon also offers `connect`, `disconnect` and `forget`, which shell out to
-`bluetoothctl`. The panel does not use them: `omarchy bluetooth device` and the
+The daemon also offers `connect`, `disconnect` and `forget`, which ask BlueZ
+over D-Bus. The panel does not use them: `omarchy bluetooth device` and the
 stock Bluetooth panel already own that job.

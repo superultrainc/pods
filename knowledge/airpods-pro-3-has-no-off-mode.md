@@ -38,7 +38,7 @@ about two seconds.
 # What the code does
 
 The daemon exports `supports_noise_off` in the status line, computed from the
-model table in `crates/core/src/model.rs`, and the panel builds both its row
+model table in `crates/proto/src/model.rs`, and the panel builds both its row
 list and its right-click cycle from `Service.availableModes()`. Device knowledge
 stays in the daemon, where it can be corrected for one model without touching
 the display. A daemon too old to send the field is treated as supporting Off,
