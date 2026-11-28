@@ -48,9 +48,9 @@ mod tests {
     pub(super) const LOW_CASE_HEADER: [u8; HEADER_LEN] = [
         0x07, 0x19, 0x01, 0x27, 0x20, 0x62, 0x88, 0x01, 0x00, 0x00, 0x04,
     ];
-    /// `PAYLOAD` with the case at 10 percent and not charging, as `LOW_CASE_HEADER` reads it.
+    /// `PAYLOAD` with the case unknown, so the case reads only from `LOW_CASE_HEADER`'s nibble.
     pub(super) const LOW_CASE_PAYLOAD: [u8; SEALED_LEN] =
-        [0x00, 0xd0, 0x3c, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        [0x00, 0xd0, 0x3c, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     /// The primary byte of 75 percent and charging.
     const PRIMARY_75_CHARGING: u8 = 0xcb;
     const PRIMARY_AT: usize = 1;
