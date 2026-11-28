@@ -71,11 +71,14 @@ await() {
 }
 ```
 
-A negative control runs the released `Service.qml`, the one of 1.3.6, the last
-release before 1.0. This repository's history does not hold it, so the arm
-needs that release's `Service.qml` and `Model.js` in a directory `$old`:
+A negative control runs the released `Service.qml` of 1.3.6, the last release
+of the earlier Omarchy plugin, before Pods restarted its version numbers at 1.0.
+This repository's history does not hold it. Copy `Service.qml` and `Model.js`
+from a machine that still runs 1.3.6, or from that release's files, into a
+directory of your own and point `old` at it:
 
 ```bash
+old=/path/to/1.3.6 # holds Service.qml and Model.js
 mkdir -p "$run/old"
 cp "$old/Service.qml" "$old/Model.js" tests/harness/shell.qml "$run/old/"
 ln -s pods "$run/state/librepods" # the state directory 1.3.6 reads
