@@ -207,8 +207,9 @@ stale="$fixture/stale"
 mkdir -p -- "$stale/crates/daemon"
 cp -a -- "$root"/{packaging,Cargo.lock,README.md,LICENSE,manifest.json,*.qml,*.js,preview.png} "$stale"
 cp -- "$root/crates/daemon/Cargo.toml" "$stale/crates/daemon"
+"$stale/packaging/third-party-licenses.sh" --check
 printf '\n[[package]]\nname = "unlisted"\nversion = "0.0.1"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >> "$stale/Cargo.lock"
-expect_error 'third-party-licenses.txt' "$stale/packaging/package.sh" --binary "$fixture/pods-good" --output "$fixture/stale-dist"
+expect_error 'is stale for' "$stale/packaging/package.sh" --binary "$fixture/pods-good" --output "$fixture/stale-dist"
 
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
 expect_error 'missing executable' "$install" --binary "$fixture/no-such-binary"
