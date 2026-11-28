@@ -11,7 +11,7 @@ verified:
 
 # The measurement
 
-With both pods in ear and the daemon running:
+With both pods in ear and the C++ daemon of that date running:
 
 ```
 start mode: 1
@@ -21,9 +21,10 @@ after noise:off attempt 3 -> mode 1
 control: after noise:transparency -> mode 2
 ```
 
-Three rejections, then the control applied immediately. `pods-ctl` exits 0
-either way and `noise_control_changes_total` counts the attempt, so nothing on
-the daemon side reports the failure: the pods simply ignore the packet.
+Three rejections, then the control applied immediately. That daemon's
+`pods-ctl` exited 0 either way and `noise_control_changes_total` counted the
+attempt, so nothing on its side reported the failure: the pods simply ignore
+the packet.
 
 macOS agrees. Its Sound menu on a Pro 3 lists Transparency, Adaptive and Noise
 Cancellation, with no Off entry, while a Pro 2 has one.
@@ -37,9 +38,16 @@ about two seconds.
 
 # What the code does
 
-The daemon exports `supports_noise_off` in the status line, computed from the
-model table in `crates/proto/src/model.rs`, and the panel builds both its row
-list and its right-click cycle from `Service.availableModes()`. Device knowledge
-stays in the daemon, where it can be corrected for one model without touching
-the display. A daemon too old to send the field is treated as supporting Off,
-which was true of every model before the Pro 3.
+The daemon exports `supports_noise_off` in the status line. What the AirPods
+report about Off wins. Until they report it, the value comes from the model
+table in `crates/proto/src/model.rs`, which is the fallback
+(`State::supports_noise_off` in `crates/core/src/state.rs`). The daemon refuses
+an Off request for pods that do not offer it. Except on a headset, it also
+refuses any mode change while no bud is in an ear. Neither packet is sent
+(`crates/core/src/link/commands.rs`).
+
+The panel builds both its row list and its right-click cycle from
+`Service.availableModes()`. Device knowledge stays in the daemon, where it can
+be corrected for one model without touching the display. A daemon too old to
+send the field is treated as supporting Off, which was true of every model
+before the Pro 3.

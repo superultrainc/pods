@@ -31,16 +31,19 @@ Failed to get property Percentage on interface org.bluez.Battery1: No such inter
 
 BlueZ does publish `Battery1` for headsets that report battery through the
 Handsfree Profile's `AT+IPHONEACCEV` or through the Battery Service over GATT.
-AirPods do neither in a way BlueZ picks up, so nothing on the system knows the
+AirPods do neither in a way BlueZ picks up, so stock BlueZ never learns the
 numbers.
 
 # Why it matters here
 
-This is why Pods needs a daemon of its own. There is no stock Omarchy command,
-no PipeWire property and no D-Bus interface that carries per-pod or case
-battery. The only source is a userspace daemon speaking Apple's
-AAP protocol, which is why pods is a requirement rather than one option
-among several.
+This is why Pods needs a daemon of its own. Stock BlueZ carries no per-pod or
+case battery for AirPods on D-Bus, and no stock Omarchy command or PipeWire
+property carries it either.
+
+The Pods daemon has two battery inputs: the battery packet on the AAP control
+link, and Apple's BLE proximity adverts, which it reads with the pods' two
+proximity keys. It publishes the readings in its status document and in the
+`Batteries` property of its own D-Bus interface, `com.superwhisper.Pods1`.
 
 Per-pod battery is also not something a single BlueZ percentage could express:
 left, right and case each report their own level and charging flag.
