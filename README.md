@@ -21,15 +21,15 @@
 
 Your AirPods do a lot on a Mac. Pods makes them do it on Linux: battery for
 each bud and the case, Noise Cancellation, Transparency and Adaptive,
-Conversation Awareness, ear detection, and a microphone you can use while your
-music keeps playing in full quality.
+Conversation Awareness, ear detection, and a microphone that never asks for
+the headset profile, so recording does not pull your music off A2DP.
 
 ```sh
 curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/install.sh | sh
 ```
 
-One command, on x86-64 or ARM64. It installs on current Arch, Debian, Ubuntu,
-Fedora and openSUSE releases and the distros built on them
+One command, on x86-64 or ARM64. The installer covers current Arch, Debian,
+Ubuntu, Fedora and openSUSE releases and the distros built on them
 ([the list](#your-distro)), and NixOS has a flake. Pods runs as a sandboxed
 systemd user service, not as root.
 
@@ -37,20 +37,22 @@ systemd user service, not as root.
 
 - **Battery for each bud and the case.** Charging state too. With
   [one BlueZ setting](#bluez-experimental-features) you also see the levels
-  while the AirPods sit in their case nearby, not connected to anything.
+  while your paired AirPods sit in their case nearby, not connected to
+  anything.
 - **Every listening mode.** Off, Transparency, Adaptive and Noise Cancellation,
   with the Adaptive noise slider.
-- **Conversation Awareness and One-Bud ANC.** Two switches, the same two a Mac
-  gives you.
-- **Ear detection.** Take a bud out and your music pauses. Put it back and it
-  resumes. Choose whether one bud, both buds or nothing pauses it.
-- **Auto connect.** Put a bud in your ear and Pods connects the AirPods to
-  this machine. It uses the same BlueZ setting as the case battery.
-- **Notifications on Omarchy.** A low battery warning for each bud and the
-  case at 10 percent, and a notice when the AirPods drop.
-  `pods set notifications false` turns them off.
-- **A real microphone.** A 64 kHz PipeWire source that does not drag playback
-  down to call quality. [More below](#the-microphone).
+- **Conversation Awareness and One-Bud ANC.** One switch each.
+- **Ear detection.** Take a bud out and Pods pauses your MPRIS media players.
+  Put it back and it resumes the ones it paused. Choose whether one bud, both
+  buds or nothing pauses them.
+- **Auto connect.** Once the AirPods are paired with this machine, put a bud
+  in your ear and Pods connects them. It needs the same BlueZ setting as the
+  case battery, and an adapter that can monitor advertisements.
+- **Notifications on Omarchy.** A low battery warning when a bud or the case
+  falls to 10 percent or below off charge, and a notice when the AirPods drop
+  while you wear them. `pods set notifications false` turns them off.
+- **A real microphone.** A 64 kHz PipeWire source that does not use the
+  headset profile. [More below](#the-microphone).
 - **A command line and a D-Bus API.** `pods status`, `pods watch` and
   `pods set noise anc`, so you can script all of it.
   [More below](#cli-and-d-bus).
@@ -66,23 +68,26 @@ Bluetooth headsets on Linux make you choose. You get good playback, or you
 switch to the headset profile to get a microphone and your music turns into a
 phone call.
 
-Pods never switches. It reads the microphone over the AirPods' own protocol
-and hands PipeWire a 64 kHz source. Playback stays on A2DP the whole time.
+Pods never asks for the headset profile. It reads the microphone over the
+AirPods' own protocol and hands PipeWire a 64 kHz source, so recording does
+not pull playback off A2DP.
 
-- It is an ordinary input. Anything that records through PipeWire or
-  PulseAudio can use it.
-- Pods asks the audio server to make it the default microphone when the
-  AirPods connect.
-- It starts when an app opens it and stops after the app leaves.
+- It is an ordinary input. Anything that records through PipeWire or its
+  PulseAudio layer can pick it.
+- Pods asks the audio server to make it the default input when the source
+  appears.
+- The stream starts when an app opens it and keeps running for a minute after
+  the last app leaves, so two recordings close together share one start.
 - `pods set microphone off` removes it. `always` keeps it running while you
   wear a bud.
 
 ### Superwhisper Linux
 
 Pods comes from Superwhisper, and dictation is what the microphone was tuned
-for. When Superwhisper Linux is the only app recording, Pods uses the AirPods'
-own dictation service instead of the general microphone stream. On Omarchy the
-panel reads `DICTATING` while you speak, as in the first screenshot.
+for. When Superwhisper Linux is the only app recording and the AirPods'
+dictation service is ready, Pods gives it the dictation stream. Otherwise it
+gets the general stream. On Omarchy the panel reads `DICTATING` while you
+speak, as in the first screenshot.
 
 Superwhisper Linux finds the Pods source by its `pods_input.` node name prefix
 and its `pods.device.id` node property, which holds the Bluetooth card's id.
@@ -92,39 +97,42 @@ the source.
 ## How fast it is
 
 Each number below is a bound a test holds Pods to, not a best case. The first
-four are CI tests against simulated AirPods, and a CI run that misses one
-fails. The last two are gates in the [hardware run](docs/hardware-tests.md),
-which a person starts by hand against real AirPods, so CI does not check them.
+four are tests CI runs against simulated AirPods. The last two are gates in
+the [hardware run](docs/hardware-tests.md), which a person starts by hand
+against real AirPods, so CI does not check them.
 
-- **A control change: within 100 ms.** Pick a listening mode and the daemon has
-  written it to the AirPods and answered within a tenth of a second.
+- **The Adaptive noise slider: within 100 ms.** Move it and the daemon answers
+  within a tenth of a second.
 - **A change made on the AirPods: within a second.** Switch mode from a stem
   and `pods watch` prints the new state within a second.
 - **Battery over the air: within a second.** When the AirPods advertise new
   levels, the status has them within a second.
-- **The microphone: first sound within 100 ms.** An app that opens the running
-  microphone hears audio within a tenth of a second. The source holds 75 to
-  85 ms of audio to ride out radio jitter, and never more than 90 ms.
-- **Start and reconnect, on real AirPods.** From service start to a full status
-  takes at most 2 seconds, ten restarts out of ten. After a reconnect the full
-  status is back within half a second of the link opening, four times out of
+- **The microphone: first sound in under 100 ms.** An app that joins the
+  running microphone gets its first sound in under a tenth of a second. Pods
+  buffers 75 ms of audio for dictation and 85 ms for the general stream, to
+  ride out radio jitter.
+- **Start and reconnect, on real AirPods.** After a service start the name,
+  the model and a battery reading are back within 2 seconds, ten restarts out
+  of ten. After a reconnect they are back within half a second of the daemon
+  starting to open its channel to the AirPods, at least four times out of
+  five, and within 15 seconds of the connect command's reply, five out of
   five.
-- **Idle means idle.** With AirPods connected the daemon wakes at most 12
-  times a minute. With nothing connected, at most twice.
+- **Idle means idle.** Over ten idle minutes with AirPods connected, the
+  daemon wakes 12 times a minute or fewer on average. Over ten more with
+  nothing connected, twice a minute or fewer.
 
 The Bluetooth connection itself gets no tight number. That part is BlueZ and
-your adapter, and the hardware run only checks that the status is back within
-15 seconds of a connect.
+your adapter, which is why the connect bound is 15 seconds.
 
 ## Your desktop
 
-One daemon, `podsd.service`, talks to the AirPods. Every desktop below is a
-view of that daemon, so they all show the same levels and the same controls in
-the same words. The installer sets up the one you run.
+One daemon, `podsd.service`, talks to the AirPods. Every desktop below reads
+from it, so they all show the same levels and the same controls. The installer
+sets up the one you run.
 
 <table>
 <tr>
-<td width="33%" valign="top" align="center"><img src="docs/screenshots/gnome-quick-settings.png" alt="GNOME Quick Settings with an AirPods tile reading Adaptive, 18%, and its menu open: battery meters, the listening modes, the Adaptive noise slider, Conversation Awareness, One-Bud ANC and ear detection" width="100%"><br><b>GNOME Quick Settings</b></td>
+<td width="33%" valign="top" align="center"><img src="docs/screenshots/gnome-quick-settings.png" alt="GNOME Quick Settings with an AirPods tile reading Adaptive · 18%, and its menu open: battery meters, the listening modes, the Adaptive noise slider, Conversation Awareness, One-Bud ANC and ear detection" width="100%"><br><b>GNOME Quick Settings</b></td>
 <td width="33%" valign="top" align="center"><img src="docs/screenshots/omarchy-max.png" alt="The Pods panel on Omarchy for AirPods Max 2: one headphones battery at 88% and charging, three listening modes with Noise Cancellation selected, Conversation Awareness, and ear detection set to pause when removed" width="100%"><br><b>AirPods Max 2 on Omarchy</b><br><br><img src="docs/screenshots/omarchy-low-battery.png" alt="The Pods panel on Omarchy for AirPods 3: the left bud at 95% and in the ear, the right bud at 18% with a red meter, the case at 72%, and ear detection" width="100%"><br><b>A bud running low</b></td>
 <td width="33%" valign="top" align="center"><img src="docs/screenshots/waybar-tray.png" alt="The Pods tray menu opened from Waybar: AirPods Pro 2 (USB-C), left 65%, right 82% and charging, case 91%, radio items for the listening modes, the Adaptive noise submenu, check boxes for Conversation Awareness and One-Bud ANC, and the ear detection submenu" width="100%"><br><b>Waybar tray</b></td>
 </tr>
@@ -134,8 +142,8 @@ the same words. The installer sets up the one you run.
 
 The installer registers the `superwhisper.pods` bar widget. Click the mark in
 the bar to open the panel. The mark turns your theme's urgent colour when a bud
-or the headphones drop to 20 percent and are not charging, and it hides when
-the AirPods disconnect.
+or the headphones are at 20 percent or below and not charging. It hides when
+the AirPods are disconnected and no battery reading is coming in.
 
 <details>
 <summary><b>Keys and settings</b></summary>
@@ -157,8 +165,9 @@ omarchy bar set superwhisper.pods showBatteryPercent true --json
 ### GNOME Shell
 
 Works on GNOME Shell 46 through 51. You get a menu in the top bar and an
-AirPods tile in Quick Settings. Press the tile to turn noise control off and
-back to your last mode. Its arrow opens the full controls.
+AirPods tile in Quick Settings. Press the tile to switch between Off and your
+last listening mode. On a model without Off, such as AirPods Pro 3, pressing
+it opens the menu instead. The tile's arrow opens the full controls.
 
 The installer links the `pods@superwhisper.com` extension and tries to enable
 it. Log out and back in once so GNOME Shell finds it. If it is still off, open
@@ -168,9 +177,11 @@ Home Manager, see [NixOS and Home Manager](docs/nix.md#desktop-surfaces).
 ### KDE Plasma
 
 Works on Plasma 6. Add Pods to a panel from Add Widgets, or show it in the
-System Tray settings. The panel shows your lowest bud's battery, and a click
-opens everything else. Middle click cycles the listening mode. The scroll
-wheel steps Adaptive noise by 5% while Adaptive is on.
+System Tray settings. On a horizontal panel the widget shows your lowest
+battery percentage, or the headphones' on AirPods Max. In the system tray and
+on a vertical panel it shows the icon only. A click opens the rest. Middle
+click cycles the listening mode. The scroll wheel steps Adaptive noise by 5%
+while Adaptive is on.
 
 The installer links the `com.superwhisper.pods` widget. Restart
 `podsd.service` after you place it, so the daemon drops its own tray icon in
@@ -179,12 +190,14 @@ favour of the widget. With Home Manager, see
 
 ### Waybar and other trays
 
-Nothing to set up. The daemon has a tray icon built in, so Pods appears in the
-Waybar tray on Hyprland and Sway, and in any other panel that runs a
-StatusNotifierItem watcher. It shows up when AirPods are connected or
-reporting battery nearby. The tooltip has the device and its battery, and the
-menu has the levels and every control. Middle click cycles the listening mode,
-and scrolling steps Adaptive noise by 5% while Adaptive is on.
+If your Waybar config has the `tray` module, there is nothing else to set up.
+The daemon has a tray icon built in, so Pods appears in the Waybar tray on
+Hyprland and Sway, and in any other panel that runs a StatusNotifierItem
+watcher. It shows up when AirPods are connected or reporting battery nearby.
+The tooltip has the device and its battery. The menu has the levels, plus the
+listening and ear controls while the AirPods are connected. Middle click
+cycles the listening mode, and scrolling steps Adaptive noise by 5% while
+Adaptive is on.
 
 To show the battery as text in Waybar instead of the icon, follow the
 [Waybar recipe](docs/waybar.md).
@@ -217,9 +230,9 @@ release, or `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 
 ### Your distro
 
-The installer supports the releases below. It finds `pacman`, `apt-get`,
-`dnf` or `zypper` and installs three packages with it: PipeWire, its
-PulseAudio layer and BlueZ (`pipewire pipewire-pulse bluez` on Arch and
+The installer is written for the releases below. It finds `pacman`,
+`apt-get`, `dnf` or `zypper` and installs three packages with it: PipeWire,
+its PulseAudio layer and BlueZ (`pipewire pipewire-pulse bluez` on Arch and
 Debian, `pipewire pipewire-pulseaudio bluez` on Fedora and openSUSE).
 
 - **Arch:** Omarchy, Arch, CachyOS
@@ -234,7 +247,11 @@ CI runs the installer's test suite in fresh containers. Arch, Ubuntu 24.04,
 Fedora and openSUSE Tumbleweed run on every change to the installer, before it
 merges. Debian 13, AlmaLinux 10, and Ubuntu 24.04 and Fedora on ARM64 run on
 every push to `main` and once a week. The other releases in the list are not
-run in CI; each shares its package manager and packages with one that is.
+run in CI. Each shares its package manager and packages with one that is, so
+it is expected to work.
+
+The release binaries need glibc 2.39 at most. That is what makes Ubuntu
+24.04, Linux Mint 22 and Fedora 40 the oldest releases on the list.
 
 <details>
 <summary><b>Manual or source installation</b></summary>
@@ -270,16 +287,18 @@ directory when it resolves inside your home.
   PulseAudio compatibility. The installer adds those packages, except on
   NixOS, where your system configuration provides them.
 - The web installer itself needs `curl`, `tar`, `zstd`, `coreutils`, `bash`,
-  `diffutils`, `findutils` and `util-linux`, and prints the command to install
-  any that are missing.
+  `diffutils`, `findutils`, `util-linux` and `grep`. It checks for all but
+  `grep` up front and prints the command to install any that are missing.
 
 ### BlueZ experimental features
 
 Set `Experimental = true` under `[General]` in `/etc/bluetooth/main.conf`, then
 restart the Bluetooth service or reboot. This turns on BlueZ's advertisement
 monitor, which is how Pods sees the case battery, the lid and the ear state
-while the AirPods are away, and how auto connect knows you put a bud in. The
-installer prints a reminder when it is off.
+while the AirPods are away, and how auto connect knows you put a bud in. It
+needs a Bluetooth adapter that can monitor advertisements, and AirPods that
+are already paired with this machine. The installer prints a reminder when it
+is off.
 
 ## CLI and D-Bus
 
