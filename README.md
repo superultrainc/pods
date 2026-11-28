@@ -85,7 +85,20 @@ omarchy bar set superwhisper.pods showBatteryPercent true --json
 
 ![The AirPods panel in the Omarchy bar](preview.png)
 
-### KDE Plasma and Waybar
+### KDE Plasma
+
+On Plasma 6 the installer links the `com.superwhisper.pods` widget. Add Pods
+to a panel from Add Widgets, or show it in the System Tray settings. It shows
+the lowest bud's battery in the panel and opens battery levels, listening
+modes, Conversation Awareness, One-Bud ANC and ear detection on click. Middle
+click cycles the listening mode, and the scroll wheel steps Adaptive noise by
+5% while Adaptive is on. Restart `podsd.service` after placing the widget so
+the daemon drops its own tray item in favour of it.
+
+For Home Manager, set `services.pods.plasmaWidget.enable = true;` alongside
+`services.pods.enable`.
+
+### Waybar and other trays
 
 Pods provides a built-in D-Bus tray item and menu. It appears on KDE Plasma
 and in the Waybar tray on Hyprland and Sway when AirPods are connected or
@@ -93,8 +106,9 @@ reporting battery levels nearby. Middle click cycles the listening mode, and
 scrolling steps the Adaptive level by 5 percent while Adaptive is on. Set
 `PODS_TRAY=0` or `PODS_TRAY=1` in the daemon's environment to disable or force
 the tray. The daemon normally suppresses it when it finds the Omarchy widget,
-or when GNOME Shell reports the GNOME extension enabled. If GNOME Shell does
-not answer when the daemon starts, an installed extension still suppresses it.
+when GNOME Shell reports the GNOME extension enabled, or when the Plasma widget
+is placed on a panel or in the system tray. If GNOME Shell does not answer when
+the daemon starts, an installed extension still suppresses it.
 
 To show the battery as text in Waybar instead, add a `custom/pods` module fed
 by `pods watch`, which prints the state as one JSON line per change. Save this

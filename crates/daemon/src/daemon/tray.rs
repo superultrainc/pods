@@ -3,6 +3,7 @@
 mod item;
 mod labels;
 mod menu;
+mod plasma;
 
 use std::collections::HashMap;
 use std::env;
@@ -76,6 +77,9 @@ async fn enabled(connection: &Connection) -> bool {
         Ok("0") => return false,
         Ok("1") => return true,
         _ => {}
+    }
+    if plasma::widget_placed().await {
+        return false;
     }
     let omarchy_path = xdg_home("XDG_CONFIG_HOME", ".config")
         .map(|path| path.join("omarchy/plugins/superwhisper.pods"));
