@@ -73,7 +73,7 @@ stage_desktop_assets() {
     local extension="gnome-extension/$gnome_uuid"
     install -d -m 0755 -- "$destination/icons" "$destination/$extension" &&
         install -m 0644 -- "$source"/icons/pods-*-symbolic.svg "$destination/icons" &&
-        install -m 0644 -- "$source/$extension"/{extension.js,metadata.json,stylesheet.css} "$destination/$extension" &&
+        install -m 0644 -- "$source/$extension"/{extension.js,quickSettings.js,shared.js,metadata.json,stylesheet.css} "$destination/$extension" &&
         install -m 0644 -- "$destination"/icons/pods-*-symbolic.svg "$destination/$extension"
 }
 

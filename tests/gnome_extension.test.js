@@ -313,8 +313,8 @@ Deno.test('Plain AirPods hide noise modes (including Off), Max uses Headphones r
     assert(headsetRow.line.visible, 'headset row visible');
     assertEq(headsetRow.track.x_align, 'start', 'meter track anchored flush-left');
     assertEq(headsetRow.meta.visible, false, 'headset hides empty meta slot when not charging');
-    assertEq(headsetRow.track.width, 180, 'uncharged headset meter uses wide track');
-    assertEq(headsetRow.fill.width, 76, 'headset meter rounded pixel width (42% of 180)');
+    assertEq(headsetRow.track.width, 172, 'uncharged headset meter uses wide track');
+    assertEq(headsetRow.fill.width, 72, 'headset meter rounded pixel width (42% of 172)');
 
     // Charging AirPods Max reveals Charging meta, shrinks track to fit rail, and suppresses low-battery red.
     harness.emitStatus(makeStatus({
@@ -332,8 +332,8 @@ Deno.test('Plain AirPods hide noise modes (including Off), Max uses Headphones r
     }));
     assert(headsetRow.meta.visible, 'charging headset shows meta label');
     assertEq(headsetRow.meta.text, 'Charging', 'charging headset meta text');
-    assertEq(headsetRow.track.width, 112, 'charging headset meter fits rail alongside Charging label');
-    assertEq(headsetRow.fill.width, 17, 'charging headset fill width (15% of 112)');
+    assertEq(headsetRow.track.width, 104, 'charging headset meter fits rail alongside Charging label');
+    assertEq(headsetRow.fill.width, 16, 'charging headset fill width (15% of 104)');
     assert(!headsetRow.fill.has_style_class_name('pods-meter-low'), 'charging headset suppresses low-battery class');
 
     // Disconnected with case battery stays visible as Not connected with lid state and controls hidden.
@@ -477,5 +477,212 @@ Deno.test('Daemon down shows a dimmed mark and guidance, then gives way to live 
     for (const [key, value] of Object.entries(ext)) {
         if (key.startsWith('_'))
             assert(value === null || value === 0 || value === false, `leaked field ${key} after disable`);
+    }
+});
+
+function quietly(fn) {
+    const prevError = console.error;
+    console.error = () => {};
+    try {
+        fn();
+    } finally {
+        console.error = prevError;
+    }
+}
+
+Deno.test('Top bar mark is centered with even padding, wide buds get the larger square, guidance wraps', () => {
+    const ext = enableExtension();
+    assertEq(ext._panelIcon.y_align, 'center', 'icon vertically centered');
+    assertEq(ext._percentage.y_align, 'center', 'percentage vertically centered');
+    harness.vanish();
+    assert(ext._panelIcon.has_style_class_name('pods-panel-wide'), 'daemon-down buds use the wide square');
+    assert(!ext._percentage.visible, 'icon stands alone while down');
+    const guidance = ext._downRow.children[0];
+    assertEq(guidance.clutter_text.line_wrap, true, 'guidance wraps');
+    assertEq(guidance.clutter_text.line_wrap_mode, 2, 'guidance wraps at words, then characters');
+    assertEq(guidance.clutter_text.ellipsize, 0, 'guidance never ellipsizes');
+
+    harness.appear(':1.94');
+    harness.resolveGet(harness.state.calls[0], makeStatus());
+    assert(ext._panelIcon.has_style_class_name('pods-panel-wide'), 'Pro uses the wide square');
+    for (const {meta} of ext._batteries)
+        assertEq(meta.x_expand, true, 'meta column takes the rest of the row so it ends on the right edge');
+    harness.emitStatus(makeStatus({is_headset: true, is_pro_series: false,
+        headset: {available: true, level: 70, charging: false}}));
+    assert(!ext._panelIcon.has_style_class_name('pods-panel-wide'), 'the Max keeps the stock 16 px square');
+    harness.emitStatus(makeStatus({is_pro_series: false}));
+    assert(ext._panelIcon.has_style_class_name('pods-panel-wide'), 'plain buds use the wide square');
+    ext.disable();
+});
+
+Deno.test('AirPods Max ear detection offers two choices; buds keep three', () => {
+    const ext = enableExtension();
+    harness.appear(':1.95');
+    const max = overrides => makeStatus({
+        model_name: 'AirPods Max',
+        is_headset: true,
+        is_pro_series: false,
+        supports_adaptive: false,
+        supports_one_bud_anc: false,
+        headset: {available: true, level: 80, charging: false},
+        ...overrides,
+    });
+    harness.resolveGet(harness.state.calls[0], max({ear_detection_behavior: 1}));
+    const surfaces = [
+        ['popup', ext._earChoices, ext._earValue],
+        ['quick', ext._quick._earChoices, ext._quick._earValue],
+    ];
+    for (const [name, choices, value] of surfaces) {
+        assertEq(choices.map(item => item.visible && item.label.text),
+            ['Pause when removed', 'Never pause', false], `${name} headset labels`);
+        assertEq(value.text, 'Pause when removed', `${name} both-out reads as pause when removed`);
+        assertEq(choices.slice(0, 2).map(item => item.ornament), [2, 0], `${name} check on pause`);
+    }
+    for (const [name, choices] of surfaces) {
+        choices[1].emit('activate');
+        assertEq(harness.state.calls.at(-1).args, ['off'], `${name} Never pause sends off`);
+        choices[0].emit('activate');
+        assertEq(harness.state.calls.at(-1).args, ['one'], `${name} Pause when removed sends one`);
+    }
+    harness.emitStatus(max({ear_detection_behavior: 0}));
+    assertEq(ext._earValue.text, 'Pause when removed', 'one-out reads as pause when removed');
+    harness.emitStatus(max({ear_detection_behavior: 2}));
+    assertEq(ext._earValue.text, 'Never pause', 'disabled reads never pause');
+    assertEq(ext._earChoices.slice(0, 2).map(item => item.ornament), [0, 2], 'check on never pause');
+
+    harness.emitStatus(makeStatus({ear_detection_behavior: 1}));
+    for (const [name, choices, value] of surfaces) {
+        assertEq(choices.map(item => [item.visible, item.label.text]), [
+            [true, 'Pause when one is out'], [true, 'Pause when both are out'], [true, 'Never pause'],
+        ], `${name} buds labels come back`);
+        assertEq(value.text, 'Pause when both are out', `${name} buds value`);
+    }
+    ext._earChoices[1].emit('activate');
+    assertEq(harness.state.calls.at(-1).args, ['both'], 'buds second choice sends both');
+    ext.disable();
+});
+
+Deno.test('Quick Settings tile mirrors the status, toggles noise control and tears down cleanly', () => {
+    const ext = enableExtension();
+    const quick = ext._quick;
+    const {toggle, indicator} = quick;
+    assertEq(harness.state.quickIndicators, [indicator], 'one external indicator added');
+    assertEq(indicator.quickSettingsItems, [toggle], 'the tile is the indicator item');
+    assertEq(toggle.toggleMode, false, 'the extension owns checked');
+    assert(!toggle.visible, 'hidden until the bus watch reports');
+
+    harness.vanish();
+    assert(toggle.visible, 'daemon down shows the tile');
+    assertEq([toggle.title, toggle.subtitle, toggle.checked], ['AirPods', 'Pods is not running', false], 'down tile');
+    assert(quick._downItem.visible, 'tile menu explains how to start the daemon');
+    toggle.click();
+    assert(toggle.menu.isOpen, 'press while down opens the menu');
+    assertEq(harness.state.calls.length, 0, 'press while down sends nothing');
+
+    harness.appear(':1.96');
+    assert(!toggle.visible, 'hidden while waiting for the first status');
+    harness.resolveGet(harness.state.calls[0], makeStatus());
+    assertEq([toggle.title, toggle.subtitle, toggle.checked], ['AirPods Pro 2', 'Noise Cancellation · 18%', true],
+        'connected tile');
+    assertEq(toggle.gicon.file.name, 'pods-pro-symbolic.svg', 'tile mark follows the model');
+    assertEq(toggle.menu.header.title, 'AirPods Pro 2', 'menu header title');
+    assertEq(toggle.menu.header.subtitle, 'Noise Cancellation · 18%', 'menu header subtitle');
+    assert(!quick._downItem.visible, 'guidance gone once connected');
+
+    // Battery rows read like the popup's.
+    const rows = quick._batteries.map(row => [row.key, row.item.visible, row.percent.text, row.meta.text]);
+    assertEq(rows, [
+        ['left', true, '60%', 'In ear'],
+        ['right', true, '18%', ''],
+        ['case', true, '90%', 'Charging'],
+        ['headset', false, '', ''],
+    ], 'tile battery rows');
+    assert(quick._batteries[1].percent.has_style_class_name('pods-low'), 'low bud turns red in the tile');
+
+    // Listening modes in panel order with the slider directly under Adaptive.
+    assertEq(quick._modes.map(mode => [mode.item.label.text, mode.item.visible, mode.item.ornament]), [
+        ['Off', true, 0], ['Transparency', true, 0], ['Adaptive', true, 0], ['Noise Cancellation', true, 2],
+    ], 'tile modes');
+    const items = toggle.menu.items;
+    assertEq(items.indexOf(quick._adaptiveItem), items.indexOf(quick._modes[2].item) + 1, 'tile slider under Adaptive');
+    assert(!quick._adaptiveItem.visible, 'slider hidden outside Adaptive');
+
+    // A press turns noise control off, and the next press brings back the last mode.
+    toggle.click();
+    assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args], ['SetNoiseMode', ['off']],
+        'press in ANC sends off');
+    assertEq(toggle.checked, false, 'tile unchecks at once');
+    harness.emitStatus(makeStatus({noise_mode: 0}));
+    assertEq([toggle.subtitle, toggle.checked], ['Off · 18%', false], 'off tile');
+    toggle.click();
+    assertEq(harness.state.calls.at(-1).args, ['anc'], 'press in Off restores ANC');
+    harness.emitStatus(makeStatus({noise_mode: 3, adaptive_noise_level: 50}));
+    assert(quick._adaptiveItem.visible, 'slider shows in Adaptive');
+    assertEq(quick._adaptivePercent.text, '50%', 'tile slider percent');
+    quick._adaptive.slider.value = 0.37;
+    assertEq(quick._adaptivePercent.text, '35%', 'tile slider snaps to 5');
+    harness.runTimers();
+    assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args], ['SetAdaptiveLevel', [35]],
+        'tile slider sends the snapped level');
+    harness.emitStatus(makeStatus({noise_mode: 0}));
+    toggle.click();
+    assertEq(harness.state.calls.at(-1).args, ['adaptive'], 'press in Off restores the last mode, Adaptive');
+
+    // Choosing a mode and flipping a switch send the same calls as the popup.
+    quick._modes[1].item.emit('activate');
+    assertEq(harness.state.calls.at(-1).args, ['transparency'], 'tile mode item');
+    assertEq(quick._switches.map(sw => [sw.item.label.text, sw.item.visible]),
+        [['Conversation Awareness', true], ['One-Bud ANC', true]], 'tile switches');
+    quick._switches[0].item.toggle();
+    assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args],
+        ['SetConversationalAwareness', [true]], 'tile switch call');
+
+    // A refusal shows in the tile too and clears with the popup's timer.
+    quietly(() => harness.rejectCall(harness.state.calls.at(-1),
+        'GDBus.Error:com.superwhisper.Pods1.Error.NotSupported: These AirPods do not support that.'));
+    assert(quick._errorItem.visible, 'tile shows the refusal');
+    assertEq(quick._errorLabel.text, 'These AirPods do not support that.', 'tile refusal text');
+    assertEq(quick._switches[0].item.state, false, 'tile switch reverts to the daemon state');
+    harness.runTimers();
+    assert(!quick._errorItem.visible, 'tile refusal clears');
+
+    // Without Off, a press in a noise mode opens the menu rather than guessing.
+    harness.emitStatus(makeStatus({model_name: 'AirPods Pro 3', supports_noise_off: false, noise_mode: 1}));
+    const callsBefore = harness.state.calls.length;
+    toggle.menu.close();
+    toggle.click();
+    assert(toggle.menu.isOpen, 'press without Off opens the menu');
+    assertEq(harness.state.calls.length, callsBefore, 'press without Off sends nothing');
+
+    // Plain buds have no listening modes, so a press opens the menu.
+    harness.emitStatus(makeStatus({model_name: 'AirPods 4', is_pro_series: false, supports_noise_control: false,
+        supports_adaptive: false, supports_conversational_awareness: false, supports_one_bud_anc: false}));
+    assertEq([toggle.subtitle, toggle.checked], ['Connected · 18%', false], 'plain buds tile');
+    assert(quick._modes.every(mode => !mode.item.visible), 'plain buds hide tile modes');
+
+    // Away with a bud advert reads Not connected; nothing to show hides the tile.
+    harness.emitStatus(makeStatus({connected: false,
+        left: {available: true, level: 97, charging: false, in_ear: false},
+        right: {available: false, level: 0, charging: false, in_ear: false}}));
+    assertEq([toggle.visible, toggle.subtitle, toggle.checked], [true, 'Not connected · 97%', false], 'away tile');
+    assert(!quick._earItem.visible && quick._modes.every(mode => !mode.item.visible), 'away hides controls');
+    harness.emitStatus(makeStatus({connected: false,
+        left: {available: false, level: 0, charging: false, in_ear: false},
+        right: {available: false, level: 0, charging: false, in_ear: false},
+        case: {available: false, level: 0, charging: false}}));
+    assert(!toggle.visible, 'running daemon with nothing to show hides the tile');
+    quietly(() => harness.emitStatus('{"schema_version":99}'));
+    assert(!toggle.visible, 'unsupported schema hides the tile');
+
+    harness.emitStatus(makeStatus({noise_mode: 3}));
+    quick._adaptive.slider.value = 0.6;
+    assertEq(harness.state.timers.size, 1, 'tile slider send pending at disable');
+    ext.disable();
+    assert(toggle.destroyed && indicator.destroyed, 'tile and indicator destroyed');
+    assertEq(harness.state.timers.size, 0, 'tile timers cleared on disable');
+    assertEq(harness.connectedSignalCount(), 0, 'tile signals disconnected on disable');
+    for (const [key, value] of Object.entries(quick)) {
+        if (key === 'indicator' || key === 'toggle' || key === '_signals' || key === '_adaptive')
+            assertEq(value, null, `tile released ${key}`);
     }
 });

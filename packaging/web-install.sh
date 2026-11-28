@@ -152,7 +152,7 @@ while IFS= read -r entry; do
         "$name"/gnome-extension/pods@superwhisper.com/*)
             file=${entry#"$name/gnome-extension/pods@superwhisper.com/"}
             case "$file" in
-                extension.js|metadata.json|stylesheet.css|pods-buds-symbolic.svg|pods-pro-symbolic.svg|pods-max-symbolic.svg) ;;
+                extension.js|quickSettings.js|shared.js|metadata.json|stylesheet.css|pods-buds-symbolic.svg|pods-pro-symbolic.svg|pods-max-symbolic.svg) ;;
                 *) fail "unsafe archive path: $entry" ;;
             esac
             ;;

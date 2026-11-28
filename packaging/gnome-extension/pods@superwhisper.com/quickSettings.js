@@ -1,0 +1,267 @@
+import Clutter from 'gi://Clutter';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
+
+import {
+    ADAPTIVE_MODE, ADAPTIVE_TITLE, AdaptiveSlider, BATTERIES, DAEMON_DOWN_GUIDANCE, DAEMON_DOWN_TEXT,
+    DEFAULT_NAME, EAR_TITLE, MODES, OFF_MODE, SWITCHES, deviceName, earChoices, earValue, hasBattery, isLow,
+    modeName, podMeta, quickSubtitle, setClass, toggleTarget, variantFor,
+} from './shared.js';
+
+function wrapped(styleClass, text = '') {
+    const label = new St.Label({style_class: styleClass, text, x_expand: true});
+    label.clutter_text.line_wrap = true;
+    label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+    label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+    return label;
+}
+
+// The Quick Settings tile: a second view of the same status, sending the same D-Bus calls.
+export class PodsQuickToggle {
+    constructor(icons, set) {
+        this._icons = icons;
+        this._set = set;
+        this._signals = [];
+        this._state = null;
+        this._lastMode = null;
+        // No _addIndicator(), so the tile adds no second mark to the top bar.
+        this.indicator = new QuickSettings.SystemIndicator();
+        this.toggle = new QuickSettings.QuickMenuToggle({
+            title: DEFAULT_NAME,
+            gicon: icons.buds,
+            toggleMode: false,
+        });
+        this.toggle.visible = false;
+        this.toggle.menu.box.add_style_class_name('pods-quick-menu');
+        this.indicator.quickSettingsItems.push(this.toggle);
+        this._connect(this.toggle, 'clicked', () => this._clicked());
+        this._build();
+    }
+
+    _connect(actor, signal, callback) {
+        this._signals.push([actor, actor.connect(signal, callback)]);
+    }
+
+    _item(child, styleClass) {
+        const item = new PopupMenu.PopupBaseMenuItem({
+            activate: false,
+            can_focus: false,
+            hover: false,
+            style_class: styleClass,
+        });
+        item.add_child(child);
+        this.toggle.menu.addMenuItem(item);
+        return item;
+    }
+
+    _separator() {
+        const sep = new PopupMenu.PopupSeparatorMenuItem();
+        this.toggle.menu.addMenuItem(sep);
+        return sep;
+    }
+
+    _build() {
+        this._errorLabel = wrapped('pods-error');
+        this._errorItem = this._item(this._errorLabel, 'pods-quick-message');
+        this._errorItem.hide();
+        this._downItem = this._item(wrapped('pods-guidance', DAEMON_DOWN_GUIDANCE), 'pods-quick-message');
+        this._downItem.hide();
+        this._batteries = BATTERIES.map(([key, name]) => {
+            const line = new St.BoxLayout({style_class: 'pods-quick-battery', x_expand: true});
+            line.add_child(new St.Label({text: name, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+            const percent = new St.Label({style_class: 'pods-battery-pct', y_align: Clutter.ActorAlign.CENTER});
+            const meta = new St.Label({style_class: 'pods-battery-meta', y_align: Clutter.ActorAlign.CENTER});
+            line.add_child(percent);
+            line.add_child(meta);
+            return {key, item: this._item(line, 'pods-quick-row'), percent, meta};
+        });
+        this._batterySep = this._separator();
+        this._modes = MODES.map(([label, word, capability, value]) => {
+            const item = new PopupMenu.PopupMenuItem(label);
+            this._connect(item, 'activate', () => this._set('SetNoiseMode', '(s)', word));
+            this.toggle.menu.addMenuItem(item);
+            if (value === ADAPTIVE_MODE)
+                this._buildAdaptive();
+            return {item, capability, value};
+        });
+        this._switchSep = this._separator();
+        this._switches = SWITCHES.map(([title, , key, capability, method]) => {
+            const item = new PopupMenu.PopupSwitchMenuItem(title, false);
+            this._connect(item, 'toggled', (_item, state) => this._set(method, '(b)', state));
+            this.toggle.menu.addMenuItem(item);
+            return {item, key, capability};
+        });
+        this._earSep = this._separator();
+        this._buildEar();
+    }
+
+    _buildAdaptive() {
+        const box = new St.BoxLayout({
+            style_class: 'pods-adaptive-box',
+            layout_manager: new Clutter.BoxLayout({orientation: Clutter.Orientation.VERTICAL}),
+            x_expand: true,
+        });
+        const head = new St.BoxLayout({style_class: 'pods-adaptive-head'});
+        head.add_child(new St.Label({text: ADAPTIVE_TITLE, style_class: 'pods-adaptive-title', x_expand: true}));
+        this._adaptivePercent = new St.Label({style_class: 'pods-adaptive-pct'});
+        head.add_child(this._adaptivePercent);
+        this._adaptive = new AdaptiveSlider((actor, signal, callback) => this._connect(actor, signal, callback),
+            percent => {
+                if (this._adaptiveItem.visible)
+                    this._set('SetAdaptiveLevel', '(y)', percent);
+            },
+            percent => {
+                this._adaptivePercent.text = `${percent}%`;
+            });
+        box.add_child(head);
+        box.add_child(this._adaptive.slider);
+        this._adaptiveItem = new PopupMenu.PopupBaseMenuItem({activate: false, style_class: 'pods-quick-adaptive'});
+        this._adaptiveItem.add_child(box);
+        this.toggle.menu.addMenuItem(this._adaptiveItem);
+    }
+
+    _buildEar() {
+        this._earItem = new PopupMenu.PopupSubMenuMenuItem(EAR_TITLE);
+        this._earValue = new St.Label({style_class: 'pods-ear-value', y_align: Clutter.ActorAlign.CENTER});
+        this._earItem.insert_child_at_index(this._earValue, this._earItem.get_n_children() - 1);
+        this._earWords = [];
+        this._earChoices = [0, 1, 2].map(index => {
+            const item = new PopupMenu.PopupMenuItem('');
+            this._connect(item, 'activate', () => this._set('SetEarDetection', '(s)', this._earWords[index]));
+            this._earItem.menu.addMenuItem(item);
+            return item;
+        });
+        this.toggle.menu.addMenuItem(this._earItem);
+    }
+
+    _clicked() {
+        const target = toggleTarget(this._state, this._lastMode);
+        if (target === null) {
+            this.toggle.menu.open();
+            return;
+        }
+        this.toggle.checked = target !== 'off';
+        this._set('SetNoiseMode', '(s)', target);
+    }
+
+    _present(gicon, title, subtitle, checked) {
+        this.toggle.visible = true;
+        this.toggle.gicon = gicon;
+        this.toggle.title = title;
+        this.toggle.subtitle = subtitle;
+        this.toggle.checked = checked;
+        this.toggle.menu.setHeader(gicon, title, subtitle);
+    }
+
+    showError(text) {
+        this._errorLabel.text = text;
+        this._errorItem.show();
+    }
+
+    clearError() {
+        this._errorItem.hide();
+    }
+
+    hide() {
+        this._state = null;
+        this._adaptive.reset();
+        this.toggle.visible = false;
+        this.toggle.menu.close();
+    }
+
+    renderDown() {
+        this.hide();
+        this._present(this._icons.buds, DEFAULT_NAME, DAEMON_DOWN_TEXT, false);
+        this._downItem.show();
+        this._renderRows({}, false);
+    }
+
+    render(state) {
+        const available = hasBattery(state);
+        if (!state.connected && !available) {
+            this.hide();
+            return;
+        }
+        this._state = state;
+        if (modeName(state) !== null && state.noise_mode !== OFF_MODE)
+            this._lastMode = state.noise_mode;
+        const noiseOn = !!(state.connected && state.supports_noise_control && modeName(state) !== null &&
+            state.noise_mode !== OFF_MODE);
+        this._present(this._icons[variantFor(state)], deviceName(state), quickSubtitle(state), noiseOn);
+        this._downItem.hide();
+        this._renderRows(state, available);
+    }
+
+    _renderRows(state, available) {
+        for (const {key, item, percent, meta} of this._batteries) {
+            const cell = state[key];
+            item.visible = !!cell?.available && (key === 'headset') === !!state.is_headset;
+            if (!item.visible)
+                continue;
+            percent.text = `${Math.max(0, Math.min(100, cell.level))}%`;
+            setClass(percent, 'pods-low', isLow(cell));
+            meta.text = podMeta(key, cell, state.lid_state);
+        }
+        let anyMode = false;
+        for (const {item, capability, value} of this._modes) {
+            item.visible = !!(state.connected && state.supports_noise_control && state[capability]);
+            anyMode ||= item.visible;
+            item.setOrnament(state.noise_mode === value ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+        }
+        this._adaptiveItem.visible = !!(state.connected && state.supports_adaptive &&
+            state.noise_mode === ADAPTIVE_MODE);
+        if (this._adaptiveItem.visible)
+            this._adaptive.render(state.adaptive_noise_level);
+        else
+            this._adaptive.cancel();
+        let anySwitch = false;
+        for (const {item, key, capability} of this._switches) {
+            item.visible = !!(state.connected && state[capability]);
+            anySwitch ||= item.visible;
+            if (item.visible)
+                item.setToggleState(!!state[key]);
+        }
+        this._renderEar(state);
+        const showEar = this._earItem.visible;
+        this._batterySep.visible = available && (anyMode || anySwitch || showEar);
+        this._switchSep.visible = anyMode && anySwitch;
+        this._earSep.visible = (anyMode || anySwitch) && showEar;
+    }
+
+    _renderEar(state) {
+        this._earItem.visible = !!(state.connected && state.model_int > 0);
+        if (!this._earItem.visible) {
+            this._earItem.menu.close();
+            return;
+        }
+        const choices = earChoices(state.is_headset);
+        const behavior = state.ear_detection_behavior;
+        this._earWords = choices.map(choice => choice[1]);
+        this._earValue.text = earValue(behavior, state.is_headset);
+        this._earChoices.forEach((item, index) => {
+            const choice = choices[index];
+            item.visible = !!choice;
+            if (!choice)
+                return;
+            item.label.text = choice[0];
+            item.setOrnament(choice[2].includes(behavior) ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+        });
+    }
+
+    destroy() {
+        this._adaptive.reset();
+        for (const [actor, id] of this._signals)
+            actor.disconnect(id);
+        this._signals = null;
+        this.indicator.quickSettingsItems.forEach(item => item.destroy());
+        this.indicator.destroy();
+        this.indicator = null;
+        this.toggle = null;
+        this._icons = null;
+        this._set = null;
+        this._state = null;
+        this._adaptive = null;
+    }
+}

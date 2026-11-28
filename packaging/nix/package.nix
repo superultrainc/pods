@@ -24,7 +24,7 @@ rustPlatform.buildRustPackage {
     extension="$out/share/gnome-shell/extensions/pods@superwhisper.com"
     install -d "$icon_dir" "$extension"
     install -m644 packaging/icons/pods-*-symbolic.svg "$icon_dir"
-    install -m644 packaging/gnome-extension/pods@superwhisper.com/{extension.js,metadata.json,stylesheet.css} "$extension"
+    install -m644 packaging/gnome-extension/pods@superwhisper.com/{extension.js,quickSettings.js,shared.js,metadata.json,stylesheet.css} "$extension"
     install -m644 packaging/icons/pods-*-symbolic.svg "$extension"
     install -Dm644 packaging/systemd/podsd.service "$out/share/systemd/user/podsd.service"
     substituteInPlace "$out/share/systemd/user/podsd.service" \

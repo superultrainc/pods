@@ -9,6 +9,7 @@
     "resource:///org/gnome/shell/ui/main.js": "./gnome_stubs.js",
     "resource:///org/gnome/shell/ui/panelMenu.js": "./gnome_stubs.js",
     "resource:///org/gnome/shell/ui/popupMenu.js": "./gnome_stubs.js",
+    "resource:///org/gnome/shell/ui/quickSettings.js": "./gnome_stubs.js",
     "resource:///org/gnome/shell/ui/slider.js": "./gnome_stubs.js"
   }
 }

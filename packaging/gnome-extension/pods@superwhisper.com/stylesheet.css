@@ -1,17 +1,27 @@
+/* A fixed width, so a long sentence wraps instead of widening the menu. */
 .pods-menu {
-  min-width: 356px;
+  width: 348px;
 }
 
 .pods-panel {
-  spacing: 4px;
+  spacing: 5px;
 }
 
-/* One id and three classes, so it beats the shell's own panel icon padding on 46 to 51. */
-#panel .pods-panel .pods-panel-icon.system-status-icon {
-  padding-right: 0;
+/* One id and four classes beat the shell's own status icon padding on 46 to 51, so both sides match. */
+#panel .panel-button .pods-panel .pods-panel-icon.system-status-icon {
+  icon-size: 16px;
+  padding: 0;
+  margin: 0;
+}
+
+/* The buds are wider than tall, so a 20 px square gives them the 14 px ink height of the Max. */
+#panel .panel-button .pods-panel .pods-panel-icon.system-status-icon.pods-panel-wide {
+  icon-size: 20px;
 }
 
 .pods-panel-label {
+  padding: 0;
+  margin: 0;
   font-feature-settings: "tnum";
 }
 
@@ -21,7 +31,7 @@
 }
 
 .pods-header-row {
-  padding: 12px 18px 10px 18px;
+  padding: 12px 18px 8px 18px;
 }
 
 .pods-header {
@@ -56,15 +66,15 @@
 }
 
 .pods-section-row {
-  padding: 6px 18px 10px 18px;
+  padding: 4px 18px 8px 18px;
 }
 
 .pods-section-head-row {
-  padding: 6px 18px 4px 18px;
+  padding: 4px 18px 2px 18px;
 }
 
 .pods-section {
-  spacing: 9px;
+  spacing: 8px;
 }
 
 .pods-section-title {
@@ -88,7 +98,7 @@
 }
 
 .pods-meter-track {
-  width: 148px;
+  width: 144px;
   height: 6px;
   border-radius: 999px;
   background-color: rgba(127, 127, 127, 0.24);
@@ -112,9 +122,11 @@
   font-feature-settings: "tnum";
 }
 
+/* Right-aligned, so In ear, Charging and Closed end on the same edge as the checks and switches. */
 .pods-battery-meta {
   min-width: 58px;
   font-size: 0.82em;
+  text-align: right;
   opacity: 0.58;
 }
 
@@ -125,12 +137,12 @@
 }
 
 .pods-compact-row {
-  padding: 2px 10px;
+  padding: 1px 10px;
 }
 
 .pods-row-button {
   border-radius: 8px;
-  padding: 7px 8px;
+  padding: 6px 8px;
 }
 
 .pods-row-button:hover {
@@ -160,12 +172,13 @@
   icon-size: 16px;
 }
 
+/* No top padding, so the slider reads as part of the Adaptive row above it. */
 .pods-adaptive-row {
-  padding: 6px 18px 8px 18px;
+  padding: 0 18px 6px 18px;
 }
 
 .pods-adaptive-box {
-  spacing: 6px;
+  spacing: 4px;
 }
 
 .pods-adaptive-title {
@@ -177,10 +190,6 @@
   font-size: 0.9em;
   font-weight: bold;
   font-feature-settings: "tnum";
-}
-
-.pods-toggle-button {
-  padding: 7px 8px;
 }
 
 .pods-toggle-labels {
@@ -206,4 +215,12 @@
   margin-right: 6px;
   font-size: 0.9em;
   opacity: 0.62;
+}
+
+.pods-quick-battery {
+  spacing: 10px;
+}
+
+.pods-quick-adaptive .pods-adaptive-box {
+  padding: 2px 0 4px 0;
 }

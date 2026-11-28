@@ -6,6 +6,7 @@ const state = {
     nextWatch: 1,
     nextSub: 1,
     statusArea: new Map(),
+    quickIndicators: [],
     watches: new Map(),
     timers: new Map(),
     subscriptions: new Map(),
@@ -108,7 +109,7 @@ class Label extends SignalEmitter {
         super();
         this.text = '';
         this._fg = {red: 255, green: 255, blue: 255};
-        this.clutter_text = {line_wrap: false, ellipsize: 3};
+        this.clutter_text = {line_wrap: false, line_wrap_mode: 0, ellipsize: 3};
         Object.assign(this, props);
     }
 
@@ -169,9 +170,18 @@ class Menu {
         this.items.push(item);
     }
 
+    open() {
+        this.openedCount = (this.openedCount ?? 0) + 1;
+        this.isOpen = true;
+    }
+
     close() {
         this.closedCount++;
         this.isOpen = false;
+    }
+
+    setHeader(icon, title, subtitle = '') {
+        this.header = {icon, title, subtitle};
     }
 }
 
@@ -237,8 +247,14 @@ export class Switch extends SignalEmitter {
 export class PopupSwitchMenuItem extends SignalEmitter {
     constructor(label, active) {
         super();
-        this.label = label;
+        this.label = new Label({text: label});
         this.state = !!active;
+    }
+
+    // Flips the switch, then emits toggled with the new state, as the shell's item does.
+    toggle() {
+        this.state = !this.state;
+        this.emit('toggled', this.state);
     }
 
     get actor() {
@@ -259,9 +275,48 @@ export class Extension {
     }
 }
 
+// GNOME 46-51 QuickMenuToggle: title, subtitle, gicon and checked, with a menu that has a header.
+export class QuickMenuToggle extends Container {
+    constructor(props = {}) {
+        super();
+        if ('label' in props)
+            throw new Error('QuickMenuToggle takes title since GNOME 44; label is gone');
+        this.title = '';
+        this.subtitle = '';
+        this.checked = false;
+        this.menu = new Menu();
+        Object.assign(this, props);
+    }
+
+    // The inner toggle emits clicked; toggleMode false leaves checked alone.
+    click() {
+        if (this.toggleMode)
+            this.checked = !this.checked;
+        this.emit('clicked', 0);
+    }
+}
+
+export class SystemIndicator extends Container {
+    constructor() {
+        super();
+        this.quickSettingsItems = [];
+    }
+
+    _addIndicator() {
+        throw new Error('the Pods tile adds no top-bar indicator of its own');
+    }
+}
+
 export const panel = {
     addToStatusArea(uuid, indicator) {
         state.statusArea.set(uuid, indicator);
+    },
+    statusArea: {
+        quickSettings: {
+            addExternalIndicator(indicator) {
+                state.quickIndicators.push(indicator);
+            },
+        },
     },
 };
 
@@ -353,6 +408,7 @@ const Clutter = {
 
 const Pango = {
     EllipsizeMode: {NONE: 0, END: 3},
+    WrapMode: {WORD: 0, CHAR: 1, WORD_CHAR: 2},
 };
 
 const GLib = {
@@ -418,6 +474,7 @@ export function reset() {
     state.nextWatch = 1;
     state.nextSub = 1;
     state.statusArea.clear();
+    state.quickIndicators.length = 0;
     state.watches.clear();
     state.timers.clear();
     state.subscriptions.clear();

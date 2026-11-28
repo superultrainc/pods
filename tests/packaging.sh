@@ -174,7 +174,7 @@ chmod 0444 -- "$HOME/.zshrc"
 [[ $(readlink -- "$plugin/superwhisper.pods") == "$app/current/plugin" ]]
 [[ -f $plugin/superwhisper.pods/Panel.qml && ! -e $plugin/io.github.thisisgm.omapods ]]
 [[ $(readlink -- "$gnome_link") == "$app/current/gnome-extension/$gnome_uuid" ]]
-[[ -f $gnome_link/extension.js && -f $gnome_link/metadata.json && -f $gnome_link/stylesheet.css ]]
+[[ -f $gnome_link/extension.js && -f $gnome_link/quickSettings.js && -f $gnome_link/shared.js && -f $gnome_link/metadata.json && -f $gnome_link/stylesheet.css ]]
 for model in buds pro max; do
     icon="pods-$model-symbolic.svg"
     cmp -- "$root/packaging/icons/$icon" "$status_icons/$icon"
