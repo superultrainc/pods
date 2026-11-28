@@ -22,11 +22,47 @@ var LEVEL_UNKNOWN = -1
 // noise_mode before the daemon has identified the device.
 var NOISE_UNKNOWN = -1
 
-// How many ear-detection behaviours exist, so callers can cycle without a bare 3.
-var EAR_BEHAVIOR_COUNT = 3
+// A bud or the headphones at or below this, and not charging, reads as low.
+var LOW_BATTERY_PERCENT = 20
+
+// The words docs/ui-labels.md lists, which tests/ui_labels.test.js holds to the other surfaces.
+var LABEL_BATTERY = "Battery"
+var LABEL_LISTENING_MODE = "Listening mode"
+var LABEL_ADAPTIVE_NOISE = "Adaptive noise"
+var LABEL_EAR_DETECTION = "Ear detection"
+var LABEL_CONVERSATION_AWARENESS = "Conversation Awareness"
+var CAPTION_CONVERSATION_AWARENESS = "Lower the volume when you start talking"
+var LABEL_ONE_BUD_ANC = "One-Bud ANC"
+var CAPTION_ONE_BUD_ANC = "Keep noise cancellation on with one pod in"
+var LABEL_LEFT = "Left"
+var LABEL_RIGHT = "Right"
+var LABEL_CASE = "Case"
+var LABEL_HEADPHONES = "Headphones"
+var NOT_CONNECTED_TEXT = "Not connected"
+var DAEMON_DOWN_GUIDANCE = "Start the pods daemon to see battery and listening controls."
+
+// Each choice names the behaviour it sets and every behaviour it stands for.
+var BUD_EAR_CHOICES = [
+  { label: "Pause when one is out", sets: EAR_PAUSE_ONE_OUT, covers: [EAR_PAUSE_ONE_OUT] },
+  { label: "Pause when both are out", sets: EAR_PAUSE_BOTH_OUT, covers: [EAR_PAUSE_BOTH_OUT] },
+  { label: "Never pause", sets: EAR_DISABLED, covers: [EAR_DISABLED] }
+]
+// A headset is taken off whole, so both pause settings pause it the same way.
+var HEADSET_EAR_CHOICES = [
+  { label: "Pause when removed", sets: EAR_PAUSE_ONE_OUT, covers: [EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT] },
+  { label: "Never pause", sets: EAR_DISABLED, covers: [EAR_DISABLED] }
+]
+
+// The mic words that mean audio is leaving the AirPods right now; live alone may be a linger.
+var MIC_RECORDING = "recording"
+var DICTATION_STREAMING = "streaming"
+var MIC_CUE_TEXT = "Microphone in use"
+var DICTATION_CUE_TEXT = "Dictating"
 
 // nf-md-check U+F012C, the one candidate glyph that rendered on the box.
 var GLYPH_CHECK = "\uDB80\uDD2C"
+// nf-md-chevron_down U+F0140, the chevron the stock Dropdown draws.
+var GLYPH_CHEVRON = "\uDB80\uDD40"
 
 // The real file is about 1 KB; the read is capped one byte past this so an oversized file is detectable.
 var MAX_STATUS_BYTES = 65536
@@ -78,6 +114,8 @@ function defaultStatus() {
     oneBudANC: false,
     conversationalAwareness: false,
     earDetectionBehavior: EAR_PAUSE_ONE_OUT,
+    mic: "",
+    micDictation: "",
     lidState: LID_UNKNOWN,
     left: defaultPod(),
     right: defaultPod(),
@@ -189,6 +227,9 @@ function parseStatus(raw) {
   status.oneBudANC = parsed.one_bud_anc_mode === true
   status.conversationalAwareness = parsed.conversational_awareness === true
   status.earDetectionBehavior = intOr(parsed.ear_detection_behavior, EAR_PAUSE_ONE_OUT)
+  // Older daemons send neither key, which reads as an idle microphone.
+  status.mic = typeof parsed.mic === "string" ? parsed.mic : ""
+  status.micDictation = typeof parsed.mic_dictation === "string" ? parsed.mic_dictation : ""
   status.lidState = intOr(parsed.lid_state, LID_UNKNOWN)
   status.left = podFrom(parsed.left)
   status.right = podFrom(parsed.right)
@@ -270,11 +311,72 @@ function advertHint(status) {
   return !status.connected && status.advertIntake === ADVERT_UNAVAILABLE
 }
 
-function earDetectionName(behavior) {
-  if (behavior === EAR_PAUSE_ONE_OUT) return "Pause when one is out"
-  if (behavior === EAR_PAUSE_BOTH_OUT) return "Pause when both are out"
-  if (behavior === EAR_DISABLED) return "Never pause"
-  return "Unknown"
+function earChoices(isHeadset) {
+  return isHeadset ? HEADSET_EAR_CHOICES : BUD_EAR_CHOICES
+}
+
+function earChoiceIndex(behavior, isHeadset) {
+  var choices = earChoices(isHeadset)
+  for (var i = 0; i < choices.length; i++) {
+    if (choices[i].covers.indexOf(behavior) >= 0) return i
+  }
+  return -1
+}
+
+function earDetectionName(behavior, isHeadset) {
+  var at = earChoiceIndex(behavior, isHeadset)
+  return at < 0 ? "Unknown" : earChoices(isHeadset)[at].label
+}
+
+// The behaviour the next press sets, wrapping; an unknown one starts at the first choice.
+function nextEarBehavior(behavior, isHeadset) {
+  var choices = earChoices(isHeadset)
+  var at = earChoiceIndex(behavior, isHeadset)
+  return choices[(at + 1) % choices.length].sets
+}
+
+// A bud or the headphones low and not charging; the case never counts.
+function isLow(pod) {
+  return pod.level !== LEVEL_UNKNOWN && pod.level <= LOW_BATTERY_PERCENT && !pod.charging
+}
+
+function wornPods(isHeadset, left, right, headset) {
+  var pods = isHeadset ? [headset] : [left, right]
+  return pods.filter(function (pod) { return pod.level !== LEVEL_UNKNOWN })
+}
+
+// The lowest worn level, or LEVEL_UNKNOWN when nothing has been heard.
+function lowestLevel(isHeadset, left, right, headset) {
+  var pods = wornPods(isHeadset, left, right, headset)
+  if (pods.length === 0) return LEVEL_UNKNOWN
+  return Math.min.apply(null, pods.map(function (pod) { return pod.level }))
+}
+
+function anyLow(isHeadset, left, right, headset) {
+  return wornPods(isHeadset, left, right, headset).some(isLow)
+}
+
+// Dictation first, because it is the reason the microphone is open.
+function micCue(mic, micDictation) {
+  if (micDictation === DICTATION_STREAMING) return DICTATION_CUE_TEXT
+  if (mic === MIC_RECORDING) return MIC_CUE_TEXT
+  return ""
+}
+
+// Sample output: "AirPods Pro 2 · L 65% R 82% · Adaptive", "Not connected" or "Pods is not running".
+function barTooltip(info) {
+  if (!info.daemonReachable) return DAEMON_DOWN_TEXT
+  if (!info.connected && !info.hasBattery) return NOT_CONNECTED_TEXT
+  var parts = [info.name || "AirPods"]
+  var levels = info.isHeadset
+    ? [levelText(info.headset.level)]
+    : [["L", info.left], ["R", info.right]]
+      .filter(function (entry) { return entry[1].level !== LEVEL_UNKNOWN })
+      .map(function (entry) { return entry[0] + " " + levelText(entry[1].level) })
+  if (levels.length > 0 && levels[0] !== levelText(LEVEL_UNKNOWN)) parts.push(levels.join(" "))
+  if (!info.connected) parts.push(NOT_CONNECTED_TEXT)
+  else if (info.hasNoiseControl && info.noiseMode !== NOISE_UNKNOWN) parts.push(noiseModeName(info.noiseMode))
+  return parts.join(" · ")
 }
 
 function levelText(level) {
@@ -300,7 +402,7 @@ function podMeta(pod) {
 }
 
 var DAEMON_UNAVAILABLE = 69
-var DAEMON_DOWN_TEXT = "pods is not running"
+var DAEMON_DOWN_TEXT = "Pods is not running"
 
 // Collapse stderr like "Refused\nTry again\n" into one line for the panel.
 function elideError(text) {

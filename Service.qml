@@ -26,6 +26,8 @@ Item {
   property bool oneBudANC: false
   property bool conversationalAwareness: false
   property int earDetectionBehavior: Model.EAR_PAUSE_ONE_OUT
+  property string mic: ""
+  property string micDictation: ""
   property int lidState: Model.LID_UNKNOWN
   property bool schemaUnsupported: false
   property var leftPod: Model.defaultPod()
@@ -36,6 +38,10 @@ Item {
   property string actionStatus: ""
 
   readonly property bool busy: commandProcess.running
+  readonly property string micCue: hasAirPods ? Model.micCue(mic, micDictation) : ""
+  readonly property bool lowBattery: daemonReachable && Model.anyLow(isHeadset, leftPod, rightPod, headsetBattery)
+  readonly property int lowestLevel: daemonReachable
+    ? Model.lowestLevel(isHeadset, leftPod, rightPod, headsetBattery) : Model.LEVEL_UNKNOWN
   readonly property string stateHome: Quickshell.env("XDG_STATE_HOME")
     || Quickshell.env("HOME") + "/.local/state"
   readonly property string stateDirectory: stateHome + "/pods"
@@ -104,6 +110,8 @@ Item {
     modelName = ""
     isProSeries = false
     isHeadset = false
+    mic = ""
+    micDictation = ""
     schemaUnsupported = false
     lastError = ""
   }
@@ -126,6 +134,8 @@ Item {
     caseBattery = status.caseBattery
     headsetBattery = status.headset
     lidState = status.lidState
+    mic = status.mic
+    micDictation = status.micDictation
 
     noiseMode = _settle("noiseMode", status.noiseMode)
     adaptiveNoiseLevel = _settle("adaptiveNoiseLevel", status.adaptiveNoiseLevel)
@@ -203,8 +213,9 @@ Item {
     _send(Model.earChange(behavior), "earDetectionBehavior", behavior)
   }
 
+  // A headset offers two choices, so its cycle skips the both-out setting.
   function cycleEarDetection() {
-    setEarDetectionBehavior((earDetectionBehavior + 1) % Model.EAR_BEHAVIOR_COUNT)
+    setEarDetectionBehavior(Model.nextEarBehavior(earDetectionBehavior, isHeadset))
   }
 
   Timer {

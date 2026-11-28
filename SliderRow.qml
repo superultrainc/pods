@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Model.js" as Model
 
 ControlRow {
   id: sliderRow
@@ -47,7 +48,7 @@ ControlRow {
       Text {
         Layout.fillWidth: true
         textFormat: Text.PlainText
-        text: "Adaptive noise"
+        text: Model.LABEL_ADAPTIVE_NOISE
         color: sliderRow.colors.quiet
         font.family: Style.font.family
         font.pixelSize: Style.font.bodySmall

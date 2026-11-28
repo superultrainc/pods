@@ -163,8 +163,13 @@ function barContrastGrounds(foreground, background, themeForeground, themeBackgr
   return contrastGrounds(inkAlpha(background, alpha), glassy && blurred ? GLASS_BRIGHTNESS : 1)
 }
 
-function barInks(foreground, background, themeForeground, themeBackground, mode, blurred, opacity) {
+// urgent is the theme's urgent role, or the bar's own ink on a theme whose urgent has no hue.
+function barInks(foreground, background, themeForeground, themeBackground, mode, blurred, opacity, urgent) {
   const grounds = barContrastGrounds(foreground, background, themeForeground, themeBackground, mode, blurred)
   const mark = liftInk(foreground, grounds, FRAME_CONTRAST)
-  return { mark: mark, quiet: dimInk(mark, opacity, grounds, FRAME_CONTRAST) }
+  return {
+    mark: mark,
+    quiet: dimInk(mark, opacity, grounds, FRAME_CONTRAST),
+    urgent: urgent ? liftInk(urgent, grounds, FRAME_CONTRAST) : mark
+  }
 }

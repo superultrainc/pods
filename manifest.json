@@ -20,6 +20,7 @@
     "defaultSection": "right",
     "defaults": {
       "hideWhenDisconnected": true,
+      "showBatteryPercent": false,
       "ctlPath": ""
     },
     "schema": [
@@ -28,6 +29,13 @@
         "type": "boolean",
         "label": "Hide the icon when no AirPods are connected",
         "defaultValue": true
+      },
+      {
+        "key": "showBatteryPercent",
+        "type": "boolean",
+        "label": "Show the battery percentage beside the icon",
+        "description": "The lowest pod, or the headphones, in the bar.",
+        "defaultValue": false
       },
       {
         "key": "ctlPath",

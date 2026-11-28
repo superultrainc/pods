@@ -21,6 +21,8 @@ Panel {
 
   readonly property var hideSetting: setting("hideWhenDisconnected", true)
   readonly property bool hideWhenDisconnected: typeof hideSetting === "boolean" ? hideSetting : true
+  readonly property var percentSetting: setting("showBatteryPercent", false)
+  readonly property bool showBatteryPercent: typeof percentSetting === "boolean" ? percentSetting : false
   readonly property color popupText: Commons.Color.popups.text
   readonly property color popupBackground: Commons.Color.popups.background
   readonly property color sourceAccent: inkColor(Contrast.huedInk(Commons.Color.accent, popupText))
@@ -69,7 +71,24 @@ Panel {
     clearBar ? barForeground : Commons.Color.bar.text,
     Commons.Color.bar.background, Commons.Color.bar.text, Commons.Color.background,
     clearBar ? "none" : bar?.shell?.barConfig?.background,
-    !Style.reduceMotion, dimOpacity)
+    !Style.reduceMotion, dimOpacity,
+    Contrast.huedInk(Commons.Color.urgent, clearBar ? barForeground : Commons.Color.bar.text))
+  // Low battery outranks the away dim, so a bud running out still reads from across the room.
+  readonly property var markInk: pods.lowBattery ? barInks.urgent : pods.hasAirPods ? barInks.mark : barInks.quiet
+  readonly property string barPercent: showBatteryPercent && pods.lowestLevel !== Model.LEVEL_UNKNOWN
+    ? Model.levelText(pods.lowestLevel) : ""
+  readonly property string barTooltip: Model.barTooltip({
+    daemonReachable: pods.daemonReachable,
+    connected: pods.connected,
+    hasBattery: pods.hasBattery,
+    name: pods.modelName || pods.deviceName,
+    isHeadset: pods.isHeadset,
+    left: pods.leftPod,
+    right: pods.rightPod,
+    headset: pods.headsetBattery,
+    hasNoiseControl: modes.length > 0,
+    noiseMode: pods.noiseMode
+  })
   readonly property string fontFamily: Style.font.family
   readonly property real dimOpacity: 0.6
   readonly property PanelContent panelContent: panel.loadedContent as PanelContent
@@ -110,16 +129,29 @@ Panel {
 
   // The daemon decides which modes this device has, so no row is drawn that the hardware ignores.
   readonly property var modes: pods.availableModes()
+  // The modes up to Adaptive draw above its slider and the rest below, as GNOME draws them.
+  readonly property int adaptiveAt: modes.indexOf(Model.NOISE_ADAPTIVE)
+  readonly property var headModes: adaptiveAt < 0 ? modes : modes.slice(0, adaptiveAt + 1)
+  readonly property var tailModes: adaptiveAt < 0 ? [] : modes.slice(adaptiveAt + 1)
+
+  // A headset offers two ear choices and buds three; the list opens under the Ear detection row.
+  readonly property var earChoices: Model.earChoices(pods.isHeadset)
+  readonly property int earChoice: Model.earChoiceIndex(pods.earDetectionBehavior, pods.isHeadset)
+  property bool earExpanded: false
 
   // Rebuilt whenever a section appears, so j and k never land on a hidden control.
   readonly property var cursorRows: {
     var rows = []
     if (!pods.hasAirPods) return rows
-    for (let i = 0; i < modes.length; i++) rows.push("mode:" + modes[i])
-    if (adaptiveVisible) rows.push("adaptive")
+    for (let i = 0; i < modes.length; i++) {
+      rows.push("mode:" + modes[i])
+      // The slider sits right under Adaptive, so the cursor reaches it there too.
+      if (modes[i] === Model.NOISE_ADAPTIVE && adaptiveVisible) rows.push("adaptive")
+    }
     if (caVisible) rows.push("ca")
     if (oneBudVisible) rows.push("onebud")
     rows.push("ear")
+    if (earExpanded) for (let j = 0; j < earChoices.length; j++) rows.push("ear:" + j)
     return rows
   }
 
@@ -150,7 +182,12 @@ Panel {
     if (name.indexOf("mode:") === 0) pods.setNoiseMode(parseInt(name.substring(5), 10))
     else if (name === "ca") pods.setConversationalAwareness(!pods.conversationalAwareness)
     else if (name === "onebud") pods.setOneBudANC(!pods.oneBudANC)
-    else if (name === "ear") pods.cycleEarDetection()
+    else if (name === "ear") earExpanded = !earExpanded
+    else if (name.indexOf("ear:") === 0) chooseEar(parseInt(name.substring(4), 10))
+  }
+
+  function chooseEar(index) {
+    if (index >= 0 && index < earChoices.length) pods.setEarDetectionBehavior(earChoices[index].sets)
   }
 
   function focusRow(name) {
@@ -188,6 +225,7 @@ Panel {
 
   onOpenedChanged: if (opened) {
     cursorActive = false
+    earExpanded = false
     pointerGate.reset()
     cursorIndex = 0
     pods.refresh()
@@ -224,13 +262,18 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
+    // The percent label takes the mark's ink, so dim and low read the same on both.
+    foreground: root.inkColor(root.markInk)
+    labelText: root.barPercent !== "" && !vertical ? root.barPercent : ""
+    slotSize: Style.bar.iconSlot * (labelText !== "" ? 2 : 1)
+    tooltipText: root.barTooltip
     iconComponent: Component {
       Item {
         AirPodsIcon {
           x: (parent.width - width) / 2
           y: (parent.height - height) / 2
           iconSize: button.iconSize
-          color: root.inkColor(pods.hasAirPods ? root.barInks.mark : root.barInks.quiet)
+          color: root.inkColor(root.markInk)
           variant: root.podsVariant
         }
       }
@@ -328,9 +371,10 @@ Panel {
               id: phrase
               Layout.fillWidth: true
               textFormat: Text.PlainText
-              text: (pods.hasAirPods ? root.heroPhraseText
+              text: (pods.micCue !== "" ? pods.micCue
+                : pods.hasAirPods ? root.heroPhraseText
                 : pods.schemaUnsupported ? "Unsupported status schema"
-                : pods.daemonReachable ? "Not connected"
+                : pods.daemonReachable ? Model.NOT_CONNECTED_TEXT
                 : Model.DAEMON_DOWN_TEXT).toUpperCase()
               color: root.quiet
               font.family: root.fontFamily
@@ -360,7 +404,7 @@ Panel {
           spacing: Style.spacing.xl
 
           PanelSectionHeader {
-            text: "BATTERY"
+            text: Model.LABEL_BATTERY.toUpperCase()
             foreground: root.foreground
             fontFamily: root.fontFamily
           }
@@ -374,16 +418,16 @@ Panel {
               colors: root.rowColors
               visible: pods.isHeadset
               width: parent.width
-              label: "Headphones"
+              label: Model.LABEL_HEADPHONES
               pod: ({ level: pods.headsetBattery.level, charging: pods.headsetBattery.charging, inEar: false })
             }
-            PodRow { colors: root.rowColors; visible: !pods.isHeadset; width: parent.width; label: "Left"; pod: pods.leftPod }
-            PodRow { colors: root.rowColors; visible: !pods.isHeadset; width: parent.width; label: "Right"; pod: pods.rightPod }
+            PodRow { colors: root.rowColors; visible: !pods.isHeadset; width: parent.width; label: Model.LABEL_LEFT; pod: pods.leftPod }
+            PodRow { colors: root.rowColors; visible: !pods.isHeadset; width: parent.width; label: Model.LABEL_RIGHT; pod: pods.rightPod }
             PodRow {
               colors: root.rowColors
               visible: !pods.isHeadset
               width: parent.width
-              label: "Case"
+              label: Model.LABEL_CASE
               pod: ({ level: pods.caseBattery.level, charging: pods.caseBattery.charging, inEar: false })
               meta: root.lidLabel
             }
@@ -400,7 +444,7 @@ Panel {
           spacing: Style.spacing.xl
 
           PanelSectionHeader {
-            text: "LISTENING MODE"
+            text: Model.LABEL_LISTENING_MODE.toUpperCase()
             foreground: root.foreground
             fontFamily: root.fontFamily
           }
@@ -410,31 +454,26 @@ Panel {
             spacing: Style.spacing.md
 
             Repeater {
-              model: root.modes
-              ModeRow {
-                colors: root.rowColors
-                hasCursor: root.rowHasCursor(rowName)
-                onPointed: function (row, mouse) { root.pointAt(row, mouse) }
-                onCursorEntered: function (row) { root.scrollRowIntoView(row) }
-                required property var modelData
-                width: parent.width
-                mode: modelData
-                selectedMode: pods.noiseMode
-                onActivated: function (mode) { pods.setNoiseMode(mode) }
-              }
+              model: root.headModes
+              ListeningRow {}
             }
-          }
 
-          SliderRow {
-            colors: root.rowColors
-            hasCursor: root.rowHasCursor(rowName)
-            onPointed: function (row, mouse) { root.pointAt(row, mouse) }
-            onCursorEntered: function (row) { root.scrollRowIntoView(row) }
-            noiseLevel: pods.adaptiveNoiseLevel
-            stepPercent: root.adaptiveStepPercent
-            onAdjusted: function (level) { pods.setAdaptiveNoiseLevel(level) }
-            visible: root.adaptiveVisible
-            width: parent.width
+            SliderRow {
+              colors: root.rowColors
+              hasCursor: root.rowHasCursor(rowName)
+              onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+              onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+              noiseLevel: pods.adaptiveNoiseLevel
+              stepPercent: root.adaptiveStepPercent
+              onAdjusted: function (level) { pods.setAdaptiveNoiseLevel(level) }
+              visible: root.adaptiveVisible
+              width: parent.width
+            }
+
+            Repeater {
+              model: root.tailModes
+              ListeningRow {}
+            }
           }
         }
 
@@ -456,8 +495,8 @@ Panel {
             visible: root.caVisible
             width: parent.width
             rowName: "ca"
-            label: "Conversation Awareness"
-            caption: "Lower the volume when you start talking"
+            label: Model.LABEL_CONVERSATION_AWARENESS
+            caption: Model.CAPTION_CONVERSATION_AWARENESS
             checked: pods.conversationalAwareness
             onToggled: pods.setConversationalAwareness(!pods.conversationalAwareness)
           }
@@ -471,8 +510,8 @@ Panel {
             visible: root.oneBudVisible
             width: parent.width
             rowName: "onebud"
-            label: "One-Bud ANC"
-            caption: "Keep noise cancellation on with one pod in"
+            label: Model.LABEL_ONE_BUD_ANC
+            caption: Model.CAPTION_ONE_BUD_ANC
             checked: pods.oneBudANC
             onToggled: pods.setOneBudANC(!pods.oneBudANC)
           }
@@ -494,9 +533,28 @@ Panel {
             onCursorEntered: function (row) { root.scrollRowIntoView(row) }
             width: parent.width
             rowName: "ear"
-            onActivated: pods.cycleEarDetection()
-            label: "Ear detection"
-            value: Model.earDetectionName(pods.earDetectionBehavior)
+            onActivated: root.earExpanded = !root.earExpanded
+            label: Model.LABEL_EAR_DETECTION
+            value: Model.earDetectionName(pods.earDetectionBehavior, pods.isHeadset)
+            expandable: true
+            expanded: root.earExpanded
+          }
+
+          Repeater {
+            model: root.earExpanded ? root.earChoices.length : 0
+            ModeRow {
+              colors: root.rowColors
+              hasCursor: root.rowHasCursor(rowName)
+              onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+              onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+              required property int index
+              width: parent.width
+              rowName: "ear:" + index
+              mode: index
+              label: root.earChoices[index].label
+              selectedMode: root.earChoice
+              onActivated: function (choice) { root.chooseEar(choice) }
+            }
           }
         }
 
@@ -508,7 +566,7 @@ Panel {
             ? "The case battery cannot show while the AirPods are away, because BlueZ is not serving its advertisement monitor. See \"Case battery while away\" in the README."
             : pods.daemonReachable
             ? "Open the case or connect your AirPods to see battery and listening controls."
-            : "Start the pods daemon to see battery and listening controls."
+            : Model.DAEMON_DOWN_GUIDANCE
           color: root.quiet
           font.family: root.fontFamily
           font.pixelSize: Style.font.bodySmall
@@ -520,7 +578,7 @@ Panel {
 
     Timer {
       interval: root.phraseIntervalMs
-      running: root.opened && pods.hasAirPods
+      running: root.opened && pods.hasAirPods && pods.micCue === ""
       repeat: true
       onTriggered: phraseSwap.restart()
     }
@@ -539,6 +597,18 @@ Panel {
         to: 1; duration: Style.duration(260); easing.type: Easing.InQuad
       }
     }
+  }
+
+  component ListeningRow: ModeRow {
+    required property var modelData
+    colors: root.rowColors
+    hasCursor: root.rowHasCursor(rowName)
+    onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+    onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+    width: parent ? parent.width : 0
+    mode: modelData
+    selectedMode: pods.noiseMode
+    onActivated: function (mode) { pods.setNoiseMode(mode) }
   }
 
   component SectionRule: PanelSeparator {

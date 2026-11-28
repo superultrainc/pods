@@ -8,21 +8,22 @@ import "Model.js" as Model
 Item {
   id: podRow
   required property var colors
-  readonly property int lowBatteryPercent: 20
   property string label: ""
   property var pod: Model.defaultPod()
   property string meta: ""
 
   readonly property string metaText: meta !== "" ? meta : Model.podMeta(pod)
-  readonly property bool low: pod.level !== Model.LEVEL_UNKNOWN
-    && pod.level <= lowBatteryPercent && !pod.charging
+  readonly property bool low: Model.isLow(pod)
 
   implicitHeight: podLayout.implicitHeight
 
+  // Inset like the control rows, so labels start with the mode names and meta ends with the checks.
   RowLayout {
     id: podLayout
     anchors.left: parent.left
     anchors.right: parent.right
+    anchors.leftMargin: Style.spacing.controlPaddingX
+    anchors.rightMargin: Style.spacing.controlPaddingX
     spacing: Style.spacing.rowGap
 
     Text {
@@ -70,6 +71,7 @@ Item {
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
       elide: Text.ElideRight
+      horizontalAlignment: Text.AlignRight
       Layout.preferredWidth: Style.space(56)
     }
   }

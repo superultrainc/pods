@@ -8,6 +8,7 @@ import "Model.js" as Model
 ControlRow {
   id: modeRow
   property int mode: 0
+  property string label: Model.noiseModeName(mode)
   required property int selectedMode
 
   signal activated(int mode)
@@ -38,7 +39,7 @@ ControlRow {
       textFormat: Text.PlainText
       id: modeLabel
       Layout.fillWidth: true
-      text: Model.noiseModeName(modeRow.mode)
+      text: modeRow.label
       color: modeRow.selected ? modeRow.colors.foreground : modeRow.colors.quiet
       font.family: Style.font.family
       font.pixelSize: Style.font.body

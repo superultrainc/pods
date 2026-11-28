@@ -4,7 +4,7 @@
 Deno.test("Omarchy plugin model and contrast", () => {
   const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
   const Model = new Function(
-    source + "; return { parseStatus, podFrom, defaultPod, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
+    source + "; return { parseStatus, podFrom, defaultPod, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, earChoices, earChoiceIndex, earDetectionName, nextEarBehavior, isLow, lowestLevel, anyLow, micCue, barTooltip, noiseModeName, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
   )()
   const contrastSource = Deno.readTextFileSync(new URL("../Contrast.js", import.meta.url))
   const Contrast = new Function(contrastSource + "; return { inkAlpha, grayInk, compositeInk, contrastRatio, contrastGrounds, worstContrast, liftInk, huedInk, panelInks, barContrastGrounds, barInks, mixInk, QML_ROUNDING_MARGIN, SEPARATOR_ALPHA }")()
@@ -167,9 +167,9 @@ Deno.test("Omarchy plugin model and contrast", () => {
   check("elideError copes with nothing", Model.elideError(null), "")
   const connectError = "Could not connect to the pods daemon at /run/user/1000/pods.sock (is it running?)"
   check("exit 69 names a stopped daemon despite different stderr",
-    Model.commandFailureText(69, true, "Changed client wording"), "pods is not running")
+    Model.commandFailureText(69, true, "Changed client wording"), "Pods is not running")
   check("exit 69 also names a stopped daemon for pods-ctl",
-    Model.commandFailureText(69, false, ""), "pods is not running")
+    Model.commandFailureText(69, false, ""), "Pods is not running")
   check("the daemon diagnostic is ordinary stderr on exit 1",
     Model.commandFailureText(1, false, connectError + "\n"), connectError)
   check("other set failures display only the refusal",
@@ -410,7 +410,9 @@ Deno.test("Omarchy plugin model and contrast", () => {
     const barRatios = []
     for (const [mode, base, blurred] of barCases) {
       const grounds = barContrastGrounds(base, background, foreground, background, mode, blurred)
-      const marks = barInks(base, background, foreground, background, mode, blurred, dimOpacity)
+      const marks = barInks(base, background, foreground, background, mode, blurred, dimOpacity, urgent)
+      check(name + " " + mode + " low bar mark meets 3:1", worstContrast(marks.urgent, grounds) + 1e-9 >= Math.min(3, worstContrast(grayInk(0), grounds), worstContrast(grayInk(1), grounds)), true)
+      check(name + " " + mode + " no urgent role falls back to the mark", barInks(base, background, foreground, background, mode, blurred, dimOpacity).urgent, marks.mark)
       barRatios.push(
         measure(name + " " + mode + " bar mark", base, marks.mark, grounds, 3),
         measure(name + " " + mode + " quiet bar mark", inkAlpha(marks.mark, marks.mark.a * dimOpacity), marks.quiet, grounds, 3, 1, true))
@@ -449,6 +451,61 @@ Deno.test("Omarchy plugin model and contrast", () => {
     console.log("<!-- bar -->")
     console.log(barRows.join("\n"))
   }
+
+  // A headset offers two ear choices; both pause settings read as the one pause choice.
+  const ONE = Model.EAR_PAUSE_ONE_OUT, BOTH = Model.EAR_PAUSE_BOTH_OUT, OFF = Model.EAR_DISABLED
+  check("bud ear labels", Model.earChoices(false).map(c => c.label), ["Pause when one is out", "Pause when both are out", "Never pause"])
+  check("headset ear labels", Model.earChoices(true).map(c => c.label), ["Pause when removed", "Never pause"])
+  check("headset choices set one and off", Model.earChoices(true).map(c => Model.earChange(c.sets).value), ["one", "off"])
+  check("bud ear names", [ONE, BOTH, OFF].map(b => Model.earDetectionName(b, false)),
+    ["Pause when one is out", "Pause when both are out", "Never pause"])
+  check("headset ear names", [ONE, BOTH, OFF].map(b => Model.earDetectionName(b, true)),
+    ["Pause when removed", "Pause when removed", "Never pause"])
+  check("headset choice index", [ONE, BOTH, OFF].map(b => Model.earChoiceIndex(b, true)), [0, 0, 1])
+  check("an unknown behaviour has no name", Model.earDetectionName(7, false), "Unknown")
+  check("buds cycle through three", [ONE, BOTH, OFF].map(b => Model.nextEarBehavior(b, false)), [BOTH, OFF, ONE])
+  check("a headset cycles through two", [ONE, BOTH, OFF].map(b => Model.nextEarBehavior(b, true)), [OFF, OFF, ONE])
+  check("an unknown behaviour cycles to the first choice", Model.nextEarBehavior(7, true), ONE)
+
+  // Low means a worn cell at 20 or less and not charging; the case and unknown levels never count.
+  const pod = (level, charging) => ({ level: level, charging: charging, inEar: false })
+  const unknown = pod(Model.LEVEL_UNKNOWN, false)
+  check("20 and not charging is low", Model.isLow(pod(20, false)), true)
+  check("21 is not low", Model.isLow(pod(21, false)), false)
+  check("charging is never low", Model.isLow(pod(5, true)), false)
+  check("unknown is never low", Model.isLow(unknown), false)
+  check("lowest of both buds", Model.lowestLevel(false, pod(65, false), pod(82, true), unknown), 65)
+  check("one bud heard", Model.lowestLevel(false, unknown, pod(40, false), unknown), 40)
+  check("nothing heard", Model.lowestLevel(false, unknown, unknown, pod(90, false)), Model.LEVEL_UNKNOWN)
+  check("a headset reads its own cell", Model.lowestLevel(true, pod(10, false), unknown, pod(88, false)), 88)
+  check("a low bud", Model.anyLow(false, pod(65, false), pod(18, false), unknown), true)
+  check("a low charging bud", Model.anyLow(false, pod(65, false), pod(18, true), unknown), false)
+  check("a headset ignores stale pods", Model.anyLow(true, pod(5, false), unknown, pod(60, false)), false)
+
+  // The microphone cue shows only while audio leaves the AirPods.
+  check("idle mic says nothing", Model.micCue("idle", "armed"), "")
+  check("a lingering live uplink says nothing", Model.micCue("live", "off"), "")
+  check("recording shows the cue", Model.micCue("recording", "off"), "Microphone in use")
+  check("dictation outranks recording", Model.micCue("recording", "streaming"), "Dictating")
+  check("an older daemon says nothing", Model.micCue("", ""), "")
+  const micLine = Model.parseStatus('{"schema_version":1,"connected":true,"mic":"recording","mic_dictation":"streaming"}')
+  check("mic parses", [micLine.mic, micLine.micDictation], ["recording", "streaming"])
+  const micOld = Model.parseStatus('{"schema_version":1,"connected":true,"mic":7}')
+  check("a mic that is not a word reads empty", [micOld.mic, micOld.micDictation], ["", ""])
+
+  // The bar tooltip names the device, the worn levels and the mode.
+  const tip = overrides => Model.barTooltip(Object.assign({
+    daemonReachable: true, connected: true, hasBattery: true, name: "AirPods Pro 2", isHeadset: false,
+    left: pod(65, false), right: pod(82, false), headset: unknown, hasNoiseControl: true, noiseMode: Model.NOISE_ADAPTIVE
+  }, overrides))
+  check("tooltip connected", tip({}), "AirPods Pro 2 · L 65% R 82% · Adaptive")
+  check("tooltip daemon down", tip({ daemonReachable: false }), "Pods is not running")
+  check("tooltip nothing heard", tip({ connected: false, hasBattery: false }), "Not connected")
+  check("tooltip away", tip({ connected: false, right: unknown }), "AirPods Pro 2 · L 65% · Not connected")
+  check("tooltip headset", tip({ name: "AirPods Max", isHeadset: true, headset: pod(88, false), noiseMode: Model.NOISE_ANC }),
+    "AirPods Max · 88% · Noise Cancellation")
+  check("tooltip plain buds", tip({ name: "", hasNoiseControl: false }), "AirPods · L 65% R 82%")
+  check("tooltip before a battery packet", tip({ left: unknown, right: unknown, noiseMode: Model.NOISE_UNKNOWN }), "AirPods Pro 2")
 
   if (failures > 0) {
     console.log(failures + " failed")

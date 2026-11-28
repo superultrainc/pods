@@ -3,11 +3,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.Commons
+import "Model.js" as Model
 
 ControlRow {
   id: valueRow
   property string label: ""
   property string value: ""
+  // A chevron says the row opens a list; it points down while the list is open.
+  property bool expandable: false
+  property bool expanded: false
 
   signal activated()
 
@@ -48,6 +52,18 @@ ControlRow {
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
       elide: Text.ElideRight
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      visible: valueRow.expandable
+      Layout.alignment: Qt.AlignVCenter
+      text: Model.GLYPH_CHEVRON
+      color: valueRow.colors.quiet
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      rotation: valueRow.expanded ? 0 : -90
+      Behavior on rotation { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     }
   }
 }
