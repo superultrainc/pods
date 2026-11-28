@@ -61,7 +61,7 @@ jobs:
                 pw_sanitize=true ;;
             esac
             case "$path" in
-              manifest.json|*.qml|*.js|preview.png|packaging/gnome-extension/*|packaging/plasma-widget/*|tests/*.js|tests/*.json|.github/workflows/ci.yml)
+              manifest.json|*.qml|*.js|preview.png|packaging/gnome-extension/*|packaging/plasma-widget/*|crates/daemon/src/daemon/tray/labels.rs|docs/ui-labels.md|tests/*.js|tests/*.json|.github/workflows/ci.yml)
                 plugin=true ;;
             esac
             case "$path" in
@@ -108,9 +108,11 @@ jobs:
       - if: needs.changes.outputs.plugin == 'true'
         run: |
           deno test --allow-read tests/model.test.js tests/icons.test.js
-          deno test --allow-read --import-map=tests/gnome_import_map.json tests/gnome_extension.test.js
+          deno test --allow-read --import-map=tests/gnome_import_map.json tests/gnome_extension.test.js tests/ui_labels.test.js
           extension=packaging/gnome-extension/pods@superwhisper.com
-          node --input-type=module --check < "$extension/extension.js"
+          for script in "$extension"/*.js; do
+            node --input-type=module --check < "$script"
+          done
           python3 -m json.tool "$extension/metadata.json" > /dev/null
       - if: needs.changes.outputs.packaging == 'true'
         run: |

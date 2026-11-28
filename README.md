@@ -72,10 +72,15 @@ The installer registers the `superwhisper.pods` widget on Omarchy. The panel
 displays battery levels for each pod and the case and exposes the listening
 modes the connected model supports, Conversation Awareness, One-Bud ANC and
 ear detection. Press `j`/`k` or the arrow keys to move, Enter or Space to activate,
-and Esc to close. The widget hides when the AirPods disconnect. To keep it visible:
+and Esc to close. Enter on Ear detection opens its choices, and `e` steps through
+them. The bar mark turns the theme's urgent colour when a pod or the headphones
+drop to 20 percent and are not charging, and its tooltip names the device, the
+levels and the mode. The widget hides when the AirPods disconnect. To keep it
+visible, or to show the lowest battery percentage beside the mark:
 
 ```sh
 omarchy bar set superwhisper.pods hideWhenDisconnected false --json
+omarchy bar set superwhisper.pods showBatteryPercent true --json
 ```
 
 ![The AirPods panel in the Omarchy bar](preview.png)
@@ -91,10 +96,55 @@ the tray. The daemon normally suppresses it when it finds the Omarchy widget,
 or when GNOME Shell reports the GNOME extension enabled. If GNOME Shell does
 not answer when the daemon starts, an installed extension still suppresses it.
 
+To show the battery as text in Waybar instead, add a `custom/pods` module fed
+by `pods watch`, which prints the state as one JSON line per change. Save this
+filter as `~/.config/waybar/pods.jq`; it needs `jq`:
+
+```jq
+# Reads the state lines `pods watch` prints and writes one Waybar line for each.
+def mode: .noise_mode as $m
+  | if $m >= 0 and $m <= 3 then ["Off", "Noise Cancellation", "Transparency", "Adaptive"][$m] else empty end;
+(if .is_headset then [["", .headset]] else [["L ", .left], ["R ", .right]] end
+  | map(select(.[1].available == true))) as $cells
+| if ($cells | length) == 0 then {text: ""} else
+    ($cells | map(.[1].level) | min) as $low
+    | {
+        text: "\($low)%",
+        percentage: $low,
+        tooltip: ([([.model_name, .device_name] | map(select(. != null and . != "")) | first) // "AirPods",
+                   ($cells | map("\(.[0])\(.[1].level)%") | join(" ")),
+                   (if .connected then (if .supports_noise_control then mode else empty end) else "Not connected" end)]
+                  | join(" · ")),
+        class: ((if .connected then ["connected"] else ["away"] end)
+                + (if any($cells[]; .[1].level <= 20 and .[1].charging != true) then ["low"] else [] end))
+      }
+  end
+```
+
+Then add the module to the Waybar configuration and style its classes. An
+empty `text` hides the module, so it disappears when nothing is heard and,
+through the final `echo`, while the daemon is stopped:
+
+```json
+"custom/pods": {
+  "exec": "pods watch | jq --unbuffered --compact-output --from-file ~/.config/waybar/pods.jq; echo '{\"text\": \"\"}'",
+  "return-type": "json",
+  "restart-interval": 5,
+  "format": "{text}"
+}
+```
+
+```css
+#custom-pods.away { opacity: 0.6; }
+#custom-pods.low { color: #e05a5a; }
+```
+
 ### GNOME Shell
 
 The installer links the `pods@superwhisper.com` extension on GNOME Shell 46
-through 51. It shows battery levels and listening controls in the top bar.
+through 51. It shows battery levels and listening controls in the top bar, and
+adds an AirPods tile to Quick Settings: pressing it turns noise control off and
+back to the last mode, and its menu holds the same controls as the top bar.
 Log out and back in once so GNOME Shell discovers the extension. If needed,
 open GNOME Extensions or run `gnome-extensions enable pods@superwhisper.com`.
 
