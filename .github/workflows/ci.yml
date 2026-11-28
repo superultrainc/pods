@@ -27,6 +27,7 @@ jobs:
       pw_sanitize: ${{ steps.filter.outputs.pw_sanitize }}
       plugin: ${{ steps.filter.outputs.plugin }}
       packaging: ${{ steps.filter.outputs.packaging }}
+      licenses: ${{ steps.filter.outputs.licenses }}
       slow: ${{ steps.filter.outputs.slow }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,10 +43,10 @@ jobs:
           HAS_SLOW_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-slow') }}
         run: |
           if [ "$EVENT_NAME" != pull_request ]; then
-            printf 'rust=true\npw_ffi=true\npw_sanitize=true\nplugin=true\npackaging=true\nslow=true\n' >> "$GITHUB_OUTPUT"
+            printf 'rust=true\npw_ffi=true\npw_sanitize=true\nplugin=true\npackaging=true\nlicenses=true\nslow=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          rust=false pw_ffi=false pw_sanitize=false plugin=false packaging=false slow=false
+          rust=false pw_ffi=false pw_sanitize=false plugin=false packaging=false licenses=false slow=false
           if [ "$HAS_SLOW_LABEL" = true ]; then slow=true; fi
           while IFS= read -r path; do
             case "$path" in
@@ -69,12 +70,16 @@ jobs:
                 packaging=true ;;
             esac
             case "$path" in
+              Cargo.lock|Cargo.toml|*/Cargo.toml|packaging/third-party-licenses.*|.github/workflows/ci.yml)
+                licenses=true ;;
+            esac
+            case "$path" in
               crates/daemon/tests/*_slow.rs|.config/nextest.toml)
                 slow=true ;;
             esac
           done < <(git diff --name-only "$BASE_SHA...$HEAD_SHA")
-          printf 'rust=%s\npw_ffi=%s\npw_sanitize=%s\nplugin=%s\npackaging=%s\nslow=%s\n' \
-            "$rust" "$pw_ffi" "$pw_sanitize" "$plugin" "$packaging" "$slow" >> "$GITHUB_OUTPUT"
+          printf 'rust=%s\npw_ffi=%s\npw_sanitize=%s\nplugin=%s\npackaging=%s\nlicenses=%s\nslow=%s\n' \
+            "$rust" "$pw_ffi" "$pw_sanitize" "$plugin" "$packaging" "$licenses" "$slow" >> "$GITHUB_OUTPUT"
 
   fast:
     needs: [changes]
@@ -101,6 +106,11 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
         with:
           command: check
+      # The generator reads each crate's licence files from the registry sources, which the fetch unpacks.
+      - if: needs.changes.outputs.licenses == 'true'
+        run: |
+          cargo fetch --locked
+          packaging/third-party-licenses.sh --verify
       - if: needs.changes.outputs.plugin == 'true'
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
