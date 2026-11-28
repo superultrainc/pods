@@ -232,15 +232,16 @@ expect_error 'is stale for' "$stale/packaging/package.sh" --binary "$fixture/pod
 
 printf '%s\n' 'Testing the third-party licence generator against cargo tree output'
 generator="$fixture/generator"
-mkdir -p -- "$generator/cargo-stub" "$generator/registry/dual-1.0.0"
+mkdir -p -- "$generator/cargo-stub" "$generator/registry/dual-1.0.0" "$generator/registry/solo-2.0.0"
 cp -a -- "$root"/{packaging,Cargo.lock} "$generator"
 printf 'dual licence text\n' > "$generator/registry/dual-1.0.0/LICENSE-MIT"
+printf 'solo licence text\n' > "$generator/registry/solo-2.0.0/LICENSE"
 cat > "$generator/cargo-stub/cargo" <<'STUB'
 #!/bin/sh
 set -eu
 case $1 in
     tree) cat -- "$FAKE_CARGO_TREE" ;;
-    metadata) [ -n "${FAKE_CARGO_NO_METADATA:-}" ] || printf '{"manifest_path":"%s/registry/dual-1.0.0/Cargo.toml"}\n' "$FAKE_CARGO_ROOT" ;;
+    metadata) [ -n "${FAKE_CARGO_NO_METADATA:-}" ] || printf '{"manifest_path":"%s/registry/dual-1.0.0/Cargo.toml"},{"manifest_path":"%s/registry/solo-2.0.0/Cargo.toml"}\n' "$FAKE_CARGO_ROOT" "$FAKE_CARGO_ROOT" ;;
 esac
 STUB
 chmod 0755 -- "$generator/cargo-stub/cargo"
@@ -253,6 +254,21 @@ grep -Fqx -- 'dual 1.0.0 (ISC AND (Apache-2.0 OR ISC))' "$generated"
 grep -Fqx -- 'dual licence text' "$generated"
 [[ $(grep -cx -- '================================================================' "$generated") == "$separators_per_crate" ]]
 "$generator/packaging/third-party-licenses.sh" --check
+one_crate="$generator/one-crate.txt"
+cp -- "$generated" "$one_crate"
+printf 'dual v1.0.0|ISC AND (Apache-2.0 OR ISC)\nsolo v2.0.0|MIT\n' > "$generator/tree"
+"${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
+"${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh" --verify
+two_crates="$generator/two-crates.txt"
+cp -- "$generated" "$two_crates"
+[[ $(< "$two_crates") == "$(< "$one_crate")"* && $(< "$two_crates") == *'solo licence text' ]]
+cp -- "$one_crate" "$generated"
+expect_error 'does not match a fresh generation' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh" --verify
+cmp -- "$one_crate" "$generated"
+header_lines=3
+head -n "$header_lines" "$two_crates" > "$generated"
+expect_error 'does not match a fresh generation' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh" --verify
+[[ -z $(find "$generator/packaging" -name '.third-party-licenses.*') ]]
 printf 'pods v1.0.0 (%s/crates/daemon)|MIT\n' "$generator" > "$generator/tree"
 expect_error 'cargo tree listed no crates' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
 printf 'dual v1.0.0|MIT\ngit v0.1.0 (https://example.com/git#abc)|MIT\n' > "$generator/tree"

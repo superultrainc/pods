@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes, or with --check verifies, the licence texts of the third-party crates linked into pods.
+# Writes the licence texts of the third-party crates linked into pods; --check and --verify only compare.
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -10,6 +10,7 @@ lock="$root/Cargo.lock"
 output="$here/third-party-licenses.txt"
 targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu)
 digest_line=3
+verify=0
 
 fail() {
     printf 'pods third-party licences: %s\n' "$*" >&2
@@ -44,8 +45,9 @@ case ${1:-} in
             fail "$output is stale for $lock; run packaging/third-party-licenses.sh"
         exit 0
         ;;
+    --verify) verify=1 ;;
     '') ;;
-    *) fail 'usage: third-party-licenses.sh [--check]' ;;
+    *) fail 'usage: third-party-licenses.sh [--check | --verify]' ;;
 esac
 
 linked_crates() {
@@ -138,5 +140,12 @@ trap '[[ $scratch == "$here"/.third-party-licenses.* ]] && rm -f -- "$scratch"' 
         write_crate "$name" "$version" "$expression"
     done <<< "$crates"
 } > "$scratch"
+if ((verify)); then
+    [[ -f $output ]] || fail "missing $output"
+    cmp -s -- "$scratch" "$output" ||
+        fail "$output does not match a fresh generation from $lock; run packaging/third-party-licenses.sh"
+    printf 'verified %s crates in %s\n' "$crate_count" "$output"
+    exit 0
+fi
 mv -f -- "$scratch" "$output"
 printf 'wrote %s crates to %s\n' "$crate_count" "$output"
