@@ -2,7 +2,9 @@
 
 use std::fs;
 
+use pods_core::case_memory::{self, CaseMemory, TTL_SECS};
 use pods_fake::Profile;
+use pods_proto::battery::Charge;
 use pods_samples::CASE;
 use pods_samples::advert::{HEADER_LEN, SEALED_LEN};
 
@@ -26,6 +28,9 @@ const NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
 /// The case unknown again, with the primary bud at 75 and charging.
 const PRIMARY_75_NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
     [0x00, 0xcb, 0x3c, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// How far inside the hour the seeded record starts, room for the daemon to start and restore it.
+const INSIDE_THE_HOUR_SECS: u64 = 5;
 
 fn nibble_header(nibble: u8) -> [u8; HEADER_LEN] {
     let mut header = HEADER;
@@ -121,6 +126,53 @@ fn a_restart_does_not_bring_back_a_kept_case_a_nibble_ruled_out() {
         status["left"]["level"] == 80
     });
     assert_eq!(status["case"]["available"], false, "{status}");
+    rig.finish();
+}
+
+/// Seconds since the Unix epoch, the clock `case.json` is dated by.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the daemon dates the kept case by the wall clock, so the test seeds and waits on it too"
+)]
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+#[test]
+fn a_restored_case_stays_on_show_past_the_hour() {
+    let mut rig = keyed();
+    let device = rig.add_pods(Profile::default());
+    rig.session().store_sample_keys(Some(device.address));
+    let kept = CaseMemory {
+        device: device.address,
+        charge: Charge {
+            level: 83,
+            charging: false,
+        },
+        seen: unix_now() - (TTL_SECS - INSIDE_THE_HOUR_SECS),
+    };
+    let path = rig.session().case_file();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, case_memory::render(&kept)).unwrap();
+    rig.start();
+    wait_intake(&rig, "listening");
+    let no_case = ours(nibble_header(NO_NIBBLE), NO_CASE_PAYLOAD);
+    let advertiser = rig.bluez().advertise(&no_case.address, &no_case.data);
+    rig.wait_status("the kept 83 restored", |status| {
+        status["case"]["level"] == 83
+    });
+    wait_for("the hour to pass", || {
+        (unix_now() > kept.seen + TTL_SECS).then_some(())
+    });
+    let later = ours(nibble_header(NO_NIBBLE), PRIMARY_75_NO_CASE_PAYLOAD);
+    advertiser.update(&later.data);
+    let status = rig.wait_status("an advert past the hour", |status| {
+        status["left"]["level"] == 75
+    });
+    assert_eq!(status["case"]["level"], 83, "{status}");
     rig.finish();
 }
 
