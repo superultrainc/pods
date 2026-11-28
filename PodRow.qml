@@ -57,7 +57,7 @@ Item {
     Text {
       textFormat: Text.PlainText
       text: Model.levelText(podRow.pod.level)
-      color: podRow.colors.foreground
+      color: podRow.low ? podRow.colors.lowBattery : podRow.colors.foreground
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
       horizontalAlignment: Text.AlignRight

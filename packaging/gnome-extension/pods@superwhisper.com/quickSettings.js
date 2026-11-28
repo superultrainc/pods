@@ -26,6 +26,7 @@ export class PodsQuickToggle {
         this._signals = [];
         this._state = null;
         this._lastMode = null;
+        this._lowTextStyle = null;
         // No _addIndicator(), so the tile adds no second mark to the top bar.
         this.indicator = new QuickSettings.SystemIndicator();
         this.toggle = new QuickSettings.QuickMenuToggle({
@@ -75,7 +76,9 @@ export class PodsQuickToggle {
             const meta = new St.Label({style_class: 'pods-battery-meta', y_align: Clutter.ActorAlign.CENTER});
             line.add_child(percent);
             line.add_child(meta);
-            return {key, item: this._item(line, 'pods-quick-row'), percent, meta};
+            const item = this._item(line, 'pods-quick-row');
+            item.setOrnament(PopupMenu.Ornament.NONE);
+            return {key, item, percent, meta};
         });
         this._batterySep = this._separator();
         this._modes = MODES.map(([label, word, capability, value]) => {
@@ -89,6 +92,7 @@ export class PodsQuickToggle {
         this._switchSep = this._separator();
         this._switches = SWITCHES.map(([title, , key, capability, method]) => {
             const item = new PopupMenu.PopupSwitchMenuItem(title, false);
+            item.setOrnament(PopupMenu.Ornament.NONE);
             this._connect(item, 'toggled', (_item, state) => this._set(method, '(b)', state));
             this.toggle.menu.addMenuItem(item);
             return {item, key, capability};
@@ -118,12 +122,14 @@ export class PodsQuickToggle {
         box.add_child(head);
         box.add_child(this._adaptive.slider);
         this._adaptiveItem = new PopupMenu.PopupBaseMenuItem({activate: false, style_class: 'pods-quick-adaptive'});
+        this._adaptiveItem.setOrnament(PopupMenu.Ornament.NONE);
         this._adaptiveItem.add_child(box);
         this.toggle.menu.addMenuItem(this._adaptiveItem);
     }
 
     _buildEar() {
         this._earItem = new PopupMenu.PopupSubMenuMenuItem(EAR_TITLE);
+        this._earItem.setOrnament(PopupMenu.Ornament.NONE);
         this._earValue = new St.Label({style_class: 'pods-ear-value', y_align: Clutter.ActorAlign.CENTER});
         this._earItem.insert_child_at_index(this._earValue, this._earItem.get_n_children() - 1);
         this._earWords = [];
@@ -146,17 +152,26 @@ export class PodsQuickToggle {
         this._set('SetNoiseMode', '(s)', target);
     }
 
-    _present(gicon, title, subtitle, checked) {
+    _present(gicon, headerTitle, subtitle, checked) {
         this.toggle.visible = true;
         this.toggle.gicon = gicon;
-        this.toggle.title = title;
+        // Keep the tile title short so it never ellipsizes; the menu header shows the full model name.
+        this.toggle.title = DEFAULT_NAME;
         this.toggle.subtitle = subtitle;
         this.toggle.checked = checked;
-        this.toggle.menu.setHeader(gicon, title, subtitle);
+        this.toggle.menu.setHeader(gicon, headerTitle, subtitle);
+    }
+
+    setLowTextStyle(style) {
+        this._lowTextStyle = style;
+        this._errorLabel.style = style;
+        for (const {percent} of this._batteries)
+            percent.style = percent.has_style_class_name('pods-low') ? style : null;
     }
 
     showError(text) {
         this._errorLabel.text = text;
+        this._errorLabel.style = this._lowTextStyle;
         this._errorItem.show();
     }
 
@@ -201,7 +216,9 @@ export class PodsQuickToggle {
             if (!item.visible)
                 continue;
             percent.text = `${Math.max(0, Math.min(100, cell.level))}%`;
-            setClass(percent, 'pods-low', isLow(cell));
+            const low = isLow(cell);
+            setClass(percent, 'pods-low', low);
+            percent.style = low ? this._lowTextStyle : null;
             meta.text = podMeta(key, cell, state.lid_state);
         }
         let anyMode = false;

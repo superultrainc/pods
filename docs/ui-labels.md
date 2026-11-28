@@ -60,7 +60,7 @@ Casing rules the table does not repeat:
 | `status.connected` | Connected | no | yes | yes | no |
 | `status.not-connected` | Not connected | yes | yes | yes | yes |
 | `status.daemon-down` | Pods is not running | yes | yes | yes | no |
-| `status.guidance` | Start the pods daemon to see battery and listening controls. | yes | yes | yes | no |
+| `status.guidance` | Run systemctl --user start podsd to see your AirPods. | yes | yes | yes | no |
 
 ## Ear detection on a headset
 

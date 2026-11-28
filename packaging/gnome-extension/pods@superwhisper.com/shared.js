@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 
@@ -48,8 +49,14 @@ export const DEFAULT_NAME = 'AirPods';
 export const CONNECTED_TEXT = 'Connected';
 export const NOT_CONNECTED_TEXT = 'Not connected';
 export const DAEMON_DOWN_TEXT = 'Pods is not running';
-export const DAEMON_DOWN_GUIDANCE = 'Start the pods daemon to see battery and listening controls.';
+export const DAEMON_DOWN_GUIDANCE = 'Run systemctl --user start podsd to see your AirPods.';
 export const REFUSED_TEXT = 'Pods refused the change.';
+// On a light popup surface, #ff7b63 drops below AA text contrast; #c01c28 holds 5.86:1 on #FAFAFB.
+export const LIGHT_LOW_STYLE = 'color: #c01c28;';
+
+export function lowTextStyleFor(fg) {
+    return fg && (0.299 * fg.red + 0.587 * fg.green + 0.114 * fg.blue) < 128 ? LIGHT_LOW_STYLE : null;
+}
 
 export function earChoices(isHeadset) {
     return isHeadset ? HEADSET_EAR_MODES : EAR_MODES;
@@ -178,6 +185,30 @@ export class AdaptiveSlider {
                 return GLib.SOURCE_REMOVE;
             });
         });
+        // The shell slider steps 2% per key or scroll notch, which snaps right back to the same 5% grid point.
+        connect(this.slider, 'key-press-event', (_actor, event) => {
+            const symbol = event.get_key_symbol();
+            const delta = symbol === Clutter.KEY_Right || symbol === Clutter.KEY_Up ? ADAPTIVE_STEP_PERCENT
+                : symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Down ? -ADAPTIVE_STEP_PERCENT : 0;
+            if (delta === 0)
+                return Clutter.EVENT_PROPAGATE;
+            this._step(delta);
+            return Clutter.EVENT_STOP;
+        });
+        connect(this.slider, 'scroll-event', (_actor, event) => {
+            const direction = event.get_scroll_direction();
+            const delta = direction === Clutter.ScrollDirection.UP ? ADAPTIVE_STEP_PERCENT
+                : direction === Clutter.ScrollDirection.DOWN ? -ADAPTIVE_STEP_PERCENT : 0;
+            if (delta === 0)
+                return Clutter.EVENT_PROPAGATE;
+            this._step(delta);
+            return Clutter.EVENT_STOP;
+        });
+    }
+
+    _step(deltaPercent) {
+        const next = Math.max(0, Math.min(100, this.percent() + deltaPercent));
+        this.slider.value = next / 100;
     }
 
     percent() {

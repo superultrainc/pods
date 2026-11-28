@@ -200,10 +200,20 @@ mod tests {
             state["noise_mode"] == serde_json::json!(ADAPTIVE.status)
         });
         let adaptive_menu = wait_for_adaptive_menu(bus).await;
-        let adaptive = adaptive_menu
+        let adaptive_pos = adaptive_menu
             .iter()
-            .find(|(_, props, _)| label(props) == "Adaptive noise (50%)")
+            .position(|(_, props, _)| label(props) == "_Adaptive")
             .unwrap();
+        let adaptive_sub_pos = adaptive_menu
+            .iter()
+            .position(|(_, props, _)| label(props) == "Adaptive noise (50%)")
+            .unwrap();
+        assert_eq!(
+            Some(adaptive_sub_pos),
+            adaptive_pos.checked_add(1),
+            "Adaptive noise submenu sits directly under Adaptive"
+        );
+        let adaptive = &adaptive_menu[adaptive_sub_pos];
         let presets = children(
             adaptive
                 .2
@@ -301,7 +311,7 @@ mod tests {
     async fn assert_ear_detection_submenu(rig: &Rig, bus: &Connection, menu: &[Layout]) {
         let ear = menu
             .iter()
-            .find(|(_, props, _)| label(props) == "_Ear detection")
+            .find(|(_, props, _)| label(props) == "_Ear detection (Pause when one is out)")
             .unwrap();
         let ear_choices = children(
             ear.2
@@ -366,7 +376,7 @@ mod tests {
                 let entries = children(items);
                 if let Some(ear) = entries
                     .iter()
-                    .find(|(_, props, _)| label(props) == "_Ear detection")
+                    .find(|(_, props, _)| label(props) == format!("_Ear detection ({selected})"))
                 {
                     let choices = children(
                         ear.2
@@ -469,7 +479,7 @@ mod tests {
                     "",
                     "_Conversation Awareness",
                     "One-_Bud ANC",
-                    "_Ear detection"
+                    "_Ear detection (Pause when one is out)"
                 ]
             );
             assert!(!bool::try_from(&*menu[0].1["enabled"]).unwrap());
@@ -532,7 +542,7 @@ mod tests {
                     "Right 100%",
                     "Case 50%",
                     "",
-                    "_Ear detection"
+                    "_Ear detection (Pause when one is out)"
                 ]
             );
             let icon = property(&bus, ITEM_PATH, ITEM, "IconName").await;
@@ -633,7 +643,7 @@ mod tests {
             // Ear detection goes through without a link write, which clears the row.
             let ear = menu
                 .iter()
-                .find(|(_, props, _)| label(props) == "_Ear detection")
+                .find(|(_, props, _)| label(props).starts_with("_Ear detection"))
                 .unwrap();
             let choices = children(
                 ear.2

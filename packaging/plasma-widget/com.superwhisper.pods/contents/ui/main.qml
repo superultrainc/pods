@@ -41,7 +41,7 @@ PlasmoidItem {
     }
 
     toolTipTextFormat: Text.PlainText
-    toolTipMainText: daemonUp ? PodsModel.displayName(status) : "Pods"
+    toolTipMainText: daemonUp ? PodsModel.displayName(status) : PodsModel.DEFAULT_NAME
     toolTipSubText: battery.text === "" ? subtitle : subtitle + ", " + battery.text
 
     switchWidth: Kirigami.Units.gridUnit * 12

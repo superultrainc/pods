@@ -94,10 +94,15 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, ear de
     assert(!caseRow.percent.has_style_class_name('pods-low'), 'charging case stays neutral');
     assertEq(caseRow.meta.text, 'Charging', 'case charging meta');
 
-    // Theme switch to light foreground updates battery fill dynamically.
+    // Theme switch to light foreground updates battery fill and low-battery contrast dynamically.
     ext._device._fg = {red: 46, green: 52, blue: 54};
     ext._device.emit('style-changed');
     assertEq(leftRow.fill.style, 'background-color: rgba(46, 52, 54, 0.88);', 'light theme foreground fill');
+    assertEq(rightRow.percent.style, 'color: #c01c28;', 'light theme low battery text hits AA contrast');
+    assertEq(leftRow.percent.style, null, 'healthy light theme percent keeps default foreground');
+    ext._device._fg = {red: 255, green: 255, blue: 255};
+    ext._device.emit('style-changed');
+    assertEq(rightRow.percent.style, null, 'dark theme low battery uses stylesheet #ff7b63');
 
     // Mode rows are toggle buttons with a name and the checked state only on the active mode.
     assertEq(ext._modes.map(m => [m.button.accessible_name, m.button.toggle_mode, m.button.checked]), [
@@ -170,6 +175,18 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, ear de
     const debounceCall = harness.state.calls.at(-1);
     assertEq(debounceCall.method, 'SetAdaptiveLevel', 'debounced method');
     assertEq(debounceCall.args, [30], 'debounced level');
+
+    // Arrow keys and wheel scroll step cleanly by 5% rather than snapping back to the current value.
+    ext._slider.value = 0.75;
+    harness.runTimers();
+    ext._slider.emit('key-press-event', {get_key_symbol: () => 0xff53});
+    assertEq(ext._adaptivePercent.text, '80%', 'Right arrow steps 75% to 80%');
+    harness.runTimers();
+    assertEq(harness.state.calls.at(-1).args, [80], 'Right arrow sends 80');
+    ext._slider.emit('scroll-event', {get_scroll_direction: () => 1});
+    assertEq(ext._adaptivePercent.text, '75%', 'Scroll down steps 80% back to 75%');
+    harness.runTimers();
+    assertEq(harness.state.calls.at(-1).args, [75], 'Scroll down sends 75');
 
     // Off-grid values snap to 5 percent in the label and on the wire.
     ext._slider.value = 0.37;
@@ -399,7 +416,7 @@ Deno.test('Daemon down shows a dimmed mark and guidance, then gives way to live 
     assertEq(ext._device.text, 'AirPods', 'default title');
     assertEq(ext._connection.text, 'Pods is not running', 'daemon down subtitle');
     assert(ext._downRow.visible, 'guidance row visible');
-    assertEq(ext._downRow.children[0].text, 'Start the pods daemon to see battery and listening controls.',
+    assertEq(ext._downRow.children[0].text, 'Run systemctl --user start podsd to see your AirPods.',
         'guidance copy');
     assert(!ext._batterySection.visible && !ext._modeHeader.visible && !ext._earItem.visible,
         'every control hidden while down');
@@ -582,12 +599,16 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     harness.appear(':1.96');
     assert(!toggle.visible, 'hidden while waiting for the first status');
     harness.resolveGet(harness.state.calls[0], makeStatus());
-    assertEq([toggle.title, toggle.subtitle, toggle.checked], ['AirPods Pro 2', 'Noise Cancellation · 18%', true],
-        'connected tile');
+    assertEq([toggle.title, toggle.subtitle, toggle.checked], ['AirPods', 'Noise Cancellation · 18%', true],
+        'connected tile keeps short title');
     assertEq(toggle.gicon.file.name, 'pods-pro-symbolic.svg', 'tile mark follows the model');
     assertEq(toggle.menu.header.title, 'AirPods Pro 2', 'menu header title');
     assertEq(toggle.menu.header.subtitle, 'Noise Cancellation · 18%', 'menu header subtitle');
     assert(!quick._downItem.visible, 'guidance gone once connected');
+    assert(quick._batteries.every(row => row.item.ornament === 0), 'tile battery rows reserve ornament gutter');
+    assertEq(quick._adaptiveItem.ornament, 0, 'tile adaptive slider reserves ornament gutter');
+    assert(quick._switches.every(sw => sw.item.ornament === 0), 'tile switches reserve ornament gutter');
+    assertEq(quick._earItem.ornament, 0, 'tile ear row reserves ornament gutter');
 
     // Battery rows read like the popup's.
     const rows = quick._batteries.map(row => [row.key, row.item.visible, row.percent.text, row.meta.text]);

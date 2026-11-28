@@ -197,6 +197,11 @@ export class Button extends Container {
 export class PopupBaseMenuItem extends Container {
     constructor(props = {}) {
         super(props);
+        this.ornament = Ornament.HIDDEN;
+    }
+
+    setOrnament(ornament) {
+        this.ornament = ornament;
     }
 }
 
@@ -219,11 +224,16 @@ export class PopupSubMenuMenuItem extends Container {
     constructor(text) {
         super();
         this.label = new Label({text});
+        this.ornament = Ornament.HIDDEN;
         this.menu = new Menu();
         this.triangleBin = new Container();
         this.add_child(this.label);
         this.add_child(new Bin({x_expand: true}));
         this.add_child(this.triangleBin);
+    }
+
+    setOrnament(ornament) {
+        this.ornament = ornament;
     }
 }
 
@@ -248,7 +258,12 @@ export class PopupSwitchMenuItem extends SignalEmitter {
     constructor(label, active) {
         super();
         this.label = new Label({text: label});
+        this.ornament = Ornament.HIDDEN;
         this.state = !!active;
+    }
+
+    setOrnament(ornament) {
+        this.ornament = ornament;
     }
 
     // Flips the switch, then emits toggled with the new state, as the shell's item does.
@@ -399,6 +414,13 @@ class FakeBus {
 const Clutter = {
     ActorAlign: {CENTER: 'center', START: 'start'},
     Orientation: {VERTICAL: 'vertical'},
+    EVENT_STOP: true,
+    EVENT_PROPAGATE: false,
+    KEY_Left: 0xff51,
+    KEY_Up: 0xff52,
+    KEY_Right: 0xff53,
+    KEY_Down: 0xff54,
+    ScrollDirection: {UP: 0, DOWN: 1, LEFT: 2, RIGHT: 3},
     BoxLayout: class ClutterBoxLayout {
         constructor(props = {}) {
             Object.assign(this, props);

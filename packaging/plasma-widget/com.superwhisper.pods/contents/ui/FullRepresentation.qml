@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 import "PodsModel.js" as PodsModel
@@ -18,10 +20,12 @@ Item {
         && (status.supportsConversationalAwareness || status.supportsOneBudANC)
     readonly property bool showEar: PodsModel.showsEarDetection(status)
     readonly property var earOptions: PodsModel.earOptions(status.isHeadset)
+    // The system tray already draws an applet header with the icon; avoid doubling it there.
+    readonly property bool inTray: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading) !== 0
     // Waits this long after the slider stops so a drag sends one change, not twenty.
     readonly property int sliderDelayMs: 180
 
-    Layout.minimumWidth: Kirigami.Units.gridUnit * 16
+    Layout.minimumWidth: Kirigami.Units.gridUnit * 19
     Layout.preferredWidth: Kirigami.Units.gridUnit * 20
     Layout.minimumHeight: column.implicitHeight + 2 * Kirigami.Units.largeSpacing
     Layout.preferredHeight: Layout.minimumHeight
@@ -40,6 +44,7 @@ Item {
             spacing: Kirigami.Units.largeSpacing
 
             Kirigami.Icon {
+                visible: !full.inTray
                 Layout.preferredWidth: Kirigami.Units.iconSizes.large
                 Layout.preferredHeight: Kirigami.Units.iconSizes.large
                 source: PodsModel.iconName(full.status)
@@ -54,7 +59,8 @@ Item {
                 Kirigami.Heading {
                     Layout.fillWidth: true
                     level: 3
-                    text: full.applet.daemonUp ? PodsModel.displayName(full.status) : "Pods"
+                    type: Kirigami.Heading.Type.Primary
+                    text: full.applet.daemonUp ? PodsModel.displayName(full.status) : PodsModel.DEFAULT_NAME
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
@@ -96,6 +102,7 @@ Item {
             Layout.fillWidth: true
             visible: full.batteryRows.length > 0
             level: 4
+            type: Kirigami.Heading.Type.Primary
             text: PodsModel.LABEL_BATTERY
             textFormat: Text.PlainText
         }
@@ -118,6 +125,7 @@ Item {
             Layout.fillWidth: true
             visible: full.modes.length > 0
             level: 4
+            type: Kirigami.Heading.Type.Primary
             text: PodsModel.LABEL_LISTENING_MODE
             textFormat: Text.PlainText
         }
@@ -144,11 +152,37 @@ Item {
                     }
                 }
 
-                RowLayout {
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: modeButton.indicator ? modeButton.indicator.width + modeButton.spacing : 0
                     visible: modeRow.adaptiveOpen
-                    spacing: Kirigami.Units.largeSpacing
+                    spacing: Kirigami.Units.smallSpacing
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.largeSpacing
+
+                        PlasmaComponents3.Label {
+                            Layout.fillWidth: true
+                            text: PodsModel.LABEL_ADAPTIVE_NOISE
+                            textFormat: Text.PlainText
+                            opacity: 0.7
+                        }
+
+                        PlasmaComponents3.Label {
+                            Layout.preferredWidth: sliderMetrics.advanceWidth
+                            horizontalAlignment: Text.AlignRight
+                            text: PodsModel.snapAdaptive(adaptiveSlider.value) + "%"
+                            textFormat: Text.PlainText
+                            font.features: { "tnum": 1 }
+
+                            TextMetrics {
+                                id: sliderMetrics
+                                font.features: { "tnum": 1 }
+                                text: "100%"
+                            }
+                        }
+                    }
 
                     PlasmaComponents3.Slider {
                         id: adaptiveSlider
@@ -165,20 +199,6 @@ Item {
                             id: sliderTimer
                             interval: full.sliderDelayMs
                             onTriggered: full.applet.setAdaptive(adaptiveSlider.value)
-                        }
-                    }
-
-                    PlasmaComponents3.Label {
-                        Layout.preferredWidth: sliderMetrics.advanceWidth
-                        horizontalAlignment: Text.AlignRight
-                        text: PodsModel.snapAdaptive(adaptiveSlider.value) + "%"
-                        textFormat: Text.PlainText
-                        font.features: { "tnum": 1 }
-
-                        TextMetrics {
-                            id: sliderMetrics
-                            font.features: { "tnum": 1 }
-                            text: "100%"
                         }
                     }
                 }

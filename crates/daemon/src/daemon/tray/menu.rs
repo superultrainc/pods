@@ -177,29 +177,32 @@ fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
                     state.noise_mode == mode,
                     Command::SetNoise(NoiseTarget::Mode(mode)),
                 ));
-            }
-        }
-    }
-    if caps.adaptive && state.noise_mode == NoiseMode::Adaptive {
-        let level = state.adaptive_noise_level.percent();
-        rows.push(Row::new(
-            ADAPTIVE_MENU,
-            ROOT,
-            [
-                ("label", format!("{ADAPTIVE_NOISE} ({level}%)").into()),
-                ("children-display", "submenu".into()),
-            ],
-        ));
-        for (id, percent) in PRESETS {
-            if let Ok(preset) = AdaptiveLevel::new(percent) {
-                rows.push(Row::toggle(
-                    id,
-                    ADAPTIVE_MENU,
-                    format!("{percent}%"),
-                    "radio",
-                    level == percent,
-                    Command::SetAdaptiveLevel(preset),
-                ));
+                if mode == NoiseMode::Adaptive
+                    && caps.adaptive
+                    && state.noise_mode == NoiseMode::Adaptive
+                {
+                    let level = state.adaptive_noise_level.percent();
+                    rows.push(Row::new(
+                        ADAPTIVE_MENU,
+                        ROOT,
+                        [
+                            ("label", format!("{ADAPTIVE_NOISE} ({level}%)").into()),
+                            ("children-display", "submenu".into()),
+                        ],
+                    ));
+                    for (preset_id, percent) in PRESETS {
+                        if let Ok(preset) = AdaptiveLevel::new(percent) {
+                            rows.push(Row::toggle(
+                                preset_id,
+                                ADAPTIVE_MENU,
+                                format!("{percent}%"),
+                                "radio",
+                                level == percent,
+                                Command::SetAdaptiveLevel(preset),
+                            ));
+                        }
+                    }
+                }
             }
         }
     }
@@ -233,15 +236,23 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
         }
     }
     if caps.ear_detection {
+        let choices = ear_choices(state);
+        let ear_title = choices
+            .iter()
+            .find(|choice| choice.selected(state.ear_detection_behavior))
+            .map_or_else(
+                || mnemonic(EAR_DETECTION, 'E'),
+                |choice| format!("{} ({})", mnemonic(EAR_DETECTION, 'E'), choice.label),
+            );
         rows.push(Row::new(
             EAR_MENU,
             ROOT,
             [
-                ("label", mnemonic(EAR_DETECTION, 'E').into()),
+                ("label", ear_title.into()),
                 ("children-display", "submenu".into()),
             ],
         ));
-        for choice in ear_choices(state) {
+        for choice in choices {
             rows.push(Row::toggle(
                 ear_id(choice.sets),
                 EAR_MENU,

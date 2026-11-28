@@ -39,7 +39,7 @@ var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
 var LABEL_HEADPHONES = "Headphones"
 var NOT_CONNECTED_TEXT = "Not connected"
-var DAEMON_DOWN_GUIDANCE = "Start the pods daemon to see battery and listening controls."
+var DAEMON_DOWN_GUIDANCE = "Run systemctl --user start podsd to see your AirPods."
 
 // Each choice names the behaviour it sets and every behaviour it stands for.
 var BUD_EAR_CHOICES = [

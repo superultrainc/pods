@@ -42,10 +42,11 @@ var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
 var LABEL_HEADPHONES = "Headphones"
+var DEFAULT_NAME = "AirPods"
 var CONNECTED_TEXT = "Connected"
 var NOT_CONNECTED_TEXT = "Not connected"
 var DAEMON_DOWN_TEXT = "Pods is not running"
-var DAEMON_DOWN_GUIDANCE = "Start the pods daemon to see battery and listening controls."
+var DAEMON_DOWN_GUIDANCE = "Run systemctl --user start podsd to see your AirPods."
 
 // Longest error the popup shows, and the cut that leaves room for the ellipsis.
 var MAX_ERROR_CHARS = 140
@@ -186,7 +187,7 @@ function iconName(status) {
 }
 
 function displayName(status) {
-  return status.modelName || status.deviceName || "AirPods"
+  return status.modelName || status.deviceName || DEFAULT_NAME
 }
 
 // The parts the bar summarises: the cups of a Max, otherwise the two pods and never the case.

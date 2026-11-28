@@ -27,7 +27,7 @@
 
 .pods-low,
 .pods-error {
-  color: #e05a5a;
+  color: #ff7b63;
 }
 
 .pods-header-row {
@@ -112,7 +112,7 @@
 }
 
 .pods-meter-low {
-  background-color: #e05a5a;
+  background-color: #ff7b63;
 }
 
 .pods-battery-pct {

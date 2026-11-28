@@ -12,7 +12,7 @@ import {PodsQuickToggle} from './quickSettings.js';
 import {
     ADAPTIVE_MODE, ADAPTIVE_TITLE, AdaptiveSlider, BATTERIES, BATTERY_TITLE, DAEMON_DOWN_GUIDANCE,
     DAEMON_DOWN_TEXT, DEFAULT_NAME, EAR_TITLE, MODES, MODE_TITLE, SWITCHES, deviceName, earChoices, earValue,
-    hasBattery, isLow, lowestText, oneSentence, podMeta, setClass, subtitleFor, variantFor, wornCells,
+    hasBattery, isLow, lowTextStyleFor, lowestText, oneSentence, podMeta, setClass, subtitleFor, variantFor, wornCells,
 } from './shared.js';
 
 const BUS_NAME = 'com.superwhisper.Pods';
@@ -319,8 +319,11 @@ export default class PodsExtension extends Extension {
     _showError(message) {
         this._clearError();
         const text = oneSentence(message);
+        const lowStyle = this._lowTextStyle();
         this._errorLabel.text = text;
+        this._errorLabel.style = lowStyle;
         this._errorRow.show();
+        this._quick.setLowTextStyle(lowStyle);
         this._quick.showError(text);
         this._errorTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ERROR_CLEAR_MS, () => {
             this._errorTimer = 0;
@@ -426,10 +429,17 @@ export default class PodsExtension extends Extension {
         }
     }
 
+    _popupForeground() {
+        return this._device?.peek_theme_node?.()?.get_foreground_color?.() ?? null;
+    }
+
     _meterFillStyle() {
-        const node = this._device?.peek_theme_node?.();
-        const fg = node?.get_foreground_color?.();
+        const fg = this._popupForeground();
         return fg ? `background-color: rgba(${fg.red}, ${fg.green}, ${fg.blue}, 0.88);` : null;
+    }
+
+    _lowTextStyle() {
+        return lowTextStyleFor(this._popupForeground());
     }
 
     _setVariant(variant) {
@@ -469,12 +479,16 @@ export default class PodsExtension extends Extension {
         this._device.text = deviceName(state);
         this._connection.text = subtitleFor(state);
         this._renderRows(state, available);
+        this._quick.setLowTextStyle(this._lowTextStyle());
         this._quick.render(state);
     }
 
     _renderBatteries(state, available) {
         this._batterySection.visible = available;
         const fillStyle = this._meterFillStyle();
+        const lowStyle = this._lowTextStyle();
+        this._errorLabel.style = lowStyle;
+        this._quick?.setLowTextStyle(lowStyle);
         for (const {key, line, track, fill, percent, meta} of this._batteries) {
             const cell = state[key];
             const show = !!cell?.available && (key === 'headset') === !!state.is_headset;
@@ -493,6 +507,7 @@ export default class PodsExtension extends Extension {
             const low = isLow(cell);
             setClass(fill, 'pods-meter-low', low);
             setClass(percent, 'pods-low', low);
+            percent.style = low ? lowStyle : null;
             fill.style = low ? null : fillStyle;
             meta.visible = showMeta;
             meta.text = metaText;

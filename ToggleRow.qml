@@ -54,7 +54,7 @@ ControlRow {
         color: toggleRow.colors.quiet
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
-        elide: Text.ElideRight
+        wrapMode: Text.WordWrap
       }
     }
 
