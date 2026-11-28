@@ -112,9 +112,10 @@ with the fact rather than with more code:
 - One machine, one user, one desktop session. Pods is a per-user desktop daemon
   and its displays, not a system service, and code for other shapes is not
   wanted.
-- "The C++ daemon" in a comment or a test name is the daemon that releases
-  before 1.0 shipped. The Rust daemon still reads its settings and keys and
-  answers its one-verb socket dialect, so an upgrade loses nothing.
+- "The C++ daemon" in a comment or a test name is the daemon the earlier
+  Omarchy plugin shipped, up to its release 1.3.6. Pods restarted its version
+  numbers at 1.0. The Rust daemon still reads that daemon's settings and keys
+  and answers its one-verb socket dialect, so an upgrade loses nothing.
 - `connected` means the L2CAP audio link, not the daemon. Battery keeps arriving
   over BLE while `connected` is false, which is the pods-in-case case.
 - `qs.Ui` and `qs.Commons` come from `/usr/share/omarchy/shell/`. They are not
@@ -128,8 +129,9 @@ with the fact rather than with more code:
 - Conventional subject, 60 characters or less: `fix:`, `feat:`, `docs:`,
   `test:`, `chore:`. The body explains why, in two to four lines, not what the
   diff already shows.
-- **Your work keeps your name.** Maintainer review fixes land as separate
-  commits on top of yours, so leave "Allow edits from maintainers" ticked.
+- **Your work keeps your name.** Maintainers push review fixes to your branch,
+  so leave "Allow edits from maintainers" ticked. The squash commit on `main`
+  still names you as its author.
 - **No AI attribution anywhere**: no `Co-Authored-By` for a tool, no "Generated
   with" line, in commits, PR bodies or comments. Tools are welcome here, bylines
   for them are not.
