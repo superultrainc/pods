@@ -112,11 +112,16 @@ after ten minutes. Worn AirPods do not report their case. When the case would
 otherwise show no reading, the daemon restores the kept one for the same
 AirPods. The hour is checked when the reading is restored. A record more than
 an hour old restores nothing. Once on show, a restored reading stays like any
-other reading. An advert's ten percent nibble in the same ten leaves it on
-show. A nibble in another ten replaces it and removes `case.json`. The nibble
-itself is never written. A `case.json` the daemon cannot read or parse
-restores nothing and logs one line. A failed write is tried again after two
-seconds, or sooner when a newer reading or the stop arrives.
+other reading. An advert's ten percent nibble is used only when the advert
+carries no decrypted case percent. A nibble in the same ten leaves the percent
+on show and updates only the charging flag. A nibble in another ten replaces
+the reading on show. If the displayed case is in another ten from the daemon's
+kept reading for those AirPods, the daemon forgets the kept reading and queues
+removal of `case.json`. An advert with a decrypted case percent uses that
+percent whatever the nibble says. The nibble itself is never written. A
+`case.json` the daemon cannot read or parse restores nothing and logs one
+line. A failed write is tried again after two seconds, or sooner when a newer
+reading or the stop arrives.
 
 ### `do`
 
