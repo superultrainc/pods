@@ -228,8 +228,9 @@ expect_error 'is stale for' "$stale/packaging/package.sh" --binary "$fixture/pod
 
 printf '%s\n' 'Testing the third-party licence generator against cargo tree output'
 generator="$fixture/generator"
-mkdir -p -- "$generator/cargo-stub" "$generator/registry/dual-1.0.0"
+mkdir -p -- "$generator/cargo-stub" "$generator/registry/dual-1.0.0" "$generator/crates/daemon"
 cp -a -- "$root"/{packaging,Cargo.lock} "$generator"
+cp -- "$root/crates/daemon/Cargo.toml" "$generator/crates/daemon"
 printf 'dual licence text\n' > "$generator/registry/dual-1.0.0/LICENSE-MIT"
 cat > "$generator/cargo-stub/cargo" <<'STUB'
 #!/bin/sh
@@ -241,7 +242,7 @@ esac
 STUB
 chmod 0755 -- "$generator/cargo-stub/cargo"
 fake_cargo=(env PATH="$generator/cargo-stub:$PATH" FAKE_CARGO_TREE="$generator/tree" FAKE_CARGO_ROOT="$generator")
-printf 'dual v1.0.0|ISC AND (Apache-2.0 OR ISC)\ndual v1.0.0|ISC AND (Apache-2.0 OR ISC) (*)\npods v1.0.0 (/src/crates/daemon)|MIT\n' > "$generator/tree"
+printf 'dual v1.0.0|ISC AND (Apache-2.0 OR ISC)\ndual v1.0.0|ISC AND (Apache-2.0 OR ISC) (*)\npods v1.0.0 (%s/crates/daemon)|MIT\n' "$generator" > "$generator/tree"
 "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
 generated="$generator/packaging/third-party-licenses.txt"
 separators_per_crate=2
@@ -249,10 +250,12 @@ grep -Fqx -- 'dual 1.0.0 (ISC AND (Apache-2.0 OR ISC))' "$generated"
 grep -Fqx -- 'dual licence text' "$generated"
 [[ $(grep -cx -- '================================================================' "$generated") == "$separators_per_crate" ]]
 "$generator/packaging/third-party-licenses.sh" --check
-printf 'pods v1.0.0 (/src/crates/daemon)|MIT\n' > "$generator/tree"
+printf 'pods v1.0.0 (%s/crates/daemon)|MIT\n' "$generator" > "$generator/tree"
 expect_error 'cargo tree listed no crates' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
 printf 'dual v1.0.0|MIT\ngit v0.1.0 (https://example.com/git#abc)|MIT\n' > "$generator/tree"
 expect_error 'unsupported crate source: git v0.1.0' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
+printf 'dual v1.0.0|MIT\nexternal v0.1.0 (/elsewhere/external)|MIT\n' > "$generator/tree"
+expect_error 'unsupported crate source: external v0.1.0' "${fake_cargo[@]}" "$generator/packaging/third-party-licenses.sh"
 
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
 expect_error 'missing executable' "$install" --binary "$fixture/no-such-binary"

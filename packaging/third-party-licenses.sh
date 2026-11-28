@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 022
 export LC_ALL=C
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(dirname -- "$here")
 lock="$root/Cargo.lock"
 output="$here/third-party-licenses.txt"
@@ -56,14 +56,19 @@ linked_crates() {
 
 # Sample input: aes v0.9.4|MIT OR Apache-2.0, serde v1.0.229|MIT OR Apache-2.0 (*), pods-core v0.0.0 (/path/crates/core)|MIT
 third_party_crates() {
-    local line package
+    local line package crate_path
     while IFS= read -r line; do
         [[ -n $line ]] || continue
         line=${line% (\*)}
         package=${line%%|*}
         case $package in
-            # corner: every path crate here is a workspace crate, covered by the repository LICENSE
-            *' (/'*) ;;
+            # Workspace members live directly under crates/ and are covered by the repository LICENSE.
+            *" (/"*")")
+                crate_path=${package#*" ("}
+                crate_path=${crate_path%")"}
+                [[ ${crate_path%/*} == "$root/crates" && -f $crate_path/Cargo.toml ]] ||
+                    fail "unsupported crate source: $package"
+                ;;
             *' ('*) fail "unsupported crate source: $package" ;;
             *) printf '%s\n' "$line" ;;
         esac
