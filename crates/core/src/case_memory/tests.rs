@@ -203,6 +203,26 @@ fn a_new_reading_or_device_is_kept_and_no_device_keeps_nothing() {
 }
 
 #[test]
+fn only_a_case_in_another_ten_for_the_same_device_rules_a_record_out() {
+    let rows = [
+        ("the same ten", Some(charge(80, true)), Some(ours()), false),
+        ("the ten above", Some(charge(90, false)), Some(ours()), true),
+        ("the ten below", Some(charge(79, false)), Some(ours()), true),
+        (
+            "another device",
+            Some(charge(90, false)),
+            Some(theirs()),
+            false,
+        ),
+        ("no device", Some(charge(90, false)), None, false),
+        ("a blank case", None, Some(ours()), false),
+    ];
+    for (row, shown, device, wanted) in rows {
+        assert_eq!(kept().ruled_out_by(shown, device), wanted, "{row}");
+    }
+}
+
+#[test]
 fn the_file_reads_back_what_was_written() {
     let text = render(&kept());
     assert_eq!(

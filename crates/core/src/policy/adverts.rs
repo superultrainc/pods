@@ -9,13 +9,12 @@ use pods_proto::model::{Product, product};
 use pods_proto::proximity::{self, ADVERT_LEN, ConnectionState, Lid};
 
 use super::Effect;
+use crate::case_memory;
 use crate::link::{SavedKeys, Signal};
 use crate::state::{AdvertIntake, LidState, State};
 
 const CONNECT_COOLDOWN_MS: u64 = 30_000;
 const MANUAL_HOLD_CLEAR_MS: u64 = 10_000;
-/// One step of the clear case nibble.
-const PERCENT_PER_TENTH: u8 = 10;
 
 /// An advert as BlueZ reported it: where it came from, and the first `ADVERT_LEN` bytes after Apple's company identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,12 +216,10 @@ fn read(
 /// Assumes the clear nibble is the percent's tens digit, so a held reading in the same ten keeps its level and takes only the charging flag.
 fn coarse_case(held: Option<Charge>, tenths: Charge) -> Charge {
     match held {
-        Some(held) if held.level / PERCENT_PER_TENTH == tenths.level / PERCENT_PER_TENTH => {
-            Charge {
-                charging: tenths.charging,
-                ..held
-            }
-        }
+        Some(held) if case_memory::same_ten(held.level, tenths.level) => Charge {
+            charging: tenths.charging,
+            ..held
+        },
         Some(_) | None => tenths,
     }
 }

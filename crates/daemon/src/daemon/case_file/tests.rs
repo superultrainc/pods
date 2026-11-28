@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use pods_core::case_memory::CaseMemory;
+use pods_core::case_memory::{self, CaseMemory};
 use pods_proto::addr::BdAddr;
 use pods_proto::battery::Charge;
 use tokio::sync::watch;
@@ -111,6 +111,22 @@ fn a_failed_write_is_tried_again_the_retry_pause_after() {
         );
         drop(kept);
         follower.await.unwrap();
+    });
+}
+
+#[test]
+fn a_forgotten_memory_removes_the_file() {
+    on_paused_clock(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let loaded = Some(memory(83));
+        fs::write(&path, case_memory::render(&memory(83))).unwrap();
+        let (kept, changes) = watch::channel(loaded);
+        let follower = tokio::spawn(follow(changes, path.clone(), loaded));
+        kept.send_replace(None);
+        drop(kept);
+        follower.await.unwrap();
+        assert!(!path.exists(), "the forgotten memory is still on disk");
     });
 }
 

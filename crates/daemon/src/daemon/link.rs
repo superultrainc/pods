@@ -548,7 +548,7 @@ impl Driver {
         self.hub.publish(next);
     }
 
-    /// Keeps each case percent the pods send and fills a blank case from a fresh one.
+    /// Keeps each case percent the pods send, forgets one a nibble rules out, and fills a blank case from a fresh one.
     fn keep_case(&mut self, next: &mut State) {
         let device = self.machine.active_device().or(next.advert_device);
         let now = case_file::unix_now();
@@ -566,6 +566,13 @@ impl Driver {
                 changed
             });
         }
+        self.outlets.case.send_if_modified(|kept| {
+            let ruled_out = kept.is_some_and(|kept| kept.ruled_out_by(next.batteries.case, device));
+            if ruled_out {
+                *kept = None;
+            }
+            ruled_out
+        });
         // A link that came up while the buds are worn reads no case.
         self.restore_case(next, device, now);
     }

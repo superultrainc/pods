@@ -15,6 +15,8 @@ use super::tests::{CASE_AT, wait_intake};
 const NIBBLE_80: u8 = 0x08;
 /// The case nibble of 90 percent and not charging, which rules out a kept 83 though it is less than ten away.
 const NIBBLE_90: u8 = 0x09;
+/// The unknown 15 tenths, an advert with no case field.
+const NO_NIBBLE: u8 = 0x0f;
 /// Primary 80 charging, secondary 60, case 83 not charging.
 const EXACT_83_PAYLOAD: [u8; SEALED_LEN] =
     [0x00, 0xd0, 0x3c, 0x53, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -93,6 +95,32 @@ fn a_first_advert_in_another_ten_shows_its_nibble_over_the_kept_case() {
         status["left"]["level"] == 80
     });
     assert_eq!(status["case"]["level"], 90, "{status}");
+    rig.finish();
+}
+
+#[test]
+fn a_restart_does_not_bring_back_a_kept_case_a_nibble_ruled_out() {
+    let mut rig = keyed_pods();
+    restart_with_83_kept(&mut rig);
+    let topped_up = ours(nibble_header(NIBBLE_90), NO_CASE_PAYLOAD);
+    let advertiser = rig.bluez().advertise(&topped_up.address, &topped_up.data);
+    rig.wait_status("the nibble over the kept 83", |status| {
+        status["case"]["level"] == 90
+    });
+    drop(advertiser);
+    assert!(rig.stop(HANG_LIMIT).success());
+    assert!(
+        !rig.session().case_file().exists(),
+        "case.json outlived the nibble that ruled it out"
+    );
+    rig.start();
+    wait_intake(&rig, "listening");
+    let no_case = ours(nibble_header(NO_NIBBLE), NO_CASE_PAYLOAD);
+    let _advertiser = rig.bluez().advertise(&no_case.address, &no_case.data);
+    let status = rig.wait_status("the first advert after the restart", |status| {
+        status["left"]["level"] == 80
+    });
+    assert_eq!(status["case"]["available"], false, "{status}");
     rig.finish();
 }
 

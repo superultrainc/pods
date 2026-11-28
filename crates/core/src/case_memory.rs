@@ -22,6 +22,9 @@ const LEVEL_KEY: &str = "level";
 const CHARGING_KEY: &str = "charging";
 const SEEN_KEY: &str = "seen";
 
+/// The clear nibble counts tenths, so it tells a percent only to its ten.
+const PERCENT_PER_TEN: u8 = 10;
+
 const OCTETS: usize = 6;
 const HEX_RADIX: u32 = 16;
 const MAX_LEVEL: u64 = 100;
@@ -53,6 +56,19 @@ impl CaseMemory {
     fn age(&self, now: u64) -> Option<u64> {
         now.checked_sub(self.seen)
     }
+
+    /// Whether `shown`, the case on show for `device`, lies in another ten, as a nibble that rules this record out leaves it.
+    #[must_use]
+    pub fn ruled_out_by(&self, shown: Option<Charge>, device: Option<BdAddr>) -> bool {
+        device == Some(self.device)
+            && shown.is_some_and(|shown| !same_ten(shown.level, self.charge.level))
+    }
+}
+
+/// Whether two percents share a ten, the most the clear nibble can tell apart.
+#[must_use]
+pub const fn same_ten(one: u8, other: u8) -> bool {
+    one / PERCENT_PER_TEN == other / PERCENT_PER_TEN
 }
 
 /// The memory a reading the pods sent makes; `None` while the kept one holds the same reading and is under `RENEW_SECS` old.

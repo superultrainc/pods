@@ -1,5 +1,7 @@
-//! The last case reading in `case.json` beside the state file, read once at start and written when the reading changes.
+//! The last case reading in `case.json` beside the state file, read once at start, written when the reading changes and removed when it is forgotten.
 
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use pods_core::case_memory::{self, CaseMemory};
@@ -39,7 +41,7 @@ pub(super) fn unix_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// Writes each memory that differs from `written`, the one loaded at start, a failed one again every `RETRY_PAUSE`; once the driver drops the sender it makes one last try and returns.
+/// Saves each memory that differs from `written`, the one loaded at start, a failed one again every `RETRY_PAUSE`; once the driver drops the sender it makes one last try and returns.
 pub(super) async fn follow(
     mut changes: watch::Receiver<Option<CaseMemory>>,
     path: PathBuf,
@@ -57,16 +59,15 @@ pub(super) async fn follow(
             changes.changed().await.is_ok()
         };
         let latest = *changes.borrow_and_update();
-        if let Some(memory) = latest.filter(|memory| Some(*memory) != written) {
+        if latest != written {
             let target = path.clone();
-            let text = case_memory::render(&memory);
-            match spawn_blocking(move || owner_file::write(&target, text.as_bytes())).await {
+            let text = latest.as_ref().map(case_memory::render);
+            match spawn_blocking(move || save(&target, text.as_deref())).await {
                 Ok(result) => {
                     if result.is_ok() {
-                        written = Some(memory);
+                        written = latest;
                     }
-                    let unsaved = |step| format!("case: cannot write {}: {step}", path.display());
-                    failures.note(result.map_err(unsaved));
+                    failures.note(result);
                 }
                 Err(error) => log(&format!("case: the write did not finish: {error}")),
             }
@@ -75,6 +76,20 @@ pub(super) async fn follow(
             return;
         }
     }
+}
+
+/// Writes `text` to `path`, or removes the file when there is no memory; a file already gone counts as removed.
+fn save(path: &Path, text: Option<&str>) -> Result<(), String> {
+    let Some(text) = text else {
+        return match fs::remove_file(path) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                Err(format!("case: cannot remove {}: {error}", path.display()))
+            }
+            Ok(()) | Err(_) => Ok(()),
+        };
+    };
+    owner_file::write(path, text.as_bytes())
+        .map_err(|step| format!("case: cannot write {}: {step}", path.display()))
 }
 
 #[cfg(test)]

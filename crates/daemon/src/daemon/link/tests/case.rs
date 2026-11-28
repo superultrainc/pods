@@ -29,6 +29,8 @@ const NIBBLE_80_HEADER: [u8; HEADER_LEN] = [
 ];
 /// The case nibble of 80 percent and charging.
 const NIBBLE_80_CHARGING: u8 = 0x48;
+/// The case nibble of 90 percent and not charging, in another ten than the kept 83.
+const NIBBLE_90: u8 = 0x09;
 /// The unknown 15 tenths, an advert with no case field.
 const NO_NIBBLE: u8 = 0x0f;
 const NIBBLE_AT: usize = 7;
@@ -239,6 +241,20 @@ fn a_nibble_turning_the_flag_shows_it_and_leaves_the_kept_time() {
         "the nibble dated the kept reading"
     );
     assert_eq!(*memory.borrow(), Some(kept));
+}
+
+#[test]
+fn a_nibble_in_another_ten_forgets_the_kept_record() {
+    let (mut driver, hub, memory) = keyed_driver(Some(seen_at(unix_now())), Some(sample_keys()));
+    let mut header = NIBBLE_80_HEADER;
+    header[NIBBLE_AT] = NIBBLE_90;
+    driver.observe(advert(IDENTITY_KEY, header, NO_CASE_PAYLOAD));
+    let nibble = Charge {
+        level: 90,
+        charging: false,
+    };
+    assert_eq!(hub.state().batteries.case, Some(nibble));
+    assert_eq!(*memory.borrow(), None, "the ruled out record is still kept");
 }
 
 #[test]
