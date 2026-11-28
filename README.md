@@ -28,9 +28,10 @@ music keeps playing in full quality.
 curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/install.sh | sh
 ```
 
-One command. It works on Arch, Debian, Fedora and openSUSE and their relatives,
-on x86-64 and ARM64, and NixOS has a flake. Pods runs as a sandboxed systemd
-user service, not as root.
+One command, on x86-64 or ARM64. It installs on current Arch, Debian, Ubuntu,
+Fedora and openSUSE releases and the distros built on them
+([the list](#your-distro)), and NixOS has a flake. Pods runs as a sandboxed
+systemd user service, not as root.
 
 ## What you get
 
@@ -46,15 +47,16 @@ user service, not as root.
 - **Auto connect.** Put a bud in your ear and Pods connects the AirPods to
   this machine. It uses the same BlueZ setting as the case battery.
 - **Notifications on Omarchy.** A low battery warning for each bud and the
-  case, and a notice when the AirPods drop. `pods set notifications false`
-  turns them off.
+  case at 10 percent, and a notice when the AirPods drop.
+  `pods set notifications false` turns them off.
 - **A real microphone.** A 64 kHz PipeWire source that does not drag playback
   down to call quality. [More below](#the-microphone).
 - **A command line and a D-Bus API.** `pods status`, `pods watch` and
   `pods set noise anc`, so you can script all of it.
   [More below](#cli-and-d-bus).
 
-Pods knows every AirPods, AirPods Pro and AirPods Max model. Each panel shows
+Pods knows every AirPods, AirPods Pro and AirPods Max model, from the first
+AirPods to AirPods 5, AirPods Pro 3 and AirPods Max 2. Each panel shows
 only what your model can do: AirPods Max get one headphones battery, and a
 model without noise control gets no listening modes.
 
@@ -82,16 +84,19 @@ for. When Superwhisper Linux is the only app recording, Pods uses the AirPods'
 own dictation service instead of the general microphone stream. On Omarchy the
 panel reads `DICTATING` while you speak, as in the first screenshot.
 
-Superwhisper Linux finds Pods devices by the `pods_input.` node prefix and the
-`pods.device.id` card property. The [D-Bus API](docs/dbus-api.md) covers the
-dictation state and how to find the source.
+Superwhisper Linux finds the Pods source by its `pods_input.` node name prefix
+and its `pods.device.id` node property, which holds the Bluetooth card's id.
+The [D-Bus API](docs/dbus-api.md) covers the dictation state and how to find
+the source.
 
 ## How fast it is
 
-These are limits the tests enforce, not best cases. A build that misses one
-fails.
+Each number below is a bound a test holds Pods to, not a best case. The first
+four are CI tests against simulated AirPods, and a CI run that misses one
+fails. The last two are gates in the [hardware run](docs/hardware-tests.md),
+which a person starts by hand against real AirPods, so CI does not check them.
 
-- **A control change: under 100 ms.** Pick a listening mode and the daemon has
+- **A control change: within 100 ms.** Pick a listening mode and the daemon has
   written it to the AirPods and answered within a tenth of a second.
 - **A change made on the AirPods: within a second.** Switch mode from a stem
   and `pods watch` prints the new state within a second.
@@ -107,12 +112,9 @@ fails.
 - **Idle means idle.** With AirPods connected the daemon wakes at most 12
   times a minute. With nothing connected, at most twice.
 
-The first four run in CI against simulated AirPods. The last two come from the
-[hardware run](docs/hardware-tests.md), which a person starts by hand against
-real AirPods.
-
-There is no number here for the Bluetooth connection itself. That part is
-BlueZ and your adapter, and the hardware run only bounds it loosely.
+The Bluetooth connection itself gets no tight number. That part is BlueZ and
+your adapter, and the hardware run only checks that the status is back within
+15 seconds of a connect.
 
 ## Your desktop
 
@@ -215,9 +217,10 @@ release, or `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 
 ### Your distro
 
-If your distro has `pacman`, `apt`, `dnf` or `zypper`, the installer works on
-it. Pods needs three packages, PipeWire, its PulseAudio layer and BlueZ, and
-the installer adds them with your package manager.
+The installer supports the releases below. It finds `pacman`, `apt-get`,
+`dnf` or `zypper` and installs three packages with it: PipeWire, its
+PulseAudio layer and BlueZ (`pipewire pipewire-pulse bluez` on Arch and
+Debian, `pipewire pipewire-pulseaudio bluez` on Fedora and openSUSE).
 
 - **Arch:** Omarchy, Arch, CachyOS
 - **Debian:** Ubuntu 24.04 or later, Linux Mint 22 or later, Debian 13 or later
@@ -227,10 +230,11 @@ the installer adds them with your package manager.
 - **NixOS:** use the flake, which has a Home Manager module. See
   [NixOS and Home Manager](docs/nix.md).
 
-This is tested, not assumed. Every change to the installer runs its test suite
-in fresh Arch, Ubuntu 24.04, Fedora and openSUSE Tumbleweed containers before
-it merges. Every push to `main` and a weekly run add Debian 13, AlmaLinux 10,
-and Ubuntu and Fedora on ARM64.
+CI runs the installer's test suite in fresh containers. Arch, Ubuntu 24.04,
+Fedora and openSUSE Tumbleweed run on every change to the installer, before it
+merges. Debian 13, AlmaLinux 10, and Ubuntu 24.04 and Fedora on ARM64 run on
+every push to `main` and once a week. The other releases in the list are not
+run in CI; each shares its package manager and packages with one that is.
 
 <details>
 <summary><b>Manual or source installation</b></summary>
@@ -289,12 +293,18 @@ busctl --user introspect com.superwhisper.Pods /com/superwhisper/Pods com.superw
 
 `pods status` prints the whole state as one line of JSON, and `pods watch`
 prints it again on every change. That is enough for a status bar module or a
-shell script.
+shell script. `pods-ctl` is the older client name, which the installer keeps
+as a link to `pods` so scripts written for it still work.
 
 The session bus name is `com.superwhisper.Pods`, the object path is
 `/com/superwhisper/Pods`, and the interface is `com.superwhisper.Pods1`.
 Errors start with `com.superwhisper.Pods1.Error.`. See the [D-Bus API](docs/dbus-api.md)
 and the [local socket protocol](docs/protocol-1.md) for integration details.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and
+report security issues as [SECURITY.md](SECURITY.md) describes.
 
 ## Credits and license
 
