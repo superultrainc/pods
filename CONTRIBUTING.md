@@ -1,6 +1,6 @@
 # Contributing
 
-Pods has a single pure-Rust Linux daemon and desktop surfaces for Omarchy,
+Pods has a single Linux daemon, written in Rust, and desktop surfaces for Omarchy,
 GNOME Shell, KDE Plasma 6, and StatusNotifierItem trays. The project lives at
 [superultrainc/pods](https://github.com/superultrainc/pods).
 
@@ -44,12 +44,14 @@ those by itself. Without `cargo-nextest` or `cargo-deny` the gate stops at the
 gate that needs it.
 
 The hosted `ci-ok` check covers more than this gate. Its `fast` job audits the
-workflows and refuses a tracked symlink. When a change touches those files, it
-also runs the Deno tests of the desktop code, and lints and tests the
-packaging scripts. Its `test` job also verifies the systemd unit. Three more jobs run when a change touches their files: `slow`
-runs the tests marked ignored (the `run-slow` label also starts it), `pw-ffi`
-checks that the generated PipeWire bindings match the headers, and `sanitize`
-runs the `pods-pw` tests under the address sanitizer.
+workflows and refuses a tracked symlink. When a change touches the desktop code
+or its tests, the `fast` job also runs the Deno tests. When a change touches the
+packaging files or the desktop code, it also lints and tests the packaging
+scripts. Its `test` job also verifies the systemd unit. Three more jobs run when
+a change touches their files: `slow` runs the tests marked ignored (the
+`run-slow` label also starts it), `pw-ffi` checks that the generated PipeWire
+bindings match the headers, and `sanitize` runs the `pods-pw` tests under the
+address sanitizer.
 
 Git hooks are optional and run the same gates. With [hk](https://hk.jdx.dev) 2.4.0 or
 newer installed, `hk install` in your clone sets them up from `hk.pkl`: a commit runs
