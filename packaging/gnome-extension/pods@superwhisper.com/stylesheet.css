@@ -217,10 +217,28 @@
   opacity: 0.62;
 }
 
-.pods-quick-battery {
-  spacing: 10px;
+/* Tight vertical rhythm in the Quick Settings submenu so every row fits on screen without clipping. */
+.pods-quick-menu .popup-menu-item {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.pods-quick-menu .popup-separator-menu-item {
+  margin: 2px 0;
+  padding: 0 10px;
+}
+
+.pods-quick-batteries {
+  spacing: 6px;
+}
+
+.pods-quick-section {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
 .pods-quick-adaptive .pods-adaptive-box {
-  padding: 2px 0 4px 0;
+  padding: 0 0 2px 0;
 }

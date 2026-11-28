@@ -605,13 +605,13 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     assertEq(toggle.menu.header.title, 'AirPods Pro 2', 'menu header title');
     assertEq(toggle.menu.header.subtitle, 'Noise Cancellation · 18%', 'menu header subtitle');
     assert(!quick._downItem.visible, 'guidance gone once connected');
-    assert(quick._batteries.every(row => row.item.ornament === 0), 'tile battery rows reserve ornament gutter');
-    assertEq(quick._adaptiveItem.ornament, 0, 'tile adaptive slider reserves ornament gutter');
-    assert(quick._switches.every(sw => sw.item.ornament === 0), 'tile switches reserve ornament gutter');
-    assertEq(quick._earItem.ornament, 0, 'tile ear row reserves ornament gutter');
+    assertEq(quick._batterySection.ornament, 3, 'tile battery block hides empty ornament gutter');
+    assertEq(quick._adaptiveItem.ornament, 3, 'tile adaptive slider hides empty ornament gutter');
+    assert(quick._switches.every(sw => sw.item.ornament === 3), 'tile switches hide empty ornament gutter');
+    assertEq(quick._earItem.ornament, 3, 'tile ear row hides empty ornament gutter');
 
-    // Battery rows read like the popup's.
-    const rows = quick._batteries.map(row => [row.key, row.item.visible, row.percent.text, row.meta.text]);
+    // Battery rows read like the popup's, with meters and right-aligned meta.
+    const rows = quick._batteries.map(row => [row.key, row.line.visible, row.percent.text, row.meta.text]);
     assertEq(rows, [
         ['left', true, '60%', 'In ear'],
         ['right', true, '18%', ''],
@@ -619,10 +619,11 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
         ['headset', false, '', ''],
     ], 'tile battery rows');
     assert(quick._batteries[1].percent.has_style_class_name('pods-low'), 'low bud turns red in the tile');
+    assert(quick._batteries[1].fill.has_style_class_name('pods-meter-low'), 'low bud meter turns red in the tile');
 
-    // Listening modes in panel order with the slider directly under Adaptive.
-    assertEq(quick._modes.map(mode => [mode.item.label.text, mode.item.visible, mode.item.ornament]), [
-        ['Off', true, 0], ['Transparency', true, 0], ['Adaptive', true, 0], ['Noise Cancellation', true, 2],
+    // Listening modes in panel order with right checkmarks and the slider directly under Adaptive.
+    assertEq(quick._modes.map(mode => [mode.item.label.text, mode.item.visible, mode.check.visible, mode.item.ornament]), [
+        ['Off', true, false, 3], ['Transparency', true, false, 3], ['Adaptive', true, false, 3], ['Noise Cancellation', true, true, 3],
     ], 'tile modes');
     const items = toggle.menu.items;
     assertEq(items.indexOf(quick._adaptiveItem), items.indexOf(quick._modes[2].item) + 1, 'tile slider under Adaptive');

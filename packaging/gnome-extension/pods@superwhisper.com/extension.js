@@ -323,7 +323,7 @@ export default class PodsExtension extends Extension {
         this._errorLabel.text = text;
         this._errorLabel.style = lowStyle;
         this._errorRow.show();
-        this._quick.setLowTextStyle(lowStyle);
+        this._quick.setThemeStyles(lowStyle, this._meterFillStyle());
         this._quick.showError(text);
         this._errorTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ERROR_CLEAR_MS, () => {
             this._errorTimer = 0;
@@ -479,7 +479,7 @@ export default class PodsExtension extends Extension {
         this._device.text = deviceName(state);
         this._connection.text = subtitleFor(state);
         this._renderRows(state, available);
-        this._quick.setLowTextStyle(this._lowTextStyle());
+        this._quick.setThemeStyles(this._lowTextStyle(), this._meterFillStyle());
         this._quick.render(state);
     }
 
@@ -488,7 +488,7 @@ export default class PodsExtension extends Extension {
         const fillStyle = this._meterFillStyle();
         const lowStyle = this._lowTextStyle();
         this._errorLabel.style = lowStyle;
-        this._quick?.setLowTextStyle(lowStyle);
+        this._quick?.setThemeStyles(lowStyle, fillStyle);
         for (const {key, line, track, fill, percent, meta} of this._batteries) {
             const cell = state[key];
             const show = !!cell?.available && (key === 'headset') === !!state.is_headset;
