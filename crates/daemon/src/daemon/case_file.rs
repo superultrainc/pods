@@ -59,17 +59,20 @@ pub(super) async fn follow(
             changes.changed().await.is_ok()
         };
         let latest = *changes.borrow_and_update();
-        if latest != written {
+        // A failing removal leaves `written` none like the latest, so the failure alone owes another try.
+        if latest != written || failures.failing() {
             let target = path.clone();
             let text = latest.as_ref().map(case_memory::render);
             match spawn_blocking(move || save(&target, text.as_deref())).await {
+                // After a failure the file may hold either memory, so the next attempt saves the latest.
                 Ok(result) => {
-                    if result.is_ok() {
-                        written = latest;
-                    }
+                    written = if result.is_ok() { latest } else { None };
                     failures.note(result);
                 }
-                Err(error) => log(&format!("case: the write did not finish: {error}")),
+                Err(error) => {
+                    written = None;
+                    log(&format!("case: the write did not finish: {error}"));
+                }
             }
         }
         if !open {

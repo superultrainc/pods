@@ -130,6 +130,64 @@ fn a_forgotten_memory_removes_the_file() {
     });
 }
 
+/// A directory at `path` in place of the file, which fails each write and removal until it is gone.
+fn block(path: &Path) {
+    if path.exists() {
+        fs::remove_file(path).unwrap();
+    }
+    fs::create_dir(path).unwrap();
+}
+
+/// The directory gone and `held` on disk, as a rename that landed before the step that failed leaves it.
+fn unblock_holding(path: &Path, held: CaseMemory) {
+    fs::remove_dir(path).unwrap();
+    fs::write(path, case_memory::render(&held)).unwrap();
+}
+
+#[test]
+fn after_a_failed_write_the_latest_memory_is_written_whatever_it_is() {
+    on_paused_clock(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let loaded = Some(memory(83));
+        fs::write(&path, case_memory::render(&memory(83))).unwrap();
+        let (kept, changes) = watch::channel(loaded);
+        let follower = tokio::spawn(follow(changes, path.clone(), loaded));
+        block(&path);
+        kept.send_replace(Some(memory(84)));
+        sleep(REPAIRED_AFTER).await;
+        unblock_holding(&path, memory(84));
+        kept.send_replace(loaded);
+        drop(kept);
+        follower.await.unwrap();
+        assert_eq!(
+            load(&path),
+            Some(memory(83)),
+            "the file kept the failed write"
+        );
+    });
+}
+
+#[test]
+fn after_a_failed_removal_the_file_is_removed_the_retry_pause_after() {
+    on_paused_clock(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let loaded = Some(memory(83));
+        let (kept, changes) = watch::channel(loaded);
+        let follower = tokio::spawn(follow(changes, path.clone(), loaded));
+        block(&path);
+        let tried = Instant::now();
+        kept.send_replace(None);
+        sleep(REPAIRED_AFTER).await;
+        unblock_holding(&path, memory(83));
+        sleep_until(tried + RETRY_PAUSE + TICK).await;
+        assert!(!path.exists(), "the removal was not tried again");
+        drop(kept);
+        follower.await.unwrap();
+    });
+}
+
 /// Waits on the paused clock until the file at `path` reads back `wanted`.
 async fn holds(path: &Path, wanted: CaseMemory) {
     while load(path) != Some(wanted) {
