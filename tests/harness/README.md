@@ -271,8 +271,8 @@ stub instead, which takes it, so it shows no `actionStatus` at all.
 
 ## a_refusal_is_worded_by_the_program_that_ran
 
-The `pods` stub replaces the document with one of the old daemon while it
-runs, waits for the panel to read it, then refuses:
+The `pods` stub replaces the document with one of the old daemon, sleeps for
+one second to give the panel time to read it, then refuses:
 
 ```bash
 cat > "$run/bin/pods" <<STUB
