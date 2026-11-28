@@ -43,6 +43,9 @@ plugin="$XDG_CONFIG_HOME/omarchy/plugins"
 unit="$XDG_CONFIG_HOME/systemd/user/podsd.service"
 gnome_uuid=pods@superwhisper.com
 gnome_link="$XDG_DATA_HOME/gnome-shell/extensions/$gnome_uuid"
+plasma_id=com.superwhisper.pods
+plasma_link="$XDG_DATA_HOME/plasma/plasmoids/$plasma_id"
+plasma_source="$root/packaging/plasma-widget/$plasma_id"
 status_icons="$XDG_DATA_HOME/icons/hicolor/scalable/status"
 shadow="$XDG_DATA_HOME/systemd/user/podsd.service"
 default_shadow="$HOME/.local/share/systemd/user/podsd.service"
@@ -98,6 +101,10 @@ cat > stubs/gnome-extensions <<'STUB'
 printf '%s\n' "gnome-extensions $*" >> "$TEST_COMMANDS"
 test "${PODS_TEST_GNOME_ENABLE_FAIL:-0}" != 1
 STUB
+cat > stubs/plasmashell <<'STUB'
+#!/bin/sh
+exit 0
+STUB
 cat > stubs/gtk-update-icon-cache <<'STUB'
 #!/bin/sh
 printf '%s\n' "gtk-update-icon-cache $*" >> "$TEST_COMMANDS"
@@ -137,10 +144,24 @@ cmp -- "fixture-dist/$archive" "repeat-dist/$archive"
 mkdir extracted
 tar --zstd -xf "fixture-dist/$archive" -C extracted
 (cd -- "extracted/$name" && sha256sum -c --strict MANIFEST.sha256 && [[ -x bin/pods ]])
+bundled_plasma="extracted/$name/plasma-widget/$plasma_id"
+for file in metadata.json contents/config/main.xml contents/config/config.qml \
+    contents/ui/main.qml contents/ui/PodsModel.js contents/ui/CompactRepresentation.qml \
+    contents/ui/FullRepresentation.qml; do
+    cmp -- "$plasma_source/$file" "$bundled_plasma/$file"
+    grep -Fq -- "  plasma-widget/$plasma_id/$file" "extracted/$name/MANIFEST.sha256"
+done
+[[ $(cd -- "$plasma_source" && find . -type f | sort) == "$(cd -- "$bundled_plasma" && find . -type f | sort)" ]]
+# Sample input: version = "1.0.0" in crates/daemon/Cargo.toml.
+repo_version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$root/crates/daemon/Cargo.toml")
+grep -Fq "\"Version\": \"$repo_version\"" "$bundled_plasma/metadata.json"
 bad_bundle="$fixture/corrupt/$name"
 mkdir corrupt
 cp -a -- "extracted/$name" "$bad_bundle"
 printf 'corrupt\n' > "$bad_bundle/plugin/Panel.qml"
+expect_error 'MANIFEST.sha256' "$bad_bundle/install.sh"
+cp -- "extracted/$name/plugin/Panel.qml" "$bad_bundle/plugin/Panel.qml"
+printf 'corrupt\n' >> "$bad_bundle/plasma-widget/$plasma_id/contents/ui/main.qml"
 expect_error 'MANIFEST.sha256' "$bad_bundle/install.sh"
 rm -- "$bad_bundle/VERSION"
 expect_error 'bundle is missing VERSION' "$bad_bundle/install.sh"
@@ -175,6 +196,9 @@ chmod 0444 -- "$HOME/.zshrc"
 [[ -f $plugin/superwhisper.pods/Panel.qml && ! -e $plugin/io.github.thisisgm.omapods ]]
 [[ $(readlink -- "$gnome_link") == "$app/current/gnome-extension/$gnome_uuid" ]]
 [[ -f $gnome_link/extension.js && -f $gnome_link/quickSettings.js && -f $gnome_link/shared.js && -f $gnome_link/metadata.json && -f $gnome_link/stylesheet.css ]]
+[[ $(readlink -- "$plasma_link") == "$app/current/plasma-widget/$plasma_id" ]]
+cmp -- "$plasma_source/contents/ui/main.qml" "$plasma_link/contents/ui/main.qml"
+grep -Fq 'Add Pods to a Plasma panel from Add Widgets' result.log
 for model in buds pro max; do
     icon="pods-$model-symbolic.svg"
     cmp -- "$root/packaging/icons/$icon" "$status_icons/$icon"
@@ -201,6 +225,7 @@ printf '%s\n' 'Testing upgrade and rollback after a failed health check'
 failed=$("$pack" --version "$upgrade" --binary "$fixture/pods-bad" --output "$fixture/failed-dist" --tree-only)
 expect_error 'failed health check' "$failed/install.sh"
 [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade ]]
+[[ $(readlink -- "$plasma_link") == "$app/current/plasma-widget/$plasma_id" && -f $plasma_link/metadata.json ]]
 [[ ! -L $app/previous && $("$HOME/.local/bin/pods" --version) == "pods $version" ]]
 [[ $(tail -n 1 "$TEST_COMMANDS") == "$version" ]]
 good=$("$pack" --version "$upgrade" --binary "$fixture/pods-upgrade" --output "$fixture/upgrade-dist" --tree-only)
@@ -220,6 +245,7 @@ printf 'custom icon\n' > "$status_icons/pods-max-symbolic.svg"
 [[ -f $XDG_STATE_HOME/pods/keys.json && ! -e $unit && ! -e $app && ! -e $XDG_RUNTIME_DIR/pods.sock ]]
 [[ ! -L $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods-ctl && ! -L $plugin/superwhisper.pods ]]
 [[ ! -L $gnome_link && ! -e $status_icons/pods-buds-symbolic.svg && ! -e $status_icons/pods-pro-symbolic.svg ]]
+[[ ! -L $plasma_link && ! -e $plasma_link ]]
 grep -Fqx "gnome-extensions disable $gnome_uuid" "$TEST_COMMANDS"
 grep -Fqx 'custom icon' "$status_icons/pods-max-symbolic.svg"
 rm -- "$status_icons/pods-max-symbolic.svg"
@@ -357,6 +383,15 @@ ln -s -- ../outside/keys.json unsafe/link
 tar --zstd --transform="s|^link$|$name/plugin/Panel.qml|" -cf "web/$archive" -C unsafe link
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive entry type' sh "$web_install" --version "$version"
+rm -- "web/$archive" unsafe/link
+tar --zstd --transform="s|^benign$|$name/plasma-widget/$plasma_id/contents/ui/../../../../outside.qml|" \
+    -cf "web/$archive" -C unsafe benign
+(cd -- web && sha256sum -- "$archive" > "$sha_name")
+expect_error 'unsafe archive path' sh "$web_install" --version "$version"
+rm -- "web/$archive"
+tar --zstd --transform="s|^benign$|$name/plasma-widget/$plasma_id/contents/extra.sh|" -cf "web/$archive" -C unsafe benign
+(cd -- web && sha256sum -- "$archive" > "$sha_name")
+expect_error 'unsafe archive path' sh "$web_install" --version "$version"
 cp -- "fixture-dist/$archive" "fixture-dist/$sha_name" web/
 printf -v terminal_cmd 'sh %q --version %q' "$web_install" "$version"
 script -qe -c "$terminal_cmd" /dev/null < /dev/null
@@ -364,10 +399,31 @@ script -qe -c "$terminal_cmd" /dev/null < /dev/null
 [[ -f outside/keys.json && $(< outside/keys.json) == outside ]]
 "$root/setup" --uninstall --keep-keys
 
+printf '%s\n' 'Testing Plasma widget rollback, user installs, and desktops without Plasma'
+expect_error 'failed health check' env XDG_CURRENT_DESKTOP=KDE "$failed/install.sh"
+[[ ! -L $plasma_link && ! -e $app/current ]]
+mkdir -p -- "$plasma_link/contents"
+printf 'user widget\n' > "$plasma_link/metadata.json"
+XDG_CURRENT_DESKTOP=KDE "$install" --binary "$fixture/pods-good" > result.log 2>&1
+grep -Fq "keeping existing Plasma widget at $plasma_link" result.log
+"$uninstall"
+[[ -d $plasma_link && ! -L $plasma_link && $(< "$plasma_link/metadata.json") == 'user widget' ]]
+rm -r -- "$plasma_link"
+mv -- stubs/plasmashell stubs/plasmashell.off
+"$install" --binary "$fixture/pods-good"
+[[ ! -e $plasma_link && ! -L $plasma_link ]]
+"$uninstall"
+XDG_CURRENT_DESKTOP=KDE "$install" --binary "$fixture/pods-good"
+[[ $(readlink -- "$plasma_link") == "$app/current/plasma-widget/$plasma_id" ]]
+"$uninstall"
+[[ ! -L $plasma_link ]]
+mv -- stubs/plasmashell.off stubs/plasmashell
+
 printf '%s\n' 'Testing source build dispatch and non-interactive service mode'
 checkout="$fixture/source"
 mkdir -p -- "$checkout/crates/daemon"
 cp -a -- "$root/packaging" "$root"/{setup,manifest.json,*.qml,*.js,preview.png} "$checkout"
+if find "$checkout" -type l | grep -q .; then exit 1; fi
 cp -- "$root/crates/daemon/Cargo.toml" "$checkout/crates/daemon"
 export PODS_TEST_BINARY="$fixture/pods-good"
 cat > stubs/cargo <<'STUB'

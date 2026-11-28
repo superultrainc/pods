@@ -156,6 +156,17 @@ while IFS= read -r entry; do
                 *) fail "unsafe archive path: $entry" ;;
             esac
             ;;
+        "$name"/plasma-widget/|"$name"/plasma-widget/com.superwhisper.pods/|\
+        "$name"/plasma-widget/com.superwhisper.pods/metadata.json|"$name"/plasma-widget/com.superwhisper.pods/contents/|\
+        "$name"/plasma-widget/com.superwhisper.pods/contents/config/|"$name"/plasma-widget/com.superwhisper.pods/contents/ui/|\
+        "$name"/plasma-widget/com.superwhisper.pods/contents/config/main.xml|\
+        "$name"/plasma-widget/com.superwhisper.pods/contents/config/config.qml) ;;
+        "$name"/plasma-widget/com.superwhisper.pods/contents/ui/*.qml|"$name"/plasma-widget/com.superwhisper.pods/contents/ui/*.js)
+            file=${entry#"$name/plasma-widget/com.superwhisper.pods/contents/ui/"}
+            case "$file" in
+                .*|*[!A-Za-z0-9_.-]*|*..*) fail "unsafe archive path: $entry" ;;
+            esac
+            ;;
         "$name"/plugin/*.qml|"$name"/plugin/*.js)
             file=${entry#"$name/plugin/"}
             case "$file" in

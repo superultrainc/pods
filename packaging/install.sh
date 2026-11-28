@@ -28,7 +28,7 @@ verify_bundle() {
         fail 'bundle is missing VERSION, MANIFEST.sha256 or bin/pods'
     version=$(< "$here/VERSION")
     valid_version "$version" || fail "invalid bundle version: $version"
-    actual=$(cd -- "$here" && find VERSION MANIFEST.sha256 bin systemd plugin icons gnome-extension ./*.sh -type l -print)
+    actual=$(cd -- "$here" && find VERSION MANIFEST.sha256 bin systemd plugin icons gnome-extension plasma-widget ./*.sh -type l -print)
     [[ -z $actual ]] || fail "unexpected bundle symlink: $actual"
     expected=$(cd -- "$here" && bundle_hashes) ||
         fail 'could not hash the bundle files'
@@ -114,6 +114,7 @@ prior_active=0
 prior_enabled=0
 first_plugin=0
 first_gnome=0
+first_plasma=0
 
 atomic_link() {
     local link_tmp
@@ -141,6 +142,7 @@ rollback() {
     if ((prior_enabled == 0)); then units disable podsd.service; fi
     if ((first_plugin)) && link_is "$plugin_link" "$app/current/plugin"; then rm -- "$plugin_link"; fi
     if ((first_gnome)) && link_is "$gnome_link" "$gnome_target"; then rm -- "$gnome_link"; fi
+    if ((first_plasma)) && link_is "$plasma_link" "$plasma_target"; then rm -- "$plasma_link"; fi
     restore_link "$old_version" "$app/current"
     restore_link "$old_previous" "$app/previous"
     for index in "${!paths[@]}"; do
@@ -240,6 +242,18 @@ if [[ ${XDG_CURRENT_DESKTOP:-} == *GNOME* ]] || command -v gnome-shell >/dev/nul
         printf 'pods: keeping existing GNOME extension at %s\n' "$gnome_link" >&2
     fi
 fi
+# Linking only lists the widget in Add Widgets; the daemon keeps its tray until a panel holds it.
+if [[ ${XDG_CURRENT_DESKTOP:-} == *KDE* ]] || command -v plasmashell >/dev/null; then
+    if ! exists "$plasma_link"; then
+        if mkdir -p -- "$(dirname -- "$plasma_link")" && ln -s -- "$plasma_target" "$plasma_link"; then
+            first_plasma=1
+        else
+            printf 'pods: could not link the Plasma widget at %s\n' "$plasma_link" >&2
+        fi
+    elif ! link_is "$plasma_link" "$plasma_target"; then
+        printf 'pods: keeping existing Plasma widget at %s\n' "$plasma_link" >&2
+    fi
+fi
 units daemon-reload
 units enable podsd.service
 units restart podsd.service
@@ -288,6 +302,10 @@ if ((first_gnome)); then
     if ! command -v gnome-extensions >/dev/null || ! gnome-extensions enable "$gnome_uuid" > "$scratch/gnome-enable.log" 2>&1; then
         printf 'pods: log out and back in, then enable %s in GNOME Extensions\n' "$gnome_uuid" >&2
     fi
+fi
+
+if ((first_plasma)); then
+    printf 'Add Pods to a Plasma panel from Add Widgets, or show it in the System Tray settings.\n'
 fi
 
 if ((${#legacy_units[@]})); then

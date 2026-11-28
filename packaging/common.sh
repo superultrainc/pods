@@ -22,6 +22,7 @@ repo_version() {
 }
 
 readonly gnome_uuid=pods@superwhisper.com
+readonly plasma_id=com.superwhisper.pods
 
 setup_paths() {
     [[ $(id -u) != 0 ]] || fail 'run as your own user'
@@ -60,6 +61,8 @@ setup_paths() {
     pods_link="$app/current/bin/pods"
     gnome_link="$data_home/gnome-shell/extensions/$gnome_uuid"
     gnome_target="$app/current/gnome-extension/$gnome_uuid"
+    plasma_link="$data_home/plasma/plasmoids/$plasma_id"
+    plasma_target="$app/current/plasma-widget/$plasma_id"
     status_icons="$data_home/icons/hicolor/scalable/status"
     if [[ -L $data_home/pods || -L $app ]]; then
         fail "refusing a symlinked app directory: $app"
@@ -71,14 +74,20 @@ setup_paths() {
 stage_desktop_assets() {
     local source=$1 destination=$2
     local extension="gnome-extension/$gnome_uuid"
-    install -d -m 0755 -- "$destination/icons" "$destination/$extension" &&
+    local plasmoid="plasma-widget/$plasma_id"
+    install -d -m 0755 -- "$destination/icons" "$destination/$extension" \
+        "$destination/$plasmoid/contents/ui" "$destination/$plasmoid/contents/config" &&
         install -m 0644 -- "$source"/icons/pods-*-symbolic.svg "$destination/icons" &&
         install -m 0644 -- "$source/$extension"/{extension.js,quickSettings.js,shared.js,metadata.json,stylesheet.css} "$destination/$extension" &&
-        install -m 0644 -- "$destination"/icons/pods-*-symbolic.svg "$destination/$extension"
+        install -m 0644 -- "$destination"/icons/pods-*-symbolic.svg "$destination/$extension" &&
+        install -m 0644 -- "$source/$plasmoid/metadata.json" "$destination/$plasmoid" &&
+        install -m 0644 -- "$source/$plasmoid"/contents/ui/{*.qml,*.js} "$destination/$plasmoid/contents/ui" &&
+        install -m 0644 -- "$source/$plasmoid"/contents/config/{main.xml,config.qml} "$destination/$plasmoid/contents/config"
 }
 
 bundle_hashes() {
-    sha256sum -- VERSION bin/pods ./*.sh systemd/podsd.service plugin/* icons/* "gnome-extension/$gnome_uuid"/*
+    sha256sum -- VERSION bin/pods ./*.sh systemd/podsd.service plugin/* icons/* "gnome-extension/$gnome_uuid"/* \
+        "plasma-widget/$plasma_id/metadata.json" "plasma-widget/$plasma_id"/contents/*/*
 }
 
 # Sample input: sha256sum prints a 64-hex digest followed by two spaces and a hyphen.

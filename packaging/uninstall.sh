@@ -72,6 +72,8 @@ if link_is "$gnome_link" "$gnome_target"; then
     rm -- "$gnome_link"
 fi
 
+if link_is "$plasma_link" "$plasma_target"; then rm -- "$plasma_link"; fi
+
 removed_icons=0
 for path in "$status_icons"/pods-{buds,pro,max}-symbolic.svg; do
     icon=${path##*/}

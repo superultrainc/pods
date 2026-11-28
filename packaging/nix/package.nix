@@ -26,6 +26,11 @@ rustPlatform.buildRustPackage {
     install -m644 packaging/icons/pods-*-symbolic.svg "$icon_dir"
     install -m644 packaging/gnome-extension/pods@superwhisper.com/{extension.js,quickSettings.js,shared.js,metadata.json,stylesheet.css} "$extension"
     install -m644 packaging/icons/pods-*-symbolic.svg "$extension"
+    plasmoid="$out/share/plasma/plasmoids/com.superwhisper.pods"
+    install -d "$plasmoid/contents/ui" "$plasmoid/contents/config"
+    install -m644 packaging/plasma-widget/com.superwhisper.pods/metadata.json "$plasmoid"
+    install -m644 packaging/plasma-widget/com.superwhisper.pods/contents/ui/{*.qml,*.js} "$plasmoid/contents/ui"
+    install -m644 packaging/plasma-widget/com.superwhisper.pods/contents/config/{main.xml,config.qml} "$plasmoid/contents/config"
     install -Dm644 packaging/systemd/podsd.service "$out/share/systemd/user/podsd.service"
     substituteInPlace "$out/share/systemd/user/podsd.service" \
       --replace-fail '%h/.local/bin/pods' "$out/bin/pods"
@@ -37,6 +42,11 @@ rustPlatform.buildRustPackage {
     test "$(readlink "$out/bin/pods-ctl")" = pods
     ("$out/bin/pods-ctl" 2>&1 || true) | grep -F "Usage: pods-ctl <command>"
     test -f "$out/share/systemd/user/podsd.service"
+    plasmoid="$out/share/plasma/plasmoids/com.superwhisper.pods"
+    test -f "$plasmoid/metadata.json"
+    test -f "$plasmoid/contents/ui/main.qml"
+    test -f "$plasmoid/contents/ui/PodsModel.js"
+    test -f "$plasmoid/contents/config/main.xml"
     for variant in buds pro max; do
       cmp "$out/share/icons/hicolor/scalable/status/pods-$variant-symbolic.svg" \
         "$out/share/gnome-shell/extensions/pods@superwhisper.com/pods-$variant-symbolic.svg"
