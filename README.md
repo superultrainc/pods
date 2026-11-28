@@ -28,10 +28,10 @@ the headset profile, so recording does not pull your music off A2DP.
 curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/install.sh | sh
 ```
 
-One command, on x86-64 or ARM64. The installer covers current Arch, Debian,
-Ubuntu, Fedora and openSUSE releases and the distros built on them
-([the list](#your-distro)), and NixOS has a flake. Pods runs as a sandboxed
-systemd user service, not as root.
+One command, on x86-64 or ARM64. The installer covers Arch, Debian, Ubuntu,
+Fedora, openSUSE and the distros built on them
+([which releases](#your-distro)), and NixOS has a flake. Pods runs as a
+sandboxed systemd user service, not as root.
 
 ## What you get
 
@@ -45,9 +45,9 @@ systemd user service, not as root.
 - **Ear detection.** Take a bud out and Pods pauses your MPRIS media players.
   Put it back and it resumes the ones it paused. Choose whether one bud, both
   buds or nothing pauses them.
-- **Auto connect.** Once the AirPods are paired with this machine, put a bud
-  in your ear and Pods connects them. It needs the same BlueZ setting as the
-  case battery, and an adapter that can monitor advertisements.
+- **Auto connect.** After the AirPods have connected to this machine once,
+  put a bud in your ear and Pods connects them. It needs the same BlueZ
+  setting as the case battery, and an adapter that can monitor advertisements.
 - **Notifications on Omarchy.** A low battery warning when a bud or the case
   falls to 10 percent or below off charge, and a notice when the AirPods drop
   while you wear them. `pods set notifications false` turns them off.
@@ -87,7 +87,7 @@ Pods comes from Superwhisper, and dictation is what the microphone was tuned
 for. When Superwhisper Linux is the only app recording and the AirPods'
 dictation service is ready, Pods gives it the dictation stream. Otherwise it
 gets the general stream. On Omarchy the panel reads `DICTATING` while you
-speak, as in the first screenshot.
+dictate, as in the first screenshot.
 
 Superwhisper Linux finds the Pods source by its `pods_input.` node name prefix
 and its `pods.device.id` node property, which holds the Bluetooth card's id.
@@ -101,14 +101,14 @@ four are tests CI runs against simulated AirPods. The last two are gates in
 the [hardware run](docs/hardware-tests.md), which a person starts by hand
 against real AirPods, so CI does not check them.
 
-- **The Adaptive noise slider: within 100 ms.** Move it and the daemon answers
-  within a tenth of a second.
+- **Adaptive noise: within 100 ms.** Ask for a new level and the daemon
+  answers in a tenth of a second.
 - **A change made on the AirPods: within a second.** Switch mode from a stem
-  and `pods watch` prints the new state within a second.
-- **Battery over the air: within a second.** When the AirPods advertise new
-  levels, the status has them within a second.
-- **The microphone: first sound in under 100 ms.** An app that joins the
-  running microphone gets its first sound in under a tenth of a second. Pods
+  and `pods watch` prints the new state.
+- **Battery over the air: within a second.** That is from the AirPods
+  advertising new levels to the status showing them.
+- **Joining the running microphone: under 100 ms.** An app that starts
+  recording while the stream is up gets its first sound that fast. Pods
   buffers 75 ms of audio for dictation and 85 ms for the general stream, to
   ride out radio jitter.
 - **Start and reconnect, on real AirPods.** After a service start, the name,
@@ -121,12 +121,12 @@ against real AirPods, so CI does not check them.
   nothing connected, twice a minute or fewer.
 
 The Bluetooth connection itself gets no tight number. That part is BlueZ and
-your adapter, which is why the connect bound is 15 seconds.
+your adapter.
 
 ## Your desktop
 
 One daemon, `podsd.service`, talks to the AirPods. Every desktop below reads
-from it, so they all show the same levels and the same controls. The installer
+from it, so they all show the same levels and the same mode. The installer
 sets up the one you run.
 
 <table>
@@ -248,8 +248,8 @@ every push to `main` and once a week. The other releases in the list are not
 run in CI. Each shares its package manager and packages with one that is, so
 it is expected to work.
 
-The release binaries need glibc 2.39 or newer. That is why Ubuntu 24.04,
-Linux Mint 22 and Fedora 40 are the oldest releases on the list.
+The release binaries are built for glibc 2.39 and newer. That is why Ubuntu
+24.04, Linux Mint 22 and Fedora 40 are the oldest releases on the list.
 
 <details>
 <summary><b>Manual or source installation</b></summary>
