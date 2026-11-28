@@ -103,12 +103,16 @@ parse, or finds larger than 65536 bytes, gives the defaults, `one`, `true` and
 directory or a symbolic link, which stay in place. `notifications` and
 `microphone` have no verb in the older dialect.
 
-The last case battery reading is kept in `case.json` beside the state file,
-readable only by its owner, with the AirPods it came from and the second it
-was first seen at that value. Worn AirPods do not report their case, so when
-the case would otherwise show no reading, the daemon shows the kept one if it
-came from the same AirPods within the last hour. A `case.json` the daemon
-cannot read or parse restores nothing and logs one line.
+The last case battery percent the AirPods sent is kept in `case.json` beside
+the state file, readable only by its owner, with the AirPods it came from and
+the second it was dated. A steady percent is dated again every ten minutes, so
+that second is at most ten minutes before its last sighting. Worn AirPods do
+not report their case, so when the case would otherwise show no reading, the
+daemon shows the kept one if it came from the same AirPods within the last
+hour, and stops showing it once that hour is up. The advert's ten percent
+nibble never changes `case.json`. A `case.json` the daemon cannot read or
+parse restores nothing and logs one line, and a failed write is tried again
+every two seconds.
 
 ### `do`
 
