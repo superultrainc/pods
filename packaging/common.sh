@@ -89,6 +89,7 @@ stage_desktop_assets() {
 bundle_hashes() {
     local licence
     for licence in licenses/*; do
+        [[ -e $licence ]] || continue
         case $licence in
             licenses/LICENSE|licenses/third-party-licenses.txt) ;;
             *) fail "bundle MANIFEST.sha256: unexpected licence file: $licence" ;;
