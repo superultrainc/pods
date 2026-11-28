@@ -107,13 +107,14 @@ jobs:
           deno-version: 2.9.8
       - if: needs.changes.outputs.plugin == 'true'
         run: |
-          deno test --allow-read tests/model.test.js tests/icons.test.js
+          deno test --allow-read tests/model.test.js tests/icons.test.js tests/plasma_model.test.js
           deno test --allow-read --import-map=tests/gnome_import_map.json tests/gnome_extension.test.js tests/ui_labels.test.js
           extension=packaging/gnome-extension/pods@superwhisper.com
           for script in "$extension"/*.js; do
             node --input-type=module --check < "$script"
           done
           python3 -m json.tool "$extension/metadata.json" > /dev/null
+          python3 -m json.tool packaging/plasma-widget/com.superwhisper.pods/metadata.json > /dev/null
       - if: needs.changes.outputs.packaging == 'true'
         run: |
           sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck zstd

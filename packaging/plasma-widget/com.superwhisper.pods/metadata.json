@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Superwhisper"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "AirPods battery, listening modes, and controls",
+        "Icon": "pods-pro-symbolic",
+        "Id": "com.superwhisper.pods",
+        "License": "MIT",
+        "Name": "Pods",
+        "Version": "1.0.0",
+        "Website": "https://github.com/superultrainc/pods"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

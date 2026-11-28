@@ -1,0 +1,241 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.components as PlasmaComponents3
+import org.kde.kirigami as Kirigami
+import "PodsModel.js" as PodsModel
+
+Item {
+    id: full
+
+    required property var applet
+
+    readonly property var status: full.applet.status
+    readonly property var batteryRows: PodsModel.batteryRows(status)
+    readonly property var modes: PodsModel.availableModes(status)
+    readonly property bool showSwitches: status.connected
+        && (status.supportsConversationalAwareness || status.supportsOneBudANC)
+    readonly property bool showEar: PodsModel.showsEarDetection(status)
+    readonly property var earOptions: PodsModel.earOptions(status.isHeadset)
+    // Waits this long after the slider stops so a drag sends one change, not twenty.
+    readonly property int sliderDelayMs: 180
+
+    Layout.minimumWidth: Kirigami.Units.gridUnit * 16
+    Layout.preferredWidth: Kirigami.Units.gridUnit * 20
+    Layout.minimumHeight: column.implicitHeight + 2 * Kirigami.Units.largeSpacing
+    Layout.preferredHeight: Layout.minimumHeight
+    Layout.maximumHeight: Layout.minimumHeight
+
+    ColumnLayout {
+        id: column
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: Kirigami.Units.largeSpacing
+        spacing: Kirigami.Units.largeSpacing
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            Kirigami.Icon {
+                Layout.preferredWidth: Kirigami.Units.iconSizes.large
+                Layout.preferredHeight: Kirigami.Units.iconSizes.large
+                source: PodsModel.iconName(full.status)
+                fallback: "audio-headphones-symbolic"
+                opacity: full.applet.daemonUp && full.status.connected ? 1 : 0.5
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 3
+                    text: full.applet.daemonUp ? PodsModel.displayName(full.status) : "Pods"
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+
+                PlasmaComponents3.Label {
+                    Layout.fillWidth: true
+                    text: full.applet.subtitle
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    opacity: 0.7
+                }
+            }
+        }
+
+        Kirigami.InlineMessage {
+            id: errorBanner
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            text: PodsModel.inlineMessageText(full.applet.errorText)
+            visible: full.applet.errorText !== ""
+            showCloseButton: true
+            onVisibleChanged: {
+                if (visible) return
+                full.applet.errorText = ""
+                // The close button set visible imperatively, so the next refusal needs the binding back.
+                visible = Qt.binding(() => full.applet.errorText !== "")
+            }
+        }
+
+        PlasmaComponents3.Label {
+            Layout.fillWidth: true
+            visible: !full.applet.daemonUp
+            text: PodsModel.DAEMON_DOWN_GUIDANCE
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+
+        Kirigami.Heading {
+            Layout.fillWidth: true
+            visible: full.batteryRows.length > 0
+            level: 4
+            text: "Battery"
+            textFormat: Text.PlainText
+        }
+
+        Repeater {
+            model: full.batteryRows
+            delegate: BatteryRow {
+                required property var modelData
+                Layout.fillWidth: true
+                entry: modelData
+            }
+        }
+
+        Kirigami.Separator {
+            Layout.fillWidth: true
+            visible: full.batteryRows.length > 0 && (full.modes.length > 0 || full.showSwitches || full.showEar)
+        }
+
+        Kirigami.Heading {
+            Layout.fillWidth: true
+            visible: full.modes.length > 0
+            level: 4
+            text: "Listening mode"
+            textFormat: Text.PlainText
+        }
+
+        Repeater {
+            model: full.modes
+            delegate: ColumnLayout {
+                id: modeRow
+                required property int modelData
+                readonly property bool adaptiveOpen: modelData === PodsModel.NOISE_ADAPTIVE
+                    && full.status.noiseMode === PodsModel.NOISE_ADAPTIVE
+                Layout.fillWidth: true
+                spacing: 0
+
+                PlasmaComponents3.RadioButton {
+                    id: modeButton
+                    Layout.fillWidth: true
+                    text: PodsModel.noiseModeName(modeRow.modelData)
+                    autoExclusive: false
+                    checked: full.status.noiseMode === modeRow.modelData
+                    onToggled: {
+                        full.applet.setMode(modeRow.modelData)
+                        checked = Qt.binding(() => full.status.noiseMode === modeRow.modelData)
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: modeButton.indicator ? modeButton.indicator.width + modeButton.spacing : 0
+                    visible: modeRow.adaptiveOpen
+                    spacing: Kirigami.Units.largeSpacing
+
+                    PlasmaComponents3.Slider {
+                        id: adaptiveSlider
+                        Layout.fillWidth: true
+                        from: 0
+                        to: PodsModel.ADAPTIVE_MAX
+                        // No stepSize: Breeze would draw twenty tick marks; the model snaps instead.
+                        value: full.status.adaptiveNoiseLevel
+                        Accessible.name: "Adaptive noise level"
+                        onMoved: sliderTimer.restart()
+                        onPressedChanged: if (!pressed) sliderTimer.restart()
+
+                        Timer {
+                            id: sliderTimer
+                            interval: full.sliderDelayMs
+                            onTriggered: full.applet.setAdaptive(adaptiveSlider.value)
+                        }
+                    }
+
+                    PlasmaComponents3.Label {
+                        Layout.preferredWidth: sliderMetrics.advanceWidth
+                        horizontalAlignment: Text.AlignRight
+                        text: PodsModel.snapAdaptive(adaptiveSlider.value) + "%"
+                        textFormat: Text.PlainText
+                        font.features: { "tnum": 1 }
+
+                        TextMetrics {
+                            id: sliderMetrics
+                            font.features: { "tnum": 1 }
+                            text: "100%"
+                        }
+                    }
+                }
+            }
+        }
+
+        Kirigami.Separator {
+            Layout.fillWidth: true
+            visible: full.modes.length > 0 && full.showSwitches
+        }
+
+        ToggleRow {
+            Layout.fillWidth: true
+            visible: full.status.connected && full.status.supportsConversationalAwareness
+            title: "Conversation Awareness"
+            caption: "Lower the volume when you start talking"
+            active: full.status.conversationalAwareness
+            onToggled: (enabled) => full.applet.setConversationAwareness(enabled)
+        }
+
+        ToggleRow {
+            Layout.fillWidth: true
+            visible: full.status.connected && full.status.supportsOneBudANC
+            title: "One-Bud ANC"
+            caption: "Keep noise cancellation on with one pod in"
+            active: full.status.oneBudANC
+            onToggled: (enabled) => full.applet.setOneBudAnc(enabled)
+        }
+
+        Kirigami.Separator {
+            Layout.fillWidth: true
+            visible: full.showEar && (full.modes.length > 0 || full.showSwitches)
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: full.showEar
+            spacing: Kirigami.Units.largeSpacing
+
+            PlasmaComponents3.Label {
+                Layout.fillWidth: true
+                text: "Ear detection"
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+            }
+
+            PlasmaComponents3.ComboBox {
+                id: earBox
+                model: full.earOptions
+                textRole: "label"
+                currentIndex: PodsModel.earOptionIndex(full.status.isHeadset, full.status.earDetectionBehavior)
+                Accessible.name: "Ear detection"
+                onActivated: (index) => {
+                    full.applet.setEarDetection(full.earOptions[index].behavior)
+                    currentIndex = Qt.binding(() => PodsModel.earOptionIndex(full.status.isHeadset, full.status.earDetectionBehavior))
+                }
+            }
+        }
+    }
+}
