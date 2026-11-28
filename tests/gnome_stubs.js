@@ -76,6 +76,14 @@ class Container extends SignalEmitter {
     add_child(child) {
         this.children.push(child);
     }
+
+    get_n_children() {
+        return this.children.length;
+    }
+
+    insert_child_at_index(child, index) {
+        this.children.splice(index, 0, child);
+    }
 }
 
 class BoxLayout extends Container {
@@ -100,6 +108,7 @@ class Label extends SignalEmitter {
         super();
         this.text = '';
         this._fg = {red: 255, green: 255, blue: 255};
+        this.clutter_text = {line_wrap: false, ellipsize: 3};
         Object.assign(this, props);
     }
 
@@ -120,7 +129,15 @@ class ButtonActor extends SignalEmitter {
     constructor(props = {}) {
         super();
         this.checked = false;
+        this.toggle_mode = false;
         Object.assign(this, props);
+    }
+
+    // St.Button flips checked in toggle mode before it emits clicked.
+    click() {
+        if (this.toggle_mode)
+            this.checked = !this.checked;
+        this.emit('clicked');
     }
 }
 
@@ -145,6 +162,7 @@ class Menu {
         this.items = [];
         this.closedCount = 0;
         this.box = new Container();
+        this.isOpen = false;
     }
 
     addMenuItem(item) {
@@ -153,6 +171,7 @@ class Menu {
 
     close() {
         this.closedCount++;
+        this.isOpen = false;
     }
 }
 
@@ -168,6 +187,33 @@ export class Button extends Container {
 export class PopupBaseMenuItem extends Container {
     constructor(props = {}) {
         super(props);
+    }
+}
+
+export const Ornament = {NONE: 0, DOT: 1, CHECK: 2, HIDDEN: 3};
+
+export class PopupMenuItem extends Container {
+    constructor(text) {
+        super();
+        this.label = new Label({text});
+        this.ornament = Ornament.NONE;
+        this.add_child(this.label);
+    }
+
+    setOrnament(ornament) {
+        this.ornament = ornament;
+    }
+}
+
+export class PopupSubMenuMenuItem extends Container {
+    constructor(text) {
+        super();
+        this.label = new Label({text});
+        this.menu = new Menu();
+        this.triangleBin = new Container();
+        this.add_child(this.label);
+        this.add_child(new Bin({x_expand: true}));
+        this.add_child(this.triangleBin);
     }
 }
 
@@ -305,6 +351,10 @@ const Clutter = {
     },
 };
 
+const Pango = {
+    EllipsizeMode: {NONE: 0, END: 3},
+};
+
 const GLib = {
     PRIORITY_DEFAULT: 0,
     SOURCE_REMOVE: false,
@@ -328,6 +378,19 @@ const Gio = {
     DBusCallFlags: {NONE: 0},
     Cancellable,
     FileIcon,
+    DBusError: {
+        // Sample input: "GDBus.Error:com.superwhisper.Pods1.Error.NotSupported: These AirPods do not support that."
+        strip_remote_error(error) {
+            const prefix = 'GDBus.Error:';
+            if (!error.message.startsWith(prefix))
+                return false;
+            const end = error.message.indexOf(': ', prefix.length);
+            if (end < 0)
+                return false;
+            error.message = error.message.substring(end + 2);
+            return true;
+        },
+    },
     bus_watch_name(busType, name, flags, onAppeared, onVanished) {
         const id = state.nextWatch++;
         state.watches.set(id, {busType, name, flags, onAppeared, onVanished});
@@ -347,7 +410,7 @@ const St = {
     Button: ButtonActor,
 };
 
-export const gi = {Clutter, Gio, GLib, St};
+export const gi = {Clutter, Gio, GLib, Pango, St};
 
 export function reset() {
     state.nextSignal = 1;

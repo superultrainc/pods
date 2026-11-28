@@ -3,7 +3,21 @@
 }
 
 .pods-panel {
-  spacing: 6px;
+  spacing: 4px;
+}
+
+/* One id and three classes, so it beats the shell's own panel icon padding on 46 to 51. */
+#panel .pods-panel .pods-panel-icon.system-status-icon {
+  padding-right: 0;
+}
+
+.pods-panel-label {
+  font-feature-settings: "tnum";
+}
+
+.pods-low,
+.pods-error {
+  color: #e05a5a;
 }
 
 .pods-header-row {
@@ -24,10 +38,21 @@
 }
 
 .pods-subtitle {
-  font-size: 0.74em;
-  font-weight: bold;
-  letter-spacing: 0.08em;
-  opacity: 0.55;
+  font-size: 0.86em;
+  opacity: 0.62;
+}
+
+.pods-message-row {
+  padding: 0 18px 8px 18px;
+}
+
+.pods-error,
+.pods-guidance {
+  font-size: 0.86em;
+}
+
+.pods-guidance {
+  opacity: 0.68;
 }
 
 .pods-section-row {
@@ -43,9 +68,8 @@
 }
 
 .pods-section-title {
-  font-size: 0.74em;
+  font-size: 0.9em;
   font-weight: bold;
-  letter-spacing: 0.08em;
   opacity: 0.6;
 }
 
@@ -94,8 +118,10 @@
   opacity: 0.58;
 }
 
-.pods-separator {
-  margin: 4px 18px;
+/* Two classes beat the theme's item padding, so the rule starts and ends on the text edge. */
+.popup-separator-menu-item.pods-separator {
+  margin: 4px 0;
+  padding: 0 18px;
 }
 
 .pods-compact-row {
@@ -107,23 +133,16 @@
   padding: 7px 8px;
 }
 
-.pods-row-button:hover,
-.pods-row-button:focus {
+.pods-row-button:hover {
   background-color: rgba(127, 127, 127, 0.16);
 }
 
-.pods-mode-selected {
-  background-color: rgba(127, 127, 127, 0.12);
-}
-
-.pods-mode-selected:hover,
-.pods-mode-selected:focus {
-  background-color: rgba(127, 127, 127, 0.2);
+.pods-row-button:focus {
+  box-shadow: inset 0 0 0 2px rgba(127, 127, 127, 0.85);
 }
 
 .pods-mode-content,
-.pods-toggle-content,
-.pods-ear-content {
+.pods-toggle-content {
   spacing: 10px;
 }
 
@@ -177,11 +196,14 @@
   opacity: 0.58;
 }
 
-.pods-ear-title {
+.popup-menu-item.pods-ear-item {
+  padding-left: 18px;
+  padding-right: 18px;
   font-size: 0.95em;
 }
 
 .pods-ear-value {
-  font-size: 0.86em;
+  margin-right: 6px;
+  font-size: 0.9em;
   opacity: 0.62;
 }

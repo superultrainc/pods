@@ -51,7 +51,7 @@ function enableExtension() {
     return ext;
 }
 
-Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, 3-state ear detection, teardown', () => {
+Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, ear detection submenu, refusal banner, teardown', () => {
     const ext = enableExtension();
     assertEq(harness.state.watches.size, 1, 'bus watch count');
     assert(!ext._indicator.visible, 'indicator starts hidden');
@@ -68,7 +68,9 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, 3-stat
     assertEq(ext._panelIcon.gicon.file.name, 'pods-pro-symbolic.svg', 'pro icon');
     assertEq(ext._percentage.text, '18%', 'lowest bud percentage');
     assertEq(ext._device.text, 'AirPods Pro 2', 'model name preferred in header');
-    assertEq(ext._connection.text, 'CONNECTED', 'connected subtitle');
+    assertEq(ext._connection.text, 'Noise Cancellation', 'subtitle names the active listening mode');
+    assert(ext._percentage.has_style_class_name('pods-low'), 'top-bar percentage turns low at 18%');
+    assertEq(ext._percentage.opacity, 255, 'connected top-bar percentage at full opacity');
     assert(ext._modeHeader.visible, 'mode header visible');
     assertEq(ext._modes.map(m => [m.text.text, m.row.visible, m.check.visible]), [
         ['Off', true, false],
@@ -87,6 +89,9 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, 3-stat
     assertEq(leftRow.fill.style, 'background-color: rgba(255, 255, 255, 0.88);', 'dark theme foreground fill');
     assert(rightRow.fill.has_style_class_name('pods-meter-low'), 'right <=20% gets low class');
     assertEq(rightRow.fill.style, null, 'low battery uses CSS red class instead of inline foreground');
+    assert(rightRow.percent.has_style_class_name('pods-low'), 'popup percentage turns low with the meter');
+    assert(!leftRow.percent.has_style_class_name('pods-low'), 'healthy popup percentage stays neutral');
+    assert(!caseRow.percent.has_style_class_name('pods-low'), 'charging case stays neutral');
     assertEq(caseRow.meta.text, 'Charging', 'case charging meta');
 
     // Theme switch to light foreground updates battery fill dynamically.
@@ -94,8 +99,31 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, 3-stat
     ext._device.emit('style-changed');
     assertEq(leftRow.fill.style, 'background-color: rgba(46, 52, 54, 0.88);', 'light theme foreground fill');
 
+    // Mode rows are toggle buttons with a name and the checked state only on the active mode.
+    assertEq(ext._modes.map(m => [m.button.accessible_name, m.button.toggle_mode, m.button.checked]), [
+        ['Off', true, false],
+        ['Transparency', true, false],
+        ['Adaptive', true, false],
+        ['Noise Cancellation', true, true],
+    ], 'mode accessibility');
+    assertEq(ext._switches.map(sw => [sw.button.accessible_name, sw.button.toggle_mode, sw.button.checked]), [
+        ['Conversation Awareness', true, false],
+        ['One-Bud ANC', true, false],
+    ], 'switch accessibility');
+    assert(!ext._modes[3].text.has_style_class_name('pods-mode-selected'), 'no selection fill class');
+
+    // Clicking the active radio again leaves it checked.
+    ext._modes[3].button.click();
+    assert(ext._modes[3].button.checked, 'active radio stays checked after a repeat click');
+    assertEq(harness.state.calls.at(-1).args, ['anc'], 'repeat click resends anc');
+
+    // The Adaptive slider row sits directly under the Adaptive mode row.
+    const items = ext._indicator.menu.items;
+    assertEq(items.indexOf(ext._adaptiveRow), items.indexOf(ext._modes[2].row) + 1, 'slider under Adaptive');
+    assertEq(items.indexOf(ext._modes[3].row), items.indexOf(ext._adaptiveRow) + 1, 'ANC after the slider');
+
     // Clicking Adaptive sends SetNoiseMode("adaptive").
-    ext._modes[2].button.emit('clicked');
+    ext._modes[2].button.click();
     const modeCall = harness.state.calls.at(-1);
     assertEq(modeCall.iface, 'com.superwhisper.Pods1', 'SetNoiseMode iface');
     assertEq(modeCall.method, 'SetNoiseMode', 'SetNoiseMode method');
@@ -106,6 +134,8 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, 3-stat
     // Daemon emits PropertiesChanged with noise_mode = 3 (Adaptive).
     harness.emitStatus(makeStatus({noise_mode: 3, adaptive_noise_level: 50}));
     assert(ext._adaptiveRow.visible, 'Adaptive slider visible in Adaptive mode');
+    assertEq(ext._connection.text, 'Adaptive', 'subtitle follows the mode');
+    assertEq(ext._modes.map(m => m.button.checked), [false, false, true, false], 'checked follows the mode');
     assertEq(ext._adaptivePercent.text, '50%', 'initial Adaptive percent');
     assertEq(ext._slider.value, 0.5, 'initial slider value');
 
@@ -141,40 +171,83 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, 3-stat
     assertEq(debounceCall.method, 'SetAdaptiveLevel', 'debounced method');
     assertEq(debounceCall.args, [30], 'debounced level');
 
+    // Off-grid values snap to 5 percent in the label and on the wire.
+    ext._slider.value = 0.37;
+    assertEq(ext._adaptivePercent.text, '35%', 'label snaps down to 35');
+    harness.runTimers();
+    assertEq(harness.state.calls.at(-1).args, [35], '37 sends 35');
+    ext._slider.value = 0.38;
+    assertEq(ext._adaptivePercent.text, '40%', 'label snaps up to 40');
+    harness.runTimers();
+    assertEq(harness.state.calls.at(-1).args, [40], '38 sends 40');
+    ext._slider.emit('drag-begin');
+    ext._slider.value = 1.02;
+    ext._slider.emit('drag-end');
+    assertEq(harness.state.calls.at(-1).args, [100], 'snap clamps at 100');
+
     // Feature toggles and 3-state ear detection cycle.
     const [caSwitch, oneBudSwitch] = ext._switches;
-    caSwitch.button.emit('clicked');
+    caSwitch.button.click();
     assertEq(harness.state.calls.at(-1).method, 'SetConversationalAwareness', 'CA method');
     assertEq(harness.state.calls.at(-1).args, [true], 'CA arg');
+    assert(caSwitch.button.checked && caSwitch.toggle.state, 'CA checked and switch on optimistically');
 
+    // Ear detection is an inline submenu of three checkable choices, the active one in the row.
+    assertEq(ext._earItem.label.text, 'Ear detection', 'ear submenu title');
+    assertEq(ext._earItem.children.at(-2), ext._earValue, 'value sits just before the triangle');
+    assertEq(ext._earItem.menu.items, ext._earChoices, 'three choices live in the submenu');
+    assertEq(ext._earChoices.map(item => item.label.text),
+        ['Pause when one is out', 'Pause when both are out', 'Never pause'], 'ear choice labels');
     assertEq(ext._earValue.text, 'Pause when one is out', 'ear 0 label');
-    ext._earButton.emit('clicked');
-    assertEq(harness.state.calls.at(-1).method, 'SetEarDetection', 'Ear method');
-    assertEq(harness.state.calls.at(-1).args, ['both'], 'Ear cycles 0 -> both');
-    harness.emitStatus(makeStatus({ear_detection_behavior: 1}));
-    assertEq(ext._earValue.text, 'Pause when both are out', 'ear 1 label');
-    ext._earButton.emit('clicked');
-    assertEq(harness.state.calls.at(-1).args, ['off'], 'Ear cycles 1 -> off');
-    harness.emitStatus(makeStatus({ear_detection_behavior: 2}));
-    assertEq(ext._earValue.text, 'Never pause', 'ear 2 label');
-    ext._earButton.emit('clicked');
-    assertEq(harness.state.calls.at(-1).args, ['one'], 'Ear cycles 2 -> one');
+    assertEq(ext._earChoices.map(item => item.ornament), [2, 0, 0], 'check on ear 0');
+    for (const [index, word, behavior, label] of [
+        [1, 'both', 1, 'Pause when both are out'],
+        [2, 'off', 2, 'Never pause'],
+        [0, 'one', 0, 'Pause when one is out'],
+    ]) {
+        ext._earChoices[index].emit('activate');
+        assertEq(harness.state.calls.at(-1).method, 'SetEarDetection', 'Ear method');
+        assertEq(harness.state.calls.at(-1).args, [word], `ear choice ${index} sends ${word}`);
+        harness.emitStatus(makeStatus({ear_detection_behavior: behavior}));
+        assertEq(ext._earValue.text, label, `ear ${behavior} label`);
+        assertEq(ext._earChoices.map(item => item.ornament === 2), [0, 1, 2].map(i => i === behavior),
+            `check follows ear ${behavior}`);
+    }
 
-    oneBudSwitch.button.emit('clicked');
+    oneBudSwitch.button.click();
     assertEq(harness.state.calls.at(-1).method, 'SetOneBudAnc', 'One-Bud method');
     assertEq(harness.state.calls.at(-1).args, [true], 'One-Bud arg');
 
-    // Failed setter re-renders authoritative daemon state (reverting optimistic toggle).
+    // Failed setter re-renders authoritative daemon state and shows a one-sentence banner.
+    assert(!ext._errorRow.visible, 'no banner before a refusal');
+    const timersBeforeRefusal = harness.state.timers.size;
     const prevError = console.error;
     console.error = () => {};
     try {
-        harness.rejectCall(harness.state.calls.at(-1), 'refused');
+        harness.rejectCall(harness.state.calls.at(-1),
+            'GDBus.Error:com.superwhisper.Pods1.Error.NotSupported: These AirPods do not support that.\nValues: on, off');
     } finally {
         console.error = prevError;
     }
     assertEq(oneBudSwitch.toggle.state, false, 'failed setter reverts switch to last daemon status');
+    assertEq(oneBudSwitch.button.checked, false, 'failed setter reverts accessible state');
+    assert(ext._errorRow.visible, 'banner shown on refusal');
+    assertEq(ext._errorLabel.text, 'These AirPods do not support that.', 'banner is the stripped first sentence');
+    assertEq(ext._errorLabel.clutter_text.line_wrap, true, 'banner wraps');
+    assertEq(harness.state.timers.size, timersBeforeRefusal + 1, 'banner arms one clear timer');
+    const errorTimer = [...harness.state.timers.values()].at(-1);
+    assertEq(errorTimer.delayMs, 5000, 'banner clears after 5 s');
+    ext._switches[0].button.click();
+    console.error = () => {};
+    try {
+        harness.rejectCall(harness.state.calls.at(-1), 'x'.repeat(200));
+    } finally {
+        console.error = prevError;
+    }
+    assertEq(harness.state.timers.size, timersBeforeRefusal + 1, 'second refusal replaces the timer');
+    assertEq(ext._errorLabel.text, `${'x'.repeat(137)}…`, 'long refusal elided');
 
-    // Full teardown leaves zero watches, subscriptions, timers, signals, or actor refs.
+    // Full teardown with the banner timer pending leaves zero watches, subscriptions, timers, signals, or actor refs.
     const indicator = ext._indicator;
     ext.disable();
     assert(indicator.destroyed, 'indicator destroyed');
@@ -217,7 +290,8 @@ Deno.test('Plain AirPods hide noise modes (including Off), Max uses Headphones r
     assert(ext._modes.every(m => !m.row.visible), 'plain buds hide all mode rows including Off');
     assert(!ext._adaptiveRow.visible, 'plain buds hide Adaptive row');
     assert(ext._switches.every(s => !s.row.visible), 'plain buds hide Pro switches');
-    assert(ext._earRow.visible, 'plain buds keep Ear detection row');
+    assert(ext._earItem.visible, 'plain buds keep Ear detection row');
+    assertEq(ext._connection.text, 'Connected', 'no listening modes reads Connected');
 
     // AirPods Max uses headset icon and Headphones battery row with flush-left meter.
     harness.emitStatus(makeStatus({
@@ -262,7 +336,7 @@ Deno.test('Plain AirPods hide noise modes (including Off), Max uses Headphones r
     assertEq(headsetRow.fill.width, 17, 'charging headset fill width (15% of 112)');
     assert(!headsetRow.fill.has_style_class_name('pods-meter-low'), 'charging headset suppresses low-battery class');
 
-    // Disconnected with case battery stays visible as NOT CONNECTED with lid state and controls hidden.
+    // Disconnected with case battery stays visible as Not connected with lid state and controls hidden.
     harness.emitStatus(makeStatus({
         connected: false,
         lid_state: 1,
@@ -272,10 +346,16 @@ Deno.test('Plain AirPods hide noise modes (including Off), Max uses Headphones r
         headset: {available: false, level: 0, charging: false},
     }));
     assert(ext._indicator.visible, 'away with case battery remains visible');
-    assertEq(ext._connection.text, 'NOT CONNECTED', 'away subtitle');
+    assertEq(ext._connection.text, 'Not connected', 'away subtitle');
     assertEq(ext._headerIcon.opacity, 120, 'dimmed icon when away');
+    assertEq(ext._panelIcon.opacity, 150, 'dimmed panel icon when away');
     assertEq(ext._batteries.find(b => b.key === 'case').meta.text, 'Closed', 'lid closed meta');
-    assert(!ext._modeHeader.visible && !ext._adaptiveRow.visible && !ext._earRow.visible, 'controls hidden when away');
+    assert(!ext._modeHeader.visible && !ext._adaptiveRow.visible && !ext._earItem.visible, 'controls hidden when away');
+
+    // Away with bud adverts dims the top-bar percentage together with the icon.
+    harness.emitStatus(makeStatus({connected: false, left: {available: true, level: 97, charging: false, in_ear: false}}));
+    assertEq(ext._percentage.text, '18%', 'away percentage still shown');
+    assertEq(ext._percentage.opacity, 150, 'away percentage dimmed with the icon');
 
     // Disconnected with no available batteries hides indicator.
     harness.emitStatus(makeStatus({
@@ -297,12 +377,105 @@ Deno.test('Plain AirPods hide noise modes (including Off), Max uses Headphones r
     }
     assert(!ext._indicator.visible, 'unsupported schema hides indicator');
 
-    // Owner vanish hides indicator and unsubscribes.
+    // Owner vanish shows the daemon-down state and unsubscribes.
     harness.emitStatus(makeStatus());
     assert(ext._indicator.visible, 'visible before vanish');
     harness.vanish();
-    assert(!ext._indicator.visible, 'hidden after owner vanish');
+    assert(ext._indicator.visible, 'daemon down stays visible');
+    assertEq(ext._connection.text, 'Pods is not running', 'daemon down subtitle');
     assertEq(harness.state.subscriptions.size, 0, 'signal unsubscribed on vanish');
 
     ext.disable();
+});
+
+Deno.test('Daemon down shows a dimmed mark and guidance, then gives way to live status', () => {
+    const ext = enableExtension();
+    assert(!ext._indicator.visible, 'hidden until the bus watch reports');
+    harness.vanish();
+    assert(ext._indicator.visible, 'daemon down is shown, not hidden');
+    assertEq(ext._panelIcon.gicon.file.name, 'pods-buds-symbolic.svg', 'default mark');
+    assertEq(ext._panelIcon.opacity, 150, 'dimmed mark');
+    assert(!ext._percentage.visible, 'no percentage while the daemon is down');
+    assertEq(ext._device.text, 'AirPods', 'default title');
+    assertEq(ext._connection.text, 'Pods is not running', 'daemon down subtitle');
+    assert(ext._downRow.visible, 'guidance row visible');
+    assertEq(ext._downRow.children[0].text, 'Start the pods daemon to see battery and listening controls.',
+        'guidance copy');
+    assert(!ext._batterySection.visible && !ext._modeHeader.visible && !ext._earItem.visible,
+        'every control hidden while down');
+    assert(ext._modes.every(m => !m.row.visible) && ext._switches.every(sw => !sw.row.visible), 'rows hidden');
+    assert(!ext._batterySep.visible && !ext._switchSep.visible && !ext._earSep.visible, 'separators hidden');
+
+    // Clicking a hidden control while down sends nothing.
+    ext._modes[0].button.click();
+    assertEq(harness.state.calls.length, 0, 'no call without an owner');
+
+    harness.appear(':1.92');
+    assert(!ext._indicator.visible, 'hidden while waiting for the first status');
+    harness.resolveGet(harness.state.calls[0], makeStatus());
+    assert(ext._indicator.visible && !ext._downRow.visible, 'live status replaces the guidance');
+    assertEq(ext._panelIcon.opacity, 255, 'mark at full opacity when connected');
+    assert(ext._percentage.visible, 'percentage back');
+
+    // Daemon up with nothing to show still self-hides.
+    harness.emitStatus(makeStatus({
+        connected: false,
+        left: {available: false, level: 0, charging: false, in_ear: false},
+        right: {available: false, level: 0, charging: false, in_ear: false},
+        case: {available: false, level: 0, charging: false},
+    }));
+    assert(!ext._indicator.visible, 'running daemon with no AirPods self-hides');
+
+    // A refusal banner pending at vanish is cleared with its timer.
+    harness.emitStatus(makeStatus());
+    ext._switches[1].button.click();
+    const prevError = console.error;
+    console.error = () => {};
+    try {
+        harness.rejectCall(harness.state.calls.at(-1), 'GDBus.Error:org.freedesktop.DBus.Error.NoReply: Timeout was reached');
+    } finally {
+        console.error = prevError;
+    }
+    assertEq(ext._errorLabel.text, 'Timeout was reached', 'remote prefix stripped');
+    harness.vanish();
+    assert(!ext._errorRow.visible, 'banner cleared when the daemon goes away');
+    assertEq(harness.state.timers.size, 0, 'banner timer cleared on vanish');
+
+    // The banner clears itself after its timer fires.
+    harness.appear(':1.93');
+    harness.resolveGet(harness.state.calls.at(-1), makeStatus());
+    ext._switches[1].button.click();
+    console.error = () => {};
+    try {
+        harness.rejectCall(harness.state.calls.at(-1), '');
+    } finally {
+        console.error = prevError;
+    }
+    assertEq(ext._errorLabel.text, 'Pods refused the change.', 'empty refusal gets a sentence');
+    harness.runTimers();
+    assert(!ext._errorRow.visible, 'banner auto-clears');
+
+    // Headset low battery turns the top-bar label red; charging does not.
+    harness.emitStatus(makeStatus({
+        is_headset: true,
+        is_pro_series: false,
+        headset: {available: true, level: 12, charging: false},
+    }));
+    assert(ext._percentage.has_style_class_name('pods-low'), 'low headset top-bar red');
+    harness.emitStatus(makeStatus({
+        is_headset: true,
+        is_pro_series: false,
+        headset: {available: true, level: 12, charging: true},
+    }));
+    assert(!ext._percentage.has_style_class_name('pods-low'), 'charging headset top-bar neutral');
+
+    const indicator = ext._indicator;
+    ext.disable();
+    assert(indicator.destroyed, 'indicator destroyed');
+    assertEq(harness.state.timers.size, 0, 'timers cleared on disable');
+    assertEq(harness.connectedSignalCount(), 0, 'all actor signals disconnected on disable');
+    for (const [key, value] of Object.entries(ext)) {
+        if (key.startsWith('_'))
+            assert(value === null || value === 0 || value === false, `leaked field ${key} after disable`);
+    }
 });

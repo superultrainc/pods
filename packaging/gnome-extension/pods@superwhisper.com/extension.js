@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -14,14 +15,22 @@ const PODS = 'com.superwhisper.Pods1';
 const PROPERTIES = 'org.freedesktop.DBus.Properties';
 const REPLY_TIMEOUT_MS = 5000;
 const SLIDER_DELAY_MS = 180;
+const ERROR_CLEAR_MS = 5000;
+const ADAPTIVE_STEP_PERCENT = 5;
+const MAX_ERROR_CHARS = 140;
+const ELIDED_ERROR_CHARS = 137;
 const METER_WIDTH = 148;
 const HEADSET_METER_WIDTH = 180;
 const HEADSET_CHARGING_METER_WIDTH = 112;
 const LOW_BATTERY_PERCENT = 20;
+const FULL_OPACITY = 255;
+const PANEL_DIM_OPACITY = 150;
+const HEADER_DIM_OPACITY = 120;
+const ADAPTIVE_MODE = 3;
 const MODES = [
     ['Off', 'off', 'supports_noise_off', 0],
     ['Transparency', 'transparency', 'supports_noise_control', 2],
-    ['Adaptive', 'adaptive', 'supports_adaptive', 3],
+    ['Adaptive', 'adaptive', 'supports_adaptive', ADAPTIVE_MODE],
     ['Noise Cancellation', 'anc', 'supports_noise_control', 1],
 ];
 const BATTERIES = [
@@ -36,12 +45,23 @@ const EAR_MODES = [
     ['Never pause', 'off'],
 ];
 const LID_LABELS = ['Open', 'Closed'];
+const DEFAULT_NAME = 'AirPods';
+const DAEMON_DOWN_TEXT = 'Pods is not running';
+const DAEMON_DOWN_GUIDANCE = 'Start the pods daemon to see battery and listening controls.';
+const REFUSED_TEXT = 'Pods refused the change.';
 
 function vbox(props = {}) {
     return new St.BoxLayout({
         layout_manager: new Clutter.BoxLayout({orientation: Clutter.Orientation.VERTICAL}),
         ...props,
     });
+}
+
+function wrappedLabel(props) {
+    const label = new St.Label(props);
+    label.clutter_text.line_wrap = true;
+    label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+    return label;
 }
 
 function podMeta(key, cell, lidState) {
@@ -54,6 +74,38 @@ function podMeta(key, cell, lidState) {
     return '';
 }
 
+function isLow(cell) {
+    return cell.level <= LOW_BATTERY_PERCENT && !cell.charging;
+}
+
+function setClass(actor, name, on) {
+    if (on)
+        actor.add_style_class_name(name);
+    else
+        actor.remove_style_class_name(name);
+}
+
+// The native slider is continuous; every surface steps the adaptive level by 5.
+function snapPercent(fraction) {
+    const percent = Math.round(fraction * 100 / ADAPTIVE_STEP_PERCENT) * ADAPTIVE_STEP_PERCENT;
+    return Math.max(0, Math.min(100, percent));
+}
+
+// Sample input: "These AirPods do not support that.\nValues: off, anc" after the remote prefix is stripped.
+function oneSentence(text) {
+    const value = String(text || '').split('\n')[0].replace(/\s+/g, ' ').trim();
+    if (value.length === 0)
+        return REFUSED_TEXT;
+    return value.length > MAX_ERROR_CHARS ? `${value.substring(0, ELIDED_ERROR_CHARS)}…` : value;
+}
+
+function subtitleFor(state) {
+    if (!state.connected)
+        return 'Not connected';
+    const mode = MODES.find(entry => entry[3] === state.noise_mode);
+    return state.supports_noise_control && mode ? mode[0] : 'Connected';
+}
+
 export default class PodsExtension extends Extension {
     enable() {
         this._signals = [];
@@ -63,8 +115,8 @@ export default class PodsExtension extends Extension {
         this._icons = {};
         for (const variant of ['buds', 'pro', 'max'])
             this._icons[variant] = new Gio.FileIcon({file: this.dir.get_child(`pods-${variant}-symbolic.svg`)});
-        this._panelIcon = new St.Icon({style_class: 'system-status-icon'});
-        this._percentage = new St.Label({y_align: Clutter.ActorAlign.CENTER});
+        this._panelIcon = new St.Icon({style_class: 'system-status-icon pods-panel-icon', gicon: this._icons.buds});
+        this._percentage = new St.Label({style_class: 'pods-panel-label', y_align: Clutter.ActorAlign.CENTER});
         const panelBox = new St.BoxLayout({style_class: 'pods-panel'});
         panelBox.add_child(this._panelIcon);
         panelBox.add_child(this._percentage);
@@ -77,13 +129,14 @@ export default class PodsExtension extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._indicator);
 
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, BUS_NAME, Gio.BusNameWatcherFlags.NONE,
-            (bus, _name, owner) => this._appeared(bus, owner), () => this._clearOwner());
+            (bus, _name, owner) => this._appeared(bus, owner), () => this._vanished());
     }
 
     disable() {
         Gio.bus_unwatch_name(this._watch);
         this._watch = 0;
         this._clearOwner();
+        this._clearError();
         this._rendering = false;
         for (const [actor, id] of this._signals)
             actor.disconnect(id);
@@ -99,18 +152,20 @@ export default class PodsExtension extends Extension {
         this._headerIcon = null;
         this._device = null;
         this._connection = null;
+        this._errorRow = null;
+        this._errorLabel = null;
+        this._downRow = null;
         this._batterySection = null;
         this._batterySep = null;
         this._modeHeader = null;
-        this._modeRows = null;
         this._adaptiveRow = null;
         this._adaptivePercent = null;
         this._slider = null;
         this._switchSep = null;
         this._earSep = null;
-        this._earButton = null;
-        this._earRow = null;
+        this._earItem = null;
         this._earValue = null;
+        this._earChoices = null;
     }
 
     _connect(actor, signal, callback) {
@@ -139,7 +194,7 @@ export default class PodsExtension extends Extension {
 
     _buildMenu() {
         const header = new St.BoxLayout({style_class: 'pods-header'});
-        this._headerIcon = new St.Icon({icon_size: 36, style_class: 'pods-hero-icon'});
+        this._headerIcon = new St.Icon({icon_size: 36, style_class: 'pods-hero-icon', gicon: this._icons.buds});
         this._device = new St.Label({style_class: 'pods-device'});
         this._connection = new St.Label({style_class: 'pods-subtitle'});
         const details = vbox({
@@ -153,8 +208,31 @@ export default class PodsExtension extends Extension {
         header.add_child(details);
         this._row(header, 'pods-header-row');
 
+        this._errorLabel = wrappedLabel({style_class: 'pods-error'});
+        this._errorRow = this._row(this._errorLabel, 'pods-message-row');
+        this._errorRow.hide();
+        this._downRow = this._row(wrappedLabel({text: DAEMON_DOWN_GUIDANCE, style_class: 'pods-guidance'}),
+            'pods-message-row');
+        this._downRow.hide();
+
+        this._buildBatteries();
+        this._buildModes();
+        this._switchSep = this._separator();
+        this._switches = [
+            this._switch('Conversation Awareness', 'Lower the volume when you start talking',
+                'conversational_awareness', 'supports_conversational_awareness',
+                enabled => this._set('SetConversationalAwareness', '(b)', enabled)),
+            this._switch('One-Bud ANC', 'Keep noise cancellation on with one pod in',
+                'one_bud_anc_mode', 'supports_one_bud_anc',
+                enabled => this._set('SetOneBudAnc', '(b)', enabled)),
+        ];
+        this._earSep = this._separator();
+        this._buildEarDetection();
+    }
+
+    _buildBatteries() {
         const batteryBox = vbox({style_class: 'pods-section'});
-        batteryBox.add_child(new St.Label({text: 'BATTERY', style_class: 'pods-section-title'}));
+        batteryBox.add_child(new St.Label({text: 'Battery', style_class: 'pods-section-title'}));
         this._batteries = BATTERIES.map(([key, label]) => {
             const line = new St.BoxLayout({style_class: 'pods-battery-row', y_align: Clutter.ActorAlign.CENTER});
             const name = new St.Label({
@@ -180,10 +258,11 @@ export default class PodsExtension extends Extension {
         });
         this._batterySection = this._row(batteryBox, 'pods-section-row');
         this._batterySep = this._separator();
+    }
 
-        const modeHeading = new St.Label({text: 'LISTENING MODE', style_class: 'pods-section-title'});
+    _buildModes() {
+        const modeHeading = new St.Label({text: 'Listening mode', style_class: 'pods-section-title'});
         this._modeHeader = this._row(modeHeading, 'pods-section-head-row');
-        this._modeRows = [];
         this._modes = MODES.map(([label, word, capability, value]) => {
             const content = new St.BoxLayout({style_class: 'pods-mode-content', x_expand: true});
             const text = new St.Label({
@@ -202,15 +281,24 @@ export default class PodsExtension extends Extension {
             const button = new St.Button({
                 child: content,
                 style_class: 'pods-row-button',
+                accessible_name: label,
+                toggle_mode: true,
                 can_focus: true,
                 x_expand: true,
             });
-            this._connect(button, 'clicked', () => this._set('SetNoiseMode', '(s)', word));
+            // Toggle mode flips checked before clicked; a mode row is a radio, so it stays checked.
+            this._connect(button, 'clicked', () => {
+                button.checked = true;
+                this._set('SetNoiseMode', '(s)', word);
+            });
             const row = this._row(button, 'pods-compact-row');
-            this._modeRows.push(row);
+            if (value === ADAPTIVE_MODE)
+                this._buildAdaptive();
             return {row, button, text, check, capability, value};
         });
+    }
 
+    _buildAdaptive() {
         const adaptive = vbox({style_class: 'pods-adaptive-box'});
         const adaptiveHead = new St.BoxLayout({style_class: 'pods-adaptive-head'});
         adaptiveHead.add_child(new St.Label({
@@ -248,45 +336,21 @@ export default class PodsExtension extends Extension {
         adaptive.add_child(adaptiveHead);
         adaptive.add_child(this._slider);
         this._adaptiveRow = this._row(adaptive, 'pods-adaptive-row');
+    }
 
-        this._switchSep = this._separator();
-        this._switches = [
-            this._switch('Conversation Awareness', 'Lower the volume when you start talking',
-                'conversational_awareness', 'supports_conversational_awareness',
-                enabled => this._set('SetConversationalAwareness', '(b)', enabled)),
-            this._switch('One-Bud ANC', 'Keep noise cancellation on with one pod in',
-                'one_bud_anc_mode', 'supports_one_bud_anc',
-                enabled => this._set('SetOneBudAnc', '(b)', enabled)),
-        ];
-
-        this._earSep = this._separator();
-        const earContent = new St.BoxLayout({style_class: 'pods-ear-content', x_expand: true});
-        earContent.add_child(new St.Label({
-            text: 'Ear detection',
-            style_class: 'pods-ear-title',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        }));
-        this._earValue = new St.Label({
-            style_class: 'pods-ear-value',
-            y_align: Clutter.ActorAlign.CENTER,
+    _buildEarDetection() {
+        this._earItem = new PopupMenu.PopupSubMenuMenuItem('Ear detection');
+        this._earItem.add_style_class_name('pods-ear-item');
+        this._earValue = new St.Label({style_class: 'pods-ear-value', y_align: Clutter.ActorAlign.CENTER});
+        // The expand triangle is the last child; the value sits just before it, right-aligned.
+        this._earItem.insert_child_at_index(this._earValue, this._earItem.get_n_children() - 1);
+        this._earChoices = EAR_MODES.map(([label, word]) => {
+            const item = new PopupMenu.PopupMenuItem(label);
+            this._connect(item, 'activate', () => this._set('SetEarDetection', '(s)', word));
+            this._earItem.menu.addMenuItem(item);
+            return item;
         });
-        earContent.add_child(this._earValue);
-        const earButton = new St.Button({
-            child: earContent,
-            style_class: 'pods-row-button',
-            can_focus: true,
-            x_expand: true,
-        });
-        this._connect(earButton, 'clicked', () => {
-            const current = Number.isInteger(this._status?.ear_detection_behavior)
-                ? this._status.ear_detection_behavior
-                : 0;
-            const next = (current + 1) % EAR_MODES.length;
-            this._set('SetEarDetection', '(s)', EAR_MODES[next][1]);
-        });
-        this._earButton = earButton;
-        this._earRow = this._row(earButton, 'pods-compact-row');
+        this._indicator.menu.addMenuItem(this._earItem);
     }
 
     _switch(title, caption, key, capability, action) {
@@ -301,12 +365,15 @@ export default class PodsExtension extends Extension {
         const button = new St.Button({
             child: box,
             style_class: 'pods-row-button pods-toggle-button',
+            accessible_name: title,
+            toggle_mode: true,
             can_focus: true,
             x_expand: true,
         });
         this._connect(button, 'clicked', () => {
             const next = !toggle.state;
             toggle.state = next;
+            button.checked = next;
             action(next);
         });
         const row = this._row(button, 'pods-compact-row');
@@ -320,12 +387,30 @@ export default class PodsExtension extends Extension {
     }
 
     _showSlider() {
-        this._adaptivePercent.text = `${Math.round(this._slider.value * 100)}%`;
+        this._adaptivePercent.text = `${snapPercent(this._slider.value)}%`;
     }
 
     _sendSlider() {
         if (this._adaptiveRow.visible)
-            this._set('SetAdaptiveLevel', '(y)', Math.round(this._slider.value * 100));
+            this._set('SetAdaptiveLevel', '(y)', snapPercent(this._slider.value));
+    }
+
+    _showError(message) {
+        this._clearError();
+        this._errorLabel.text = oneSentence(message);
+        this._errorRow.show();
+        this._errorTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ERROR_CLEAR_MS, () => {
+            this._errorTimer = 0;
+            this._errorRow.hide();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _clearError() {
+        if (this._errorTimer)
+            GLib.source_remove(this._errorTimer);
+        this._errorTimer = 0;
+        this._errorRow?.hide();
     }
 
     _clearOwner() {
@@ -338,6 +423,12 @@ export default class PodsExtension extends Extension {
         this._owner = null;
         this._indicator.menu.close();
         this._indicator.hide();
+    }
+
+    _vanished() {
+        this._clearOwner();
+        this._clearError();
+        this._showDaemonDown();
     }
 
     _appeared(bus, name) {
@@ -373,11 +464,18 @@ export default class PodsExtension extends Extension {
                 } catch (error) {
                     if (this._owner === owner) {
                         console.error(`Pods: ${method}: ${error.message}`);
-                        if (iface === PODS && this._status)
-                            this._render(this._status);
+                        if (iface === PODS)
+                            this._refused(error);
                     }
                 }
             });
+    }
+
+    _refused(error) {
+        Gio.DBusError.strip_remote_error(error);
+        this._showError(error.message);
+        if (this._status)
+            this._render(this._status);
     }
 
     _set(method, signature, value) {
@@ -406,6 +504,17 @@ export default class PodsExtension extends Extension {
         return fg ? `background-color: rgba(${fg.red}, ${fg.green}, ${fg.blue}, 0.88);` : null;
     }
 
+    _showDaemonDown() {
+        this._indicator.show();
+        this._panelIcon.opacity = PANEL_DIM_OPACITY;
+        this._headerIcon.opacity = HEADER_DIM_OPACITY;
+        this._percentage.visible = false;
+        this._device.text = DEFAULT_NAME;
+        this._connection.text = DAEMON_DOWN_TEXT;
+        this._downRow.show();
+        this._renderRows({}, false);
+    }
+
     _render(state) {
         const available = BATTERIES.some(([key]) => state[key]?.available);
         this._indicator.visible = state.connected || available;
@@ -413,46 +522,51 @@ export default class PodsExtension extends Extension {
             this._indicator.menu.close();
             return;
         }
+        this._downRow.hide();
         const variant = state.is_headset ? 'max' : state.is_pro_series ? 'pro' : 'buds';
         this._panelIcon.gicon = this._headerIcon.gicon = this._icons[variant];
-        this._panelIcon.opacity = state.connected ? 255 : 150;
-        this._headerIcon.opacity = state.connected ? 255 : 120;
+        this._panelIcon.opacity = state.connected ? FULL_OPACITY : PANEL_DIM_OPACITY;
+        this._headerIcon.opacity = state.connected ? FULL_OPACITY : HEADER_DIM_OPACITY;
         const buds = (state.is_headset ? [state.headset] : [state.left, state.right])
             .filter(cell => cell?.available);
         this._percentage.visible = buds.length > 0;
         this._percentage.text = buds.length > 0 ? `${Math.min(...buds.map(cell => cell.level))}%` : '';
-        this._device.text = state.model_name || state.device_name || 'AirPods';
-        this._connection.text = state.connected ? 'CONNECTED' : 'NOT CONNECTED';
+        this._percentage.opacity = state.connected ? FULL_OPACITY : PANEL_DIM_OPACITY;
+        setClass(this._percentage, 'pods-low', buds.some(isLow));
+        this._device.text = state.model_name || state.device_name || DEFAULT_NAME;
+        this._connection.text = subtitleFor(state);
+        this._renderRows(state, available);
+    }
 
+    _renderBatteries(state, available) {
         this._batterySection.visible = available;
         const fillStyle = this._meterFillStyle();
         for (const {key, line, track, fill, percent, meta} of this._batteries) {
             const cell = state[key];
             const show = state.is_headset ? key === 'headset' && !!cell?.available : key !== 'headset' && !!cell?.available;
             line.visible = show;
-            if (show) {
-                const level = Math.max(0, Math.min(100, cell.level));
-                const metaText = podMeta(key, cell, state.lid_state);
-                const showMeta = key !== 'headset' || metaText.length > 0;
-                const width = key === 'headset'
-                    ? (showMeta ? HEADSET_CHARGING_METER_WIDTH : HEADSET_METER_WIDTH)
-                    : METER_WIDTH;
-                percent.text = `${level}%`;
-                track.width = width;
-                fill.width = Math.round(width * level / 100);
-                const low = level <= LOW_BATTERY_PERCENT && !cell.charging;
-                if (low) {
-                    fill.style = null;
-                    fill.add_style_class_name('pods-meter-low');
-                } else {
-                    fill.remove_style_class_name('pods-meter-low');
-                    fill.style = fillStyle;
-                }
-                meta.visible = showMeta;
-                meta.text = metaText;
-            }
+            if (!show)
+                continue;
+            const level = Math.max(0, Math.min(100, cell.level));
+            const metaText = podMeta(key, cell, state.lid_state);
+            const showMeta = key !== 'headset' || metaText.length > 0;
+            const width = key === 'headset'
+                ? (showMeta ? HEADSET_CHARGING_METER_WIDTH : HEADSET_METER_WIDTH)
+                : METER_WIDTH;
+            percent.text = `${level}%`;
+            track.width = width;
+            fill.width = Math.round(width * level / 100);
+            const low = isLow(cell);
+            setClass(fill, 'pods-meter-low', low);
+            setClass(percent, 'pods-low', low);
+            fill.style = low ? null : fillStyle;
+            meta.visible = showMeta;
+            meta.text = metaText;
         }
+    }
 
+    _renderRows(state, available) {
+        this._renderBatteries(state, available);
         let anyMode = false;
         for (const {row, button, text, check, capability, value} of this._modes) {
             const show = !!(state.connected && state.supports_noise_control && state[capability]);
@@ -461,16 +575,11 @@ export default class PodsExtension extends Extension {
                 anyMode = true;
             const active = state.noise_mode === value;
             check.visible = active;
-            if (active) {
-                button.add_style_class_name('pods-mode-selected');
-                text.add_style_class_name('pods-mode-active');
-            } else {
-                button.remove_style_class_name('pods-mode-selected');
-                text.remove_style_class_name('pods-mode-active');
-            }
+            button.checked = active;
+            setClass(text, 'pods-mode-active', active);
         }
         this._modeHeader.visible = anyMode;
-        this._adaptiveRow.visible = !!(state.connected && state.supports_adaptive && state.noise_mode === 3);
+        this._adaptiveRow.visible = !!(state.connected && state.supports_adaptive && state.noise_mode === ADAPTIVE_MODE);
         if (!this._adaptiveRow.visible)
             this._cancelSlider();
         if (this._adaptiveRow.visible && !this._dragging && !this._sliderTimer) {
@@ -481,20 +590,26 @@ export default class PodsExtension extends Extension {
         }
 
         let anySwitch = false;
-        for (const {row, toggle, key, capability} of this._switches) {
+        for (const {row, button, toggle, key, capability} of this._switches) {
             const show = !!(state.connected && state[capability]);
             row.visible = show;
             if (show) {
                 anySwitch = true;
                 toggle.state = !!state[key];
+                button.checked = toggle.state;
             }
         }
 
         const showEar = !!(state.connected && state.model_int > 0);
-        this._earRow.visible = showEar;
+        this._earItem.visible = showEar;
         if (showEar) {
-            const entry = EAR_MODES[state.ear_detection_behavior];
-            this._earValue.text = entry ? entry[0] : 'Unknown';
+            const behavior = state.ear_detection_behavior;
+            this._earValue.text = EAR_MODES[behavior]?.[0] ?? 'Unknown';
+            this._earChoices.forEach((item, index) => item.setOrnament(index === behavior
+                ? PopupMenu.Ornament.CHECK
+                : PopupMenu.Ornament.NONE));
+        } else {
+            this._earItem.menu.close();
         }
 
         this._batterySep.visible = available && (anyMode || anySwitch || showEar);
