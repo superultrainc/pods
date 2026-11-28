@@ -35,7 +35,7 @@ the AirPods microphone as a PipeWire source for dictation.
 | GNOME Shell 46 to 51 | `pods@superwhisper.com` extension | The same levels and controls in a top bar menu, plus an AirPods tile in Quick Settings | The installer links it and tries to enable it. Log out and back in once so GNOME Shell finds it. |
 | KDE Plasma 6 | `com.superwhisper.pods` widget | The lowest bud's battery in the panel; levels and controls in its popup | The installer links it. Add Pods from Add Widgets, or show it in the System Tray settings. |
 | Waybar on Hyprland or Sway | Tray icon, or a `custom/pods` module | Tray icon: battery tooltip and the controls menu. Module: the lowest battery as text | The tray icon needs nothing. For the module, follow the [Waybar recipe](docs/waybar.md). |
-| Other StatusNotifierItem trays | Tray icon | Device and battery in the tooltip; levels and controls in the menu | Built into the daemon. It shows on any panel that runs a StatusNotifierItem watcher. |
+| Other StatusNotifierItem trays | Tray icon | Device and battery in the tooltip; levels and controls in the menu | Built into the daemon. It shows on any panel that runs a StatusNotifierItem watcher, unless a surface above replaces it (see [Tray icon](#tray-icon)). |
 
 ### Omarchy
 
@@ -113,8 +113,9 @@ installs the PipeWire and BlueZ dependencies, and starts the `podsd.service`
 systemd user unit. Pass `sh -s -- --version 1.0.0` to select a release, or
 `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 
-The same installer serves every distribution family. It finds the system
-package manager and installs the three packages Pods needs with it:
+The same installer serves the Arch, Debian, Fedora and openSUSE families. It
+finds the system package manager and installs the three packages Pods needs
+with it. On NixOS, use the flake instead.
 
 | Family | Distributions | Package manager | Packages |
 |---|---|---|---|
@@ -155,7 +156,8 @@ directory when it resolves inside your home.
 ## Requirements
 
 - x86-64 or ARM64 Linux with a systemd user session, BlueZ, and PipeWire with
-  PulseAudio compatibility. The installer adds the packages listed above.
+  PulseAudio compatibility. The installer adds the packages listed above,
+  except on NixOS, where the system configuration provides them.
 - The web installer itself needs `curl`, `tar`, `zstd`, `coreutils`, `bash`,
   `diffutils`, `findutils` and `util-linux`, and prints the command to install
   any that are missing.
