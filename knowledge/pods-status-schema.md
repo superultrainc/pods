@@ -16,9 +16,11 @@ The daemon writes the whole status object, one line of compact JSON, to
 reader never sees a half-written file. Three properties of that path are
 load-bearing for the panel:
 
-- **It writes only on change.** The publish path compares the rendered line
-  against the last one and returns early when they match, so a control verb the
-  pods ignored produces no write at all.
+- **It writes only when the state changes.** `Hub::publish` compares the new
+  daemon `State` with the last one and drops it when they are equal. The file
+  writer serialises every update it receives. A command that leaves the state
+  as it was therefore produces no write, and no watch fires. That is why the
+  panel's settle timer rereads the file when its hold ends.
 - **It removes the file on quit**, during daemon shutdown, so an absent state
   file is how a watcher learns the daemon stopped. Measured: `systemctl --user
   stop podsd` removes it.
@@ -31,33 +33,52 @@ does not use it, and runs `pods-ctl` only for the control verbs below.
 
 # The keys the panel reads
 
-| Key | Type | Meaning |
-|---|---|---|
-| `schema_version` | int | currently 1, gates incompatible bumps |
-| `connected` | bool | the L2CAP audio link, not whether the daemon is up |
-| `device_name` | string | the BlueZ alias |
-| `noise_mode` | int | 0 Off, 1 Noise Cancellation, 2 Transparency, 3 Adaptive, -1 unknown |
-| `left`, `right` | object | `{available, level, charging, in_ear}` |
-| `case` | object | `{available, level, charging}`, no `in_ear` |
-| `conversational_awareness` | bool | Pro only |
-| `adaptive_noise_level` | int | 0-100, only meaningful while `noise_mode` is 3 |
-| `one_bud_anc_mode` | bool | Pro only |
-| `model_name` | string | marketing name, empty until the device is identified |
-| `is_pro_series` | bool | the Pro silhouette in the bar, and the panel's fallback for `supports_adaptive`, `supports_conversational_awareness` and `supports_one_bud_anc` when those are absent |
-| `supports_noise_control` | bool | false on AirPods 1, 2, 3 and the plain 4, which have no modes at all; absent reads as true, not as `is_pro_series` |
-| `supports_adaptive` | bool | H2 parts with ANC: AirPods 4 (ANC), Pro 2, Pro 3, Max 2 |
-| `supports_conversational_awareness` | bool | same four |
-| `supports_one_bud_anc` | bool | noise control and a second bud, so never on a Max |
-| `ear_detection_behavior` | int | 0 pause when one is out, 1 when both are out, 2 never |
-| `lid_state` | int | 0 open, 1 closed, 2 unknown |
+Derived from `to_status_object` in `crates/core/src/status.rs` (every key and
+its value), `Model::capabilities` and `Model::display_name` in
+`crates/proto/src/model.rs`, `NoiseMode::codes` in `crates/proto/src/noise.rs`,
+the `Incoming::Metadata` arm in `crates/core/src/link/reports.rs`, and
+`parseStatus` in `Model.js` with `applyStatus` in `Service.qml` for the keys
+the panel reads and its fallbacks. A model named below includes each of its
+variants (Lightning, USB-C, wireless case).
+
+| Key | Type | What the daemon writes | What the panel reads when the key is missing |
+|---|---|---|---|
+| `schema_version` | int | 1 | an error: the file carried no `schema_version` |
+| `advert_intake` | string | `listening`, `paused` or `unavailable`, see [protocol 1](../docs/protocol-1.md) | an older daemon, which gets `pods-ctl` verbs instead of `pods set` |
+| `connected` | bool | true exactly while the AAP control link is up, not whether the daemon runs | false |
+| `device_name` | string | the name in the AirPods' AAP metadata packet, empty until it arrives | empty |
+| `model_name` | string | the model's display name, empty for an unknown model; both AirPods 4 read `AirPods 4` | empty |
+| `noise_mode` | int | 0 Off, 1 Noise Cancellation, 2 Transparency, 3 Adaptive; 0 before any mode is reported or set | -1, unknown |
+| `adaptive_noise_level` | int | 0-100, 50 when the daemon starts; only meaningful while `noise_mode` is 3 | 0 |
+| `conversational_awareness` | bool | the setting | false |
+| `one_bud_anc_mode` | bool | the setting | false |
+| `ear_detection_behavior` | int | 0 pause when one is out, 1 when both are out, 2 never | 0 |
+| `lid_state` | int | 0 open, 1 closed, 2 unknown | 2 |
+| `left`, `right` | object | always written, `{available, charging, in_ear, level}` | level -1, not charging, not in ear |
+| `case` | object | always written, `{available, charging, level}`, no `in_ear` | level -1, not charging |
+| `headset` | object | always written, same shape as `case`, the one battery of an AirPods Max | level -1, not charging |
+| `is_pro_series` | bool | AirPods Pro, Pro 2 and Pro 3; the bar draws the Pro mark from it | false |
+| `is_headset` | bool | AirPods Max and Max 2 | false |
+| `supports_noise_off` | bool | what the pods reported about Off; until they do, false on the Pro 3 and true on every other model | true |
+| `supports_noise_control` | bool | false on AirPods 1, 2, 3 and the plain 4, which have no modes at all; true on every other model, an unknown one included | true |
+| `supports_adaptive` | bool | AirPods 4 with ANC, AirPods 5, Pro 2, Pro 3 and Max 2 | `is_pro_series` |
+| `supports_conversational_awareness` | bool | the same five | `is_pro_series` |
+| `supports_one_bud_anc` | bool | AirPods 4 with ANC, AirPods 5, Pro, Pro 2 and Pro 3 | `is_pro_series` |
+| `mic` | string | the microphone's status word, see [protocol 1](../docs/protocol-1.md) | empty, an idle microphone |
+| `mic_dictation` | string | the dictation status word, see [protocol 1](../docs/protocol-1.md) | empty |
+
+A battery member whose `available` is not true reads the same as a missing one,
+whatever its other fields hold.
 
 The line arrives with **keys sorted alphabetically**, not in struct field order,
 because `crates/core/src/status.rs` serializes a sorted map. Anything reading
 the line positionally will be wrong.
 
-Thirteen `*_total` counters also appear, along with `model_int` and
-`model_number`. They are daemon telemetry and identity, not panel data, and
-nothing in the plugin reads them.
+The daemon writes more keys than the panel reads: the thirteen `*_total`
+counters, `model_number`, `model_int`, `notifications_enabled`, `audio_server`,
+`microphone`, `mic_source`, `mic_start_failures` and the other `mic_*` keys.
+They are daemon telemetry, identity and settings, not panel data.
+`Model.parseStatus` copies `model_int`, but nothing in the panel uses it.
 
 # Capability keys are additive, and absence is not false
 
@@ -84,15 +105,19 @@ this field carries.
 
 # Two shapes that bite
 
-**`left`, `right` and `case` are absent entirely** until a battery packet has
-arrived, rather than present with `available: false`. A parser that assumes the
-keys exist reads `undefined` on a fresh daemon. `Model.parseStatus` returns a
-complete default shape on every path for this reason.
+**`left`, `right`, `case` and `headset` are always present.** A member with no
+reading carries `available: false`, `charging: false` and `level: 0`, so a level
+of 0 alone does not mean an empty battery. `Model.parseStatus` checks
+`available` first and reads such a member as unknown. It also returns a
+complete default shape when a key is missing or the line does not parse.
 
-**`connected` false does not mean nothing is known.** Battery keeps arriving
-over the BLE advertisement while the audio link is down, which is exactly the
-in-case state where the user wants to see it. The panel therefore gates the
-battery section on any known level and the control sections on `connected`.
+**`connected` false does not mean nothing is known.** `connected` is the AAP
+control link. While that link is down, the daemon can still read battery, case,
+lid and ear state from the pods' BLE proximity adverts. It does so only when it
+holds the pods' saved proximity keys and BlueZ delivers their adverts
+(`advert_intake` reads `listening`). That is the in-case state where the user
+wants to see the battery. The panel therefore gates the battery section on any
+known level and the control sections on `connected`.
 
 # Control verbs
 

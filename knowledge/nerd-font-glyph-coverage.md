@@ -13,12 +13,14 @@ verified:
 
 The theme font is `JetBrainsMono Nerd Font`
 (`/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf`). Three candidates
-for this plugin, all of which fontconfig reports as covered:
+for this plugin were rendered. This command prints the charset that font file
+declares, as hexadecimal codepoint ranges such as `20-7e a0-131`:
 
 ```
-$ fc-match -f "%{family}\n" ":charset=F1085"
-JetBrainsMono Nerd Font,JetBrainsMono NF
+$ fc-query -f '%{charset}\n' /usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf
 ```
+
+Its output for this font is not reproduced here.
 
 | Glyph | Codepoint | Rendered |
 |---|---|---|
@@ -29,10 +31,11 @@ JetBrainsMono Nerd Font,JetBrainsMono NF
 # The lesson
 
 **A fontconfig charset hit is not proof the glyph draws.** `fc-match
-:charset=<cp>` answers from the font's cmap, and a cmap entry can point at a
-glyph the family does not actually carry at that size, or one the fallback
-chain resolves elsewhere. The only test that counts is rendering it in the real
-bar and looking.
+:charset=<cp>` prints the best match fontconfig finds, which says nothing
+about whether that font covers the codepoint. `fc-query` reads the charset
+from the font's cmap, and a cmap entry can point at a glyph the family does not
+actually carry at that size, or one the fallback chain resolves elsewhere.
+The only test that counts is rendering it in the real bar and looking.
 
 Both earbuds codepoints are in the Material Design Icons block, well above the
 range this build of the font draws, while `nf-md-check` in the same block is

@@ -10,9 +10,10 @@ tags: [omarchy, airpods, pods, quickshell]
 An [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
 bundle. One file per fact, each carrying YAML frontmatter with a `type`.
 
-Every fact here was measured on a running machine, Omarchy Quattro on Arch with
-a connected AirPods Pro 3, rather than inferred from documentation. Where a
-fact was not observable, the file says so in its own words instead of guessing.
+The notes hold observations made on a running machine, Omarchy Quattro on Arch
+with a connected AirPods Pro 3, and facts checked against the code in this
+repository. Each note's `verified` field says which. Where a fact was not
+observable, the file says so in its own words instead of guessing.
 
 | Fact | Why it matters |
 |---|---|
