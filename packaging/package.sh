@@ -33,6 +33,7 @@ valid_version "$version" || fail "invalid version: $version"
 [[ $arch == x86_64 || $arch == aarch64 ]] || fail "unsupported architecture: $arch"
 [[ -f $binary && -x $binary ]] || fail "missing executable: $binary"
 [[ $("$binary" --version) == "pods $version" ]] || fail "binary version does not match $version: $binary"
+"$here/third-party-licenses.sh" --check || fail "third-party licence check failed: $here/third-party-licenses.txt"
 
 mkdir -p -- "$output"
 output=$(realpath -e -- "$output")
@@ -40,8 +41,10 @@ scratch=$(mktemp -d "$output/.pods-package.XXXXXX")
 trap '[[ $scratch == "$output"/.pods-package.* ]] && rm -rf -- "$scratch"' EXIT
 name="pods-linux-$arch-$version"
 tree="$scratch/$name"
-install -d -m 0755 "$tree" "$tree/bin" "$tree/systemd" "$tree/plugin"
+install -d -m 0755 "$tree" "$tree/bin" "$tree/systemd" "$tree/plugin" "$tree/licenses"
 install -m 0755 -- "$binary" "$tree/bin/pods"
+install -m 0644 -- "$root/README.md" "$tree"
+install -m 0644 -- "$root/LICENSE" "$here/third-party-licenses.txt" "$tree/licenses"
 install -m 0755 -- "$here"/{install,uninstall,dependencies}.sh "$tree"
 install -m 0644 -- "$here/common.sh" "$tree"
 install -m 0644 -- "$here/systemd/podsd.service" "$tree/systemd"

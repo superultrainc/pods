@@ -28,7 +28,7 @@ verify_bundle() {
         fail 'bundle is missing VERSION, MANIFEST.sha256 or bin/pods'
     version=$(< "$here/VERSION")
     valid_version "$version" || fail "invalid bundle version: $version"
-    actual=$(cd -- "$here" && find VERSION MANIFEST.sha256 bin systemd plugin icons gnome-extension plasma-widget ./*.sh -type l -print)
+    actual=$(cd -- "$here" && find VERSION MANIFEST.sha256 README.md bin licenses systemd plugin icons gnome-extension plasma-widget ./*.sh -type l -print)
     [[ -z $actual ]] || fail "unexpected bundle symlink: $actual"
     expected=$(cd -- "$here" && bundle_hashes) ||
         fail 'could not hash the bundle files'

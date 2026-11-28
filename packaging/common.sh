@@ -87,7 +87,7 @@ stage_desktop_assets() {
 }
 
 bundle_hashes() {
-    sha256sum -- VERSION bin/pods ./*.sh systemd/podsd.service plugin/* icons/* "gnome-extension/$gnome_uuid"/* \
+    sha256sum -- VERSION README.md bin/pods ./*.sh licenses/* systemd/podsd.service plugin/* icons/* "gnome-extension/$gnome_uuid"/* \
         "plasma-widget/$plasma_id/metadata.json" "plasma-widget/$plasma_id"/contents/*/*
 }
 
