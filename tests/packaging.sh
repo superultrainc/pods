@@ -504,7 +504,7 @@ rm -- "web/$archive"
 tar --zstd --transform="s|^benign$|$name/plasma-widget/$plasma_id/contents/extra.sh|" -cf "web/$archive" -C unsafe benign
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive path' sh "$web_install" --version "$version"
-rm -- "web/$archive"
+rm -- "$fixture/web/$archive"
 tar --zstd --transform="s|^benign$|$name/licenses/NOTICE|" -cf "web/$archive" -C unsafe benign
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive path' sh "$web_install" --version "$version"
