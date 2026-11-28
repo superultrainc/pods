@@ -96,7 +96,7 @@ Item {
             Layout.fillWidth: true
             visible: full.batteryRows.length > 0
             level: 4
-            text: "Battery"
+            text: PodsModel.LABEL_BATTERY
             textFormat: Text.PlainText
         }
 
@@ -118,7 +118,7 @@ Item {
             Layout.fillWidth: true
             visible: full.modes.length > 0
             level: 4
-            text: "Listening mode"
+            text: PodsModel.LABEL_LISTENING_MODE
             textFormat: Text.PlainText
         }
 
@@ -157,7 +157,7 @@ Item {
                         to: PodsModel.ADAPTIVE_MAX
                         // No stepSize: Breeze would draw twenty tick marks; the model snaps instead.
                         value: full.status.adaptiveNoiseLevel
-                        Accessible.name: "Adaptive noise level"
+                        Accessible.name: PodsModel.LABEL_ADAPTIVE_NOISE
                         onMoved: sliderTimer.restart()
                         onPressedChanged: if (!pressed) sliderTimer.restart()
 
@@ -193,8 +193,8 @@ Item {
         ToggleRow {
             Layout.fillWidth: true
             visible: full.status.connected && full.status.supportsConversationalAwareness
-            title: "Conversation Awareness"
-            caption: "Lower the volume when you start talking"
+            title: PodsModel.LABEL_CONVERSATION_AWARENESS
+            caption: PodsModel.CAPTION_CONVERSATION_AWARENESS
             active: full.status.conversationalAwareness
             onToggled: (enabled) => full.applet.setConversationAwareness(enabled)
         }
@@ -202,8 +202,8 @@ Item {
         ToggleRow {
             Layout.fillWidth: true
             visible: full.status.connected && full.status.supportsOneBudANC
-            title: "One-Bud ANC"
-            caption: "Keep noise cancellation on with one pod in"
+            title: PodsModel.LABEL_ONE_BUD_ANC
+            caption: PodsModel.CAPTION_ONE_BUD_ANC
             active: full.status.oneBudANC
             onToggled: (enabled) => full.applet.setOneBudAnc(enabled)
         }
@@ -220,7 +220,7 @@ Item {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                text: "Ear detection"
+                text: PodsModel.LABEL_EAR_DETECTION
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
             }
@@ -230,7 +230,7 @@ Item {
                 model: full.earOptions
                 textRole: "label"
                 currentIndex: PodsModel.earOptionIndex(full.status.isHeadset, full.status.earDetectionBehavior)
-                Accessible.name: "Ear detection"
+                Accessible.name: PodsModel.LABEL_EAR_DETECTION
                 onActivated: (index) => {
                     full.applet.setEarDetection(full.earOptions[index].behavior)
                     currentIndex = Qt.binding(() => PodsModel.earOptionIndex(full.status.isHeadset, full.status.earDetectionBehavior))

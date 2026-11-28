@@ -1,8 +1,9 @@
 # Interface labels
 
-The Omarchy panel, the GNOME extension and the desktop tray say the same thing
-in the same words. This table is the contract: `tests/ui_labels.test.js` reads
-it and checks every surface against it, so a label changes here first.
+The Omarchy panel, the GNOME extension, the KDE Plasma widget and the desktop
+tray say the same thing in the same words. This table is the contract:
+`tests/ui_labels.test.js` reads it and checks every surface against it, so a
+label changes here first.
 
 Each surface keeps its words in one file and draws nothing else from string
 literals:
@@ -11,6 +12,7 @@ literals:
 |---|---|
 | Omarchy | `Model.js` |
 | GNOME | `packaging/gnome-extension/pods@superwhisper.com/shared.js` |
+| Plasma | `packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js` |
 | Tray | `crates/daemon/src/daemon/tray/labels.rs` |
 
 A surface column reads `yes` when that surface shows the label as written,
@@ -28,37 +30,37 @@ Casing rules the table does not repeat:
 
 ## Labels
 
-| Key | Label | Omarchy | GNOME | Tray |
-|---|---|---|---|---|
-| `mode.off` | Off | yes | yes | yes |
-| `mode.transparency` | Transparency | yes | yes | yes |
-| `mode.adaptive` | Adaptive | yes | yes | yes |
-| `mode.anc` | Noise Cancellation | yes | yes | yes |
-| `section.battery` | Battery | yes | yes | no |
-| `section.mode` | Listening mode | yes | yes | no |
-| `adaptive.title` | Adaptive noise | yes | yes | yes |
-| `switch.ca` | Conversation Awareness | yes | yes | yes |
-| `switch.ca.caption` | Lower the volume when you start talking | yes | yes | no |
-| `switch.onebud` | One-Bud ANC | yes | yes | yes |
-| `switch.onebud.caption` | Keep noise cancellation on with one pod in | yes | yes | no |
-| `ear.title` | Ear detection | yes | yes | yes |
-| `ear.buds.one` | Pause when one is out | yes | yes | yes |
-| `ear.buds.both` | Pause when both are out | yes | yes | yes |
-| `ear.buds.off` | Never pause | yes | yes | yes |
-| `ear.headset.pause` | Pause when removed | yes | yes | yes |
-| `ear.headset.off` | Never pause | yes | yes | yes |
-| `battery.left` | Left | yes | yes | yes |
-| `battery.right` | Right | yes | yes | yes |
-| `battery.case` | Case | yes | yes | yes |
-| `battery.headphones` | Headphones | yes | yes | yes |
-| `meta.in-ear` | In ear | yes | yes | lower |
-| `meta.charging` | Charging | yes | yes | lower |
-| `meta.open` | Open | yes | yes | lower |
-| `meta.closed` | Closed | yes | yes | lower |
-| `status.connected` | Connected | no | yes | no |
-| `status.not-connected` | Not connected | yes | yes | yes |
-| `status.daemon-down` | Pods is not running | yes | yes | no |
-| `status.guidance` | Start the pods daemon to see battery and listening controls. | yes | yes | no |
+| Key | Label | Omarchy | GNOME | Plasma | Tray |
+|---|---|---|---|---|---|
+| `mode.off` | Off | yes | yes | yes | yes |
+| `mode.transparency` | Transparency | yes | yes | yes | yes |
+| `mode.adaptive` | Adaptive | yes | yes | yes | yes |
+| `mode.anc` | Noise Cancellation | yes | yes | yes | yes |
+| `section.battery` | Battery | yes | yes | yes | no |
+| `section.mode` | Listening mode | yes | yes | yes | no |
+| `adaptive.title` | Adaptive noise | yes | yes | yes | yes |
+| `switch.ca` | Conversation Awareness | yes | yes | yes | yes |
+| `switch.ca.caption` | Lower the volume when you start talking | yes | yes | yes | no |
+| `switch.onebud` | One-Bud ANC | yes | yes | yes | yes |
+| `switch.onebud.caption` | Keep noise cancellation on with one pod in | yes | yes | yes | no |
+| `ear.title` | Ear detection | yes | yes | yes | yes |
+| `ear.buds.one` | Pause when one is out | yes | yes | yes | yes |
+| `ear.buds.both` | Pause when both are out | yes | yes | yes | yes |
+| `ear.buds.off` | Never pause | yes | yes | yes | yes |
+| `ear.headset.pause` | Pause when removed | yes | yes | yes | yes |
+| `ear.headset.off` | Never pause | yes | yes | yes | yes |
+| `battery.left` | Left | yes | yes | yes | yes |
+| `battery.right` | Right | yes | yes | yes | yes |
+| `battery.case` | Case | yes | yes | yes | yes |
+| `battery.headphones` | Headphones | yes | yes | yes | yes |
+| `meta.in-ear` | In ear | yes | yes | yes | lower |
+| `meta.charging` | Charging | yes | yes | yes | lower |
+| `meta.open` | Open | yes | yes | yes | lower |
+| `meta.closed` | Closed | yes | yes | yes | lower |
+| `status.connected` | Connected | no | yes | yes | no |
+| `status.not-connected` | Not connected | yes | yes | yes | yes |
+| `status.daemon-down` | Pods is not running | yes | yes | yes | no |
+| `status.guidance` | Start the pods daemon to see battery and listening controls. | yes | yes | yes | no |
 
 ## Ear detection on a headset
 

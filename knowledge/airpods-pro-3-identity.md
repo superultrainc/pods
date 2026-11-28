@@ -34,9 +34,10 @@ Among the device's UUIDs are two vendor-specific entries:
 74ec2172-0bad-4d01-8f77-997b2be0722a
 ```
 
-The daemon connects an L2CAP `QBluetoothSocket` to the second one. If that UUID
-is absent from `bluetoothctl info`, the AAP path is not available and no amount
-of daemon configuration will produce battery or listening-mode state.
+The daemon connects an L2CAP socket (`crates/sys/src/l2cap.rs`) to the second
+one. If that UUID is absent from `bluetoothctl info`, the AAP path is not
+available and no amount of daemon configuration will produce battery or
+listening-mode state.
 
 # Audio
 

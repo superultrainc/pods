@@ -30,6 +30,20 @@ var ADAPTIVE_MAX = 100
 // EX_UNAVAILABLE from sysexits.h, which pods returns when no daemon accepts the connection.
 var DAEMON_UNAVAILABLE = 69
 
+var LABEL_BATTERY = "Battery"
+var LABEL_LISTENING_MODE = "Listening mode"
+var LABEL_ADAPTIVE_NOISE = "Adaptive noise"
+var LABEL_CONVERSATION_AWARENESS = "Conversation Awareness"
+var CAPTION_CONVERSATION_AWARENESS = "Lower the volume when you start talking"
+var LABEL_ONE_BUD_ANC = "One-Bud ANC"
+var CAPTION_ONE_BUD_ANC = "Keep noise cancellation on with one pod in"
+var LABEL_EAR_DETECTION = "Ear detection"
+var LABEL_LEFT = "Left"
+var LABEL_RIGHT = "Right"
+var LABEL_CASE = "Case"
+var LABEL_HEADPHONES = "Headphones"
+var CONNECTED_TEXT = "Connected"
+var NOT_CONNECTED_TEXT = "Not connected"
 var DAEMON_DOWN_TEXT = "Pods is not running"
 var DAEMON_DOWN_GUIDANCE = "Start the pods daemon to see battery and listening controls."
 
@@ -235,12 +249,12 @@ function batteryRow(label, pod, meta) {
 function batteryRows(status) {
   if (status.isHeadset) {
     if (status.headset.level === LEVEL_UNKNOWN) return []
-    return [batteryRow("Headphones", status.headset, status.headset.charging ? "Charging" : "")]
+    return [batteryRow(LABEL_HEADPHONES, status.headset, status.headset.charging ? "Charging" : "")]
   }
   var rows = []
-  if (status.left.level !== LEVEL_UNKNOWN) rows.push(batteryRow("Left", status.left, podMeta(status.left)))
-  if (status.right.level !== LEVEL_UNKNOWN) rows.push(batteryRow("Right", status.right, podMeta(status.right)))
-  if (status.caseBattery.level !== LEVEL_UNKNOWN) rows.push(batteryRow("Case", status.caseBattery, caseMeta(status)))
+  if (status.left.level !== LEVEL_UNKNOWN) rows.push(batteryRow(LABEL_LEFT, status.left, podMeta(status.left)))
+  if (status.right.level !== LEVEL_UNKNOWN) rows.push(batteryRow(LABEL_RIGHT, status.right, podMeta(status.right)))
+  if (status.caseBattery.level !== LEVEL_UNKNOWN) rows.push(batteryRow(LABEL_CASE, status.caseBattery, caseMeta(status)))
   return rows
 }
 
@@ -313,9 +327,9 @@ function showsEarDetection(status) {
 function subtitle(daemonUp, status) {
   if (!daemonUp) return DAEMON_DOWN_TEXT
   if (!status.ok) return status.lastError
-  if (!status.connected) return "Not connected"
+  if (!status.connected) return NOT_CONNECTED_TEXT
   if (availableModes(status).indexOf(status.noiseMode) >= 0) return noiseModeName(status.noiseMode)
-  return "Connected"
+  return CONNECTED_TEXT
 }
 
 // Passive lets the system tray fold the widget away while there is nothing to show.

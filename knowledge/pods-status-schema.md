@@ -5,23 +5,23 @@ description: The exact wire format the panel parses, where the daemon publishes 
 tags: [pods, ipc, schema]
 status: stable
 verified:
-  - by: read from a running daemon against a connected AirPods Pro 3, then read back against the publish and quit paths in linux/main.cpp
-    at: 2026-08-16
+  - by: read from a running daemon against a connected AirPods Pro 3, then checked against crates/core/src/status.rs and crates/daemon/src/daemon/state_file.rs
+    at: 2026-11-28
 ---
 
 # Where it comes from
 
 The daemon writes the whole status object, one line of compact JSON, to
-`$XDG_STATE_HOME/pods/status.json` through a `QSaveFile`, so a reader
-never sees a half-written file. Three properties of that path are load-bearing
-for the panel:
+`$XDG_STATE_HOME/pods/status.json` via a temporary file and atomic rename, so a
+reader never sees a half-written file. Three properties of that path are
+load-bearing for the panel:
 
 - **It writes only on change.** The publish path compares the rendered line
   against the last one and returns early when they match, so a control verb the
   pods ignored produces no write at all.
-- **It removes the file on quit**, from `aboutToQuit`, and the daemon's own
-  comment says so: "An absent state file is how a watcher learns the daemon
-  stopped." Measured: `systemctl --user stop pods` removes it.
+- **It removes the file on quit**, during daemon shutdown, so an absent state
+  file is how a watcher learns the daemon stopped. Measured: `systemctl --user
+  stop podsd` removes it.
 - **It is created late.** The shell can start before the daemon; a `FileView`
   with `watchChanges: true` picks the file up when it appears, measured at
   under 6s, which is why the panel needs no startup ramp.
@@ -51,9 +51,9 @@ does not use it, and runs `pods-ctl` only for the control verbs below.
 | `ear_detection_behavior` | int | 0 pause when one is out, 1 when both are out, 2 never |
 | `lid_state` | int | 0 open, 1 closed, 2 unknown |
 
-The line arrives with **keys sorted alphabetically**, not in the daemon's insert
-order, because `QJsonObject` sorts. Anything reading the line positionally, or a
-sample-input comment written from the insert calls, will be wrong.
+The line arrives with **keys sorted alphabetically**, not in struct field order,
+because `crates/core/src/status.rs` serializes a sorted map. Anything reading
+the line positionally will be wrong.
 
 Thirteen `*_total` counters also appear, along with `model_int` and
 `model_number`. They are daemon telemetry and identity, not panel data, and
