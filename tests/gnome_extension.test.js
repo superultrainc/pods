@@ -17,7 +17,7 @@ function makeStatus(overrides = {}) {
     return {
         schema_version: 1,
         connected: true,
-        device_name: 'GM AirPods Pro',
+        device_name: 'Test AirPods Pro',
         model_name: 'AirPods Pro 2',
         model_int: 12,
         is_pro_series: true,

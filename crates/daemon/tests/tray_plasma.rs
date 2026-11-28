@@ -10,17 +10,12 @@ mod tests {
     use std::time::Duration;
 
     use tokio::runtime::Builder as Runtime;
-    use tokio::sync::mpsc;
-    use zbus::connection::Builder;
-    use zbus::{Connection, interface};
 
     use super::support::HANG_LIMIT;
     use super::support::bus::owned_connection;
     use super::support::rig::Rig;
+    use super::support::tray::{ITEM_PATH, watcher};
 
-    const WATCHER: &str = "org.kde.StatusNotifierWatcher";
-    const WATCHER_PATH: &str = "/StatusNotifierWatcher";
-    const ITEM_PATH: &str = "/StatusNotifierItem";
     const APPLETS_FILE: &str = "plasma-org.kde.plasma.desktop-appletsrc";
     const QUIET_WINDOW: Duration = Duration::from_millis(300);
     const PLACED: &str = "[Containments][1][Applets][7]\nplugin=com.superwhisper.pods\n";
@@ -28,27 +23,6 @@ mod tests {
     const SUBGROUP_ONLY: &str =
         "[Containments][1][Applets][7][Configuration]\nplugin=com.superwhisper.pods\n";
     const OTHER_WIDGET: &str = "[Containments][1][Applets][7]\nplugin=org.kde.plasma.battery\n";
-
-    #[derive(Debug)]
-    struct Watcher(mpsc::UnboundedSender<String>);
-
-    #[interface(name = "org.kde.StatusNotifierWatcher")]
-    impl Watcher {
-        fn register_status_notifier_item(&self, path: &str) {
-            self.0.send(path.to_owned()).unwrap();
-        }
-    }
-
-    async fn watcher(address: &str) -> (Connection, mpsc::UnboundedReceiver<String>) {
-        let (sent, received) = mpsc::unbounded_channel();
-        let connection = Builder::address(address)
-            .serve_at(WATCHER_PATH, Watcher(sent))
-            .name(WATCHER)
-            .build()
-            .await
-            .unwrap();
-        (connection, received)
-    }
 
     #[test]
     fn placed_plasma_widget_replaces_the_tray() {

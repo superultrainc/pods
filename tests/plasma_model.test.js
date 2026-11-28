@@ -17,7 +17,7 @@ function statusLine(overrides = {}) {
   return JSON.stringify({
     schema_version: 1,
     connected: true,
-    device_name: "GM AirPods Pro",
+    device_name: "Test AirPods Pro",
     model_name: "AirPods Pro 2",
     model_int: 12,
     is_pro_series: true,
@@ -126,7 +126,7 @@ Deno.test("icons, names and subtitles", () => {
   assertEq(Model.iconName(pro), "pods-pro-symbolic", "pro icon")
   assertEq(Model.iconName(Model.parseStatus(maxLine)), "pods-max-symbolic", "max icon")
   assertEq(Model.iconName(Model.parseStatus(statusLine({ is_pro_series: false }))), "pods-buds-symbolic", "buds icon")
-  assertEq(Model.displayName(Model.parseStatus(statusLine({ model_name: "" }))), "GM AirPods Pro", "device name")
+  assertEq(Model.displayName(Model.parseStatus(statusLine({ model_name: "" }))), "Test AirPods Pro", "device name")
   assertEq(Model.displayName(Model.defaultStatus()), "AirPods", "fallback name")
   assertEq(Model.subtitle(false, pro), "Pods is not running", "down")
   assertEq(Model.subtitle(true, pro), "Noise Cancellation", "mode")

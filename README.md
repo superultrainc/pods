@@ -199,7 +199,9 @@ reboot to apply the setting.
 Pods credits Kavish Devar and [LibrePods](https://github.com/librepods-org/librepods)
 for the AirPods protocol work. Pods source is released under the [MIT License](LICENSE).
 
-The three product outlines in `AirPodsIcon.qml` come from
+The three product outlines in `AirPodsIcon.qml`,
+`packaging/icons/pods-{buds,pro,max}-symbolic.svg`, and their rasterized tray
+bitmaps in `crates/daemon/src/daemon/tray/{buds,pro,max}.argb` come from
 [Apple's AirPods page](https://www.apple.com/airpods/). Apple, AirPods and
 AirPods Max are Apple Inc. trademarks. Apple does not sponsor or endorse Pods.
 The MIT license excludes Apple's outlines.

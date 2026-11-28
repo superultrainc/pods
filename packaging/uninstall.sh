@@ -86,7 +86,7 @@ if ((removed_icons)); then refresh_icon_cache; fi
 
 [[ $app == "$data_home"/pods/app && $data_home == /?* ]] || fail "invalid app directory: $app"
 rm -rf -- "$app"
-rm -f -- "$XDG_RUNTIME_DIR/pods.sock"
+rm -f -- "$runtime_real/pods.sock"
 if ((purge)); then
     rm -rf -- "$resolved"
     if [[ -L $state ]]; then rm -- "$state"; fi

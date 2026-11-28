@@ -563,7 +563,7 @@ Panel {
           visible: root.guidanceVisible
           width: parent.width
           text: pods.advertHint
-            ? "The case battery cannot show while the AirPods are away, because BlueZ is not serving its advertisement monitor. See \"Case battery while away\" in the README."
+            ? "The case battery cannot show while the AirPods are away, because BlueZ is not serving its advertisement monitor. See \"BlueZ experimental features\" in the README."
             : pods.daemonReachable
             ? "Open the case or connect your AirPods to see battery and listening controls."
             : Model.DAEMON_DOWN_GUIDANCE

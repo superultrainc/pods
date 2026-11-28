@@ -105,7 +105,7 @@ function podFrom(raw) {
 
 // Sample input, the line `pods status` prints (counters trimmed):
 // {"adaptive_noise_level":50,"case":{"available":true,"charging":false,"level":100},"connected":true,
-//  "conversational_awareness":true,"device_name":"GM's AirPods Pro","ear_detection_behavior":0,
+//  "conversational_awareness":true,"device_name":"Test's AirPods Pro","ear_detection_behavior":0,
 //  "is_pro_series":true,"left":{"available":true,"charging":false,"in_ear":true,"level":79},"lid_state":2,
 //  "model_int":11,"model_name":"AirPods Pro 3","noise_mode":1,"one_bud_anc_mode":true,
 //  "right":{"available":true,"charging":true,"in_ear":false,"level":100},"schema_version":1,

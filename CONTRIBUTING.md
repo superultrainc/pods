@@ -1,14 +1,16 @@
 # Contributing
 
-Pods has a Linux daemon and an Omarchy bar plugin. The project lives at
+Pods has a single pure-Rust Linux daemon and desktop surfaces for Omarchy,
+GNOME Shell, KDE Plasma 6, and StatusNotifierItem trays. The project lives at
 [superultrainc/pods](https://github.com/superultrainc/pods).
 
-- **The plugin.** QML that runs inside the Quickshell process drawing the
-  Omarchy bar. It is strictly a display: it reads a state file and sends
-  commands. It never talks to Bluetooth itself.
+- **The desktop UIs.** QML for Omarchy and KDE Plasma 6, GJS for GNOME Shell
+  46 through 51, and a built-in StatusNotifierItem/DBusMenu tray. Each is
+  strictly a display: it reads state and sends commands, and never talks to
+  Bluetooth itself.
 - **The daemon**, under `crates/daemon/`. It owns the AAP control socket,
-  BLE scanning and PipeWire integration, and publishes JSON on every change.
-  The panel reads `$XDG_STATE_HOME/pods/status.json`.
+  BLE scanning and PipeWire integration, and publishes state over D-Bus and
+  `$XDG_STATE_HOME/pods/status.json`.
 
 If a change would have the plugin reach the outside world, it belongs in the
 daemon instead. That split is the reason a new data source can land without the

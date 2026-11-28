@@ -10,7 +10,7 @@ fn charge(level: u8, charging: bool) -> Charge {
 fn pro(noise_mode: NoiseMode) -> State {
     let mut state = State {
         connected: true,
-        device_name: "GM's_Pods".to_owned(),
+        device_name: "Test's_Pods".to_owned(),
         model: Model::AirPodsPro2USBC,
         noise_mode,
         noise_off: Some(true),
@@ -94,8 +94,8 @@ fn names_follow_the_gnome_rule_and_escape_for_each_surface() {
     let mut state = pro(NoiseMode::Anc);
     assert_eq!(device_label(&state), "AirPods Pro 2 (USB-C)");
     state.model = Model::Unknown;
-    assert_eq!(device_label(&state), "GM's_Pods");
-    assert_eq!(mnemonic_safe(&device_label(&state)), "GM's__Pods");
+    assert_eq!(device_label(&state), "Test's_Pods");
+    assert_eq!(mnemonic_safe(&device_label(&state)), "Test's__Pods");
     state.device_name = "\n\r\x07".to_owned();
     assert_eq!(device_label(&state), "AirPods");
     assert_eq!(
