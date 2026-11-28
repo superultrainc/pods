@@ -205,6 +205,11 @@ fn write_with(path: &Path, bytes: &[u8], rename_flags: RenameFlags) -> Result<()
         return Err(WriteError::RenameCopy(temp, error));
     }
     // The rename is an entry in the directory, so only the directory's sync keeps it through a power loss.
+    sync_directory(dir)
+}
+
+/// Syncs `dir`, which keeps a rename or a removal inside it through a power loss.
+pub(super) fn sync_directory(dir: &Path) -> Result<(), WriteError> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     open(dir, flags, Mode::empty())
         .and_then(|opened| fsync(&opened))

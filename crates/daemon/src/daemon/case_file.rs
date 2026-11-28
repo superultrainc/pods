@@ -81,14 +81,18 @@ pub(super) async fn follow(
     }
 }
 
-/// Writes `text` to `path`, or removes the file when there is no memory; a file already gone counts as removed.
+/// Writes `text` to `path`, or removes the file and syncs its directory when there is no memory; a file already gone counts as removed.
 fn save(path: &Path, text: Option<&str>) -> Result<(), String> {
     let Some(text) = text else {
         return match fs::remove_file(path) {
             Err(error) if error.kind() != ErrorKind::NotFound => {
                 Err(format!("case: cannot remove {}: {error}", path.display()))
             }
-            Ok(()) | Err(_) => Ok(()),
+            // A retry after a failed sync finds the file gone, so the directory is synced either way.
+            Ok(()) | Err(_) => path
+                .parent()
+                .map_or(Ok(()), owner_file::sync_directory)
+                .map_err(|step| format!("case: cannot remove {}: {step}", path.display())),
         };
     };
     owner_file::write(path, text.as_bytes())

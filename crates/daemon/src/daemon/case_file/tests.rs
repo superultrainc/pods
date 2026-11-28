@@ -1,6 +1,7 @@
 //! Support tests: the case file read at start and written on each new reading, inside a temporary directory.
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use pods_proto::battery::Charge;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep, sleep_until};
 
-use super::{FILE_NAME, follow, load};
+use super::{FILE_NAME, follow, load, save};
 use crate::daemon::paused::on_paused_clock;
 
 /// `RETRY_PAUSE`, written out so a drifted pause goes red.
@@ -158,6 +159,34 @@ fn a_forgotten_memory_removes_the_file() {
         follower.await.unwrap();
         assert!(!path.exists(), "the forgotten memory is still on disk");
     });
+}
+
+/// Write and search without read: a removal inside succeeds, and opening the directory to sync it fails.
+const NO_READ: u32 = 0o300;
+
+/// The mode the temporary directory is handed back with.
+const OWNER_ALL: u32 = 0o700;
+
+#[test]
+fn a_removal_fails_until_its_directory_is_synced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+    fs::write(&path, case_memory::render(&memory(83))).unwrap();
+    fs::set_permissions(dir.path(), Permissions::from_mode(NO_READ)).unwrap();
+    let removed = save(&path, None);
+    let retried = save(&path, None);
+    fs::set_permissions(dir.path(), Permissions::from_mode(OWNER_ALL)).unwrap();
+    let recovered = save(&path, None);
+    assert!(!path.exists(), "the file was not removed");
+    assert!(
+        matches!(&removed, Err(error) if error.contains("syncing")),
+        "the unsynced removal counted as done: {removed:?}"
+    );
+    assert!(
+        matches!(&retried, Err(error) if error.contains("syncing")),
+        "the retry found the file gone and skipped the sync: {retried:?}"
+    );
+    assert_eq!(recovered, Ok(()), "the synced retry still failed");
 }
 
 /// A directory at `path` in place of the file, which fails each write and removal until it is gone.
