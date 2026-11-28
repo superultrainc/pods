@@ -71,15 +71,15 @@ await() {
 }
 ```
 
-The released `Service.qml` for a negative control:
+A negative control runs the released `Service.qml`, the one of 1.3.6, the last
+release before 1.0. This repository's history does not hold it, so the arm
+needs that release's `Service.qml` and `Model.js` in a directory `$old`:
 
 ```bash
 mkdir -p "$run/old"
-git show v1.3.6:Service.qml > "$run/old/Service.qml"
-git show v1.3.6:Model.js > "$run/old/Model.js"
-cp tests/harness/shell.qml "$run/old/"
-ln -s pods "$run/state/librepods" # legacy install
-ln -s pods-ctl "$run/bin/librepods-ctl" # legacy install
+cp "$old/Service.qml" "$old/Model.js" tests/harness/shell.qml "$run/old/"
+ln -s pods "$run/state/librepods" # the state directory 1.3.6 reads
+ln -s pods-ctl "$run/bin/librepods-ctl" # the client 1.3.6 runs
 ```
 
 and `-p "$run/old"` in place of `-p "$run/config"` below. The two links give
