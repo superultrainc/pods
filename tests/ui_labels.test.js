@@ -102,12 +102,28 @@ function rustLiteral(source, pattern, key) {
     return match[1];
 }
 
-// Sample input: `label: "Pause when one is out",` inside `const BUD_EAR_CHOICES: [EarChoice; 3] = [`.
-function rustBlockLabels(source, name) {
+const RUST_EAR_BEHAVIOR = {
+    PauseWhenOneRemoved: 0,
+    PauseWhenBothRemoved: 1,
+    Disabled: 2,
+};
+const WORD_EAR_BEHAVIOR = {one: 0, both: 1, off: 2};
+
+// Sample input: `label: "Never pause", sets: EarDetectionBehavior::Disabled, also: None,` inside `const BUD_EAR_CHOICES:`.
+function rustEarChoices(source, name) {
     const block = source.split(`const ${name}:`)[1]?.split('];')[0];
     if (!block)
         throw new Error(`labels.rs has no ${name}`);
-    return [...block.matchAll(/label: "([^"]+)"/g)].map(match => match[1]);
+    const matches = [...block.matchAll(
+        /label:\s*"([^"]+)",\s*sets:\s*EarDetectionBehavior::(\w+),\s*also:\s*(None|Some\(EarDetectionBehavior::(\w+)\)),/g,
+    )];
+    if (matches.length === 0)
+        throw new Error(`labels.rs ${name} no longer matches EarChoice shape`);
+    return matches.map(([, label, sets, , also]) => {
+        const setVal = RUST_EAR_BEHAVIOR[sets];
+        const covers = also ? [setVal, RUST_EAR_BEHAVIOR[also]] : [setVal];
+        return {label, sets: setVal, covers};
+    });
 }
 
 function trayLabels() {
@@ -115,8 +131,8 @@ function trayLabels() {
     const constant = name => rustLiteral(rs, new RegExp(`const ${name}: &str = "([^"]+)";`), name);
     const arm = variant => rustLiteral(rs, new RegExp(`NoiseMode::${variant} => "([^"]+)"`), variant);
     const part = variant => rustLiteral(rs, new RegExp(`\\(Part::${variant}, "([^"]+)"`), variant);
-    const [one, both, off] = rustBlockLabels(rs, 'BUD_EAR_CHOICES');
-    const [pause, headsetOff] = rustBlockLabels(rs, 'HEADSET_EAR_CHOICES');
+    const [one, both, off] = rustEarChoices(rs, 'BUD_EAR_CHOICES').map(choice => choice.label);
+    const [pause, headsetOff] = rustEarChoices(rs, 'HEADSET_EAR_CHOICES').map(choice => choice.label);
     return {
         'mode.off': arm('Off'),
         'mode.transparency': arm('Transparency'),
@@ -245,4 +261,25 @@ Deno.test('each surface spells the shared labels in its one source file only', (
     }
     if (copies.length > 0)
         throw new Error(copies.join('\n'));
+});
+
+Deno.test('every surface maps each ear choice to the same behavior it sets and covers', () => {
+    const M = new Function(`${read('Model.js')}; return {earChoices}`)();
+    const rs = read('crates/daemon/src/daemon/tray/labels.rs');
+    const gnome = choices => choices.map(([label, word, covers]) => ({
+        label,
+        sets: WORD_EAR_BEHAVIOR[word],
+        covers,
+    }));
+    const pairs = [
+        ['buds', M.earChoices(false), gnome(Gnome.EAR_MODES), rustEarChoices(rs, 'BUD_EAR_CHOICES')],
+        ['headset', M.earChoices(true), gnome(Gnome.HEADSET_EAR_MODES), rustEarChoices(rs, 'HEADSET_EAR_CHOICES')],
+    ];
+    for (const [kind, omarchy, gnomeChoices, tray] of pairs) {
+        const expected = JSON.stringify(omarchy);
+        if (JSON.stringify(gnomeChoices) !== expected)
+            throw new Error(`GNOME ${kind} ear choices diverge from Model.js`);
+        if (JSON.stringify(tray) !== expected)
+            throw new Error(`Tray ${kind} ear choices diverge from Model.js`);
+    }
 });
