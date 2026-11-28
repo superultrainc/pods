@@ -1,9 +1,10 @@
-//! Support tests: the driver fills a blank case from a fresh kept reading, before an advert's nibble and at publish, and keeps each new one.
+//! Support tests: the driver fills a blank case from a fresh kept reading, before an advert's nibble and at publish, ages it out, and keeps each reading the pods send.
 
 use pods_core::case_memory::{CaseMemory, TTL_SECS};
 use pods_core::link::SavedKeys;
 use pods_core::policy::{Fact, Sighting};
 use pods_core::state::State;
+use pods_proto::addr::BdAddr;
 use pods_proto::battery::{Batteries, Charge};
 use pods_proto::keys::{Key, ProximityKeys};
 use pods_samples::advert::{HEADER_LEN, Keys, SEALED_LEN, advert_of};
@@ -24,9 +25,15 @@ const KEPT: Charge = Charge {
 const NIBBLE_80_HEADER: [u8; HEADER_LEN] = [
     0x07, 0x19, 0x01, 0x27, 0x20, 0x62, 0x88, 0x08, 0x00, 0x00, 0x04,
 ];
+/// The case nibble of 80 percent and charging.
+const NIBBLE_80_CHARGING: u8 = 0x48;
+const NIBBLE_AT: usize = 7;
 /// Primary 80 charging, secondary 60, and the case unknown, as worn pods seal it.
 const NO_CASE_PAYLOAD: [u8; SEALED_LEN] =
     [0x00, 0xd0, 0x3c, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+/// The same buds with the case at 83 and not charging, as pods in the case seal it.
+const EXACT_83_PAYLOAD: [u8; SEALED_LEN] =
+    [0x00, 0xd0, 0x3c, 0x53, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const RANDOM: [u8; 3] = [0x40, 0x00, 0x01];
 const OTHER_IDENTITY: [u8; 16] = [0x11; 16];
 
@@ -74,35 +81,36 @@ fn ours(case: Option<Charge>) -> State {
 #[test]
 fn a_blank_case_takes_a_fresh_kept_reading_of_the_same_device() {
     let now = unix_now();
+    let theirs = CaseMemory {
+        device: BdAddr::from([0x11; 6]),
+        ..seen_at(now)
+    };
     let rows = [
         ("fresh", Some(seen_at(now)), Some(KEPT)),
         ("past the hour", Some(seen_at(now - TTL_SECS - 60)), None),
+        ("another device", Some(theirs), None),
         ("nothing kept", None, None),
     ];
     for (row, kept, wanted) in rows {
-        let (driver, hub, _memory) = driver(kept);
+        let (mut driver, hub, _memory) = driver(kept);
         driver.publish(ours(None));
         assert_eq!(hub.state().batteries.case, wanted, "{row}");
     }
 }
 
 #[test]
-fn a_new_reading_is_kept_and_a_restored_one_keeps_its_time() {
+fn only_a_percent_the_pods_send_is_kept() {
     let seen = unix_now() - 60;
-    let (driver, _hub, mut memory) = driver(Some(seen_at(seen)));
+    let (mut driver, _hub, memory) = driver(Some(seen_at(seen)));
     driver.publish(ours(None));
-    assert!(
-        !memory.has_changed().unwrap(),
-        "a restore rewrote the memory"
-    );
-    let live = Charge {
+    driver.publish(ours(Some(Charge {
         level: 84,
         charging: true,
-    };
-    driver.publish(ours(Some(live)));
-    let kept = memory.borrow_and_update().unwrap();
-    assert_eq!((kept.device, kept.charge), (device(), live));
-    assert!(kept.seen > seen);
+    })));
+    assert!(
+        !memory.has_changed().unwrap(),
+        "a state with no reading from the pods rewrote the memory"
+    );
 }
 
 fn sample_keys() -> SavedKeys {
@@ -115,17 +123,22 @@ fn sample_keys() -> SavedKeys {
     }
 }
 
-/// The worn advert with no decrypted case, from pods of `identity`.
-fn nibble_only(identity: [u8; 16]) -> Fact {
+/// An advert from pods of `identity` with `header` and `payload`.
+fn advert(identity: [u8; 16], header: [u8; HEADER_LEN], payload: [u8; SEALED_LEN]) -> Fact {
     let keys = Keys {
         identity,
         payload: PAYLOAD_KEY,
     };
-    let advert = advert_of(NIBBLE_80_HEADER, NO_CASE_PAYLOAD, &keys, RANDOM);
+    let advert = advert_of(header, payload, &keys, RANDOM);
     Fact::Advert(Sighting {
         address: advert.address.parse().unwrap(),
         data: advert.data,
     })
+}
+
+/// The worn advert with no decrypted case, from pods of `identity`.
+fn nibble_only(identity: [u8; 16]) -> Fact {
+    advert(identity, NIBBLE_80_HEADER, NO_CASE_PAYLOAD)
 }
 
 #[test]
@@ -141,4 +154,51 @@ fn an_advert_from_other_pods_leaves_the_case_blank() {
     let (mut driver, hub, _memory) = keyed_driver(Some(seen_at(unix_now())), Some(sample_keys()));
     driver.observe(nibble_only(OTHER_IDENTITY));
     assert_eq!(hub.state().batteries.case, None);
+}
+
+#[test]
+fn a_kept_reading_on_show_gives_way_to_the_nibble_once_past_the_hour() {
+    let (mut driver, hub, _memory) = keyed_driver(Some(seen_at(unix_now())), Some(sample_keys()));
+    driver.observe(nibble_only(IDENTITY_KEY));
+    assert_eq!(hub.state().batteries.case, Some(KEPT), "within the hour");
+    let expired = seen_at(unix_now() - TTL_SECS - 1);
+    driver.outlets.case.send_replace(Some(expired));
+    driver.shown_kept = Some(expired);
+    driver.observe(nibble_only(IDENTITY_KEY));
+    let nibble = Charge {
+        level: 80,
+        charging: false,
+    };
+    assert_eq!(hub.state().batteries.case, Some(nibble), "past the hour");
+}
+
+#[test]
+fn a_nibble_turning_the_flag_shows_it_and_leaves_the_kept_time() {
+    let kept = seen_at(unix_now() - 60);
+    let (mut driver, hub, memory) = keyed_driver(Some(kept), Some(sample_keys()));
+    let mut header = NIBBLE_80_HEADER;
+    header[NIBBLE_AT] = NIBBLE_80_CHARGING;
+    driver.observe(advert(IDENTITY_KEY, header, NO_CASE_PAYLOAD));
+    let shown = Charge {
+        charging: true,
+        ..KEPT
+    };
+    assert_eq!(hub.state().batteries.case, Some(shown));
+    assert!(
+        !memory.has_changed().unwrap(),
+        "the nibble dated the kept reading"
+    );
+    assert_eq!(*memory.borrow(), Some(kept));
+}
+
+#[test]
+fn the_same_reading_from_the_pods_dates_an_expired_memory_again() {
+    let before = unix_now();
+    let expired = seen_at(before - TTL_SECS - 60);
+    let (mut driver, hub, memory) = keyed_driver(Some(expired), Some(sample_keys()));
+    driver.observe(advert(IDENTITY_KEY, NIBBLE_80_HEADER, EXACT_83_PAYLOAD));
+    assert_eq!(hub.state().batteries.case, Some(KEPT));
+    let kept = memory.borrow().unwrap();
+    assert_eq!(kept.charge, KEPT);
+    assert!(kept.seen >= before, "the memory kept its expired time");
 }
