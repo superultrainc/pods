@@ -197,6 +197,21 @@ cp --remove-destination -- "$bundle/licenses/LICENSE" "$bad_bundle/licenses/LICE
 ln -sf -- licenses/LICENSE "$bad_bundle/README.md"
 expect_error 'unexpected bundle symlink' "$bad_bundle/install.sh"
 cp --remove-destination -- "$bundle/README.md" "$bad_bundle/README.md"
+manifest="$bad_bundle/MANIFEST.sha256"
+mv -- "$bad_bundle/licenses/third-party-licenses.txt" "$fixture/third-party-licenses.txt"
+grep -Fv -- '  licenses/third-party-licenses.txt' "$bundle/MANIFEST.sha256" > "$manifest"
+expect_error 'licenses/third-party-licenses.txt' "$bad_bundle/install.sh"
+mv -- "$fixture/third-party-licenses.txt" "$bad_bundle/licenses/third-party-licenses.txt"
+printf 'stray\n' > "$bad_bundle/licenses/NOTICE"
+notice_hash=$(cd -- "$bad_bundle" && sha256sum -- licenses/NOTICE)
+# Sample input: <64 hex digits><two spaces>licenses/LICENSE, one line per bundle file.
+while IFS= read -r line; do
+    printf '%s\n' "$line"
+    if [[ $line == *'  licenses/LICENSE' ]]; then printf '%s\n' "$notice_hash"; fi
+done < "$bundle/MANIFEST.sha256" > "$manifest"
+expect_error 'unexpected licence file: licenses/NOTICE' "$bad_bundle/install.sh"
+rm -- "$bad_bundle/licenses/NOTICE"
+cp -- "$bundle/MANIFEST.sha256" "$manifest"
 printf 'corrupt\n' >> "$bad_bundle/plasma-widget/$plasma_id/contents/ui/main.qml"
 expect_error 'MANIFEST.sha256' "$bad_bundle/install.sh"
 rm -- "$bad_bundle/VERSION"
@@ -469,8 +484,17 @@ rm -- "web/$archive"
 tar --zstd --transform="s|^benign$|$name/licenses/NOTICE|" -cf "web/$archive" -C unsafe benign
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive path' sh "$web_install" --version "$version"
-cp -- "fixture-dist/$archive" "fixture-dist/$sha_name" web/
+rm -- "$fixture/web/$archive"
+missing="$fixture/licence-missing"
+mkdir -- "$missing"
+cp -a -- "$bundle" "$missing/$name"
+rm -- "$missing/$name/licenses/third-party-licenses.txt"
+grep -Fv -- '  licenses/third-party-licenses.txt' "$bundle/MANIFEST.sha256" > "$missing/$name/MANIFEST.sha256"
+tar --zstd --owner=0 --group=0 --numeric-owner -cf "web/$archive" -C "$missing" "$name"
+(cd -- web && sha256sum -- "$archive" > "$sha_name")
 printf -v terminal_cmd 'sh %q --version %q' "$web_install" "$version"
+expect_error 'licenses/third-party-licenses.txt' script -qe -c "$terminal_cmd" /dev/null < /dev/null
+cp -- "fixture-dist/$archive" "fixture-dist/$sha_name" web/
 script -qe -c "$terminal_cmd" /dev/null < /dev/null
 [[ $("$HOME/.local/bin/pods" --version) == "pods $version" ]]
 [[ ! -e $app/current/licenses && ! -e $app/current/README.md ]]

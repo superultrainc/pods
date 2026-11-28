@@ -87,7 +87,15 @@ stage_desktop_assets() {
 }
 
 bundle_hashes() {
-    sha256sum -- VERSION README.md bin/pods ./*.sh licenses/* systemd/podsd.service plugin/* icons/* "gnome-extension/$gnome_uuid"/* \
+    local licence
+    for licence in licenses/*; do
+        case $licence in
+            licenses/LICENSE|licenses/third-party-licenses.txt) ;;
+            *) fail "bundle MANIFEST.sha256: unexpected licence file: $licence" ;;
+        esac
+    done
+    sha256sum -- VERSION README.md bin/pods ./*.sh licenses/LICENSE licenses/third-party-licenses.txt \
+        systemd/podsd.service plugin/* icons/* "gnome-extension/$gnome_uuid"/* \
         "plasma-widget/$plasma_id/metadata.json" "plasma-widget/$plasma_id"/contents/*/*
 }
 
