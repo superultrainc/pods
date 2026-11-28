@@ -109,8 +109,12 @@ clever, and clever loses to boring even when it is shorter.
 Review applies these, so a finding or a change that contradicts one is answered
 with the fact rather than with more code:
 
-- One box, one user, one desktop session. This is a Linux desktop plugin, not a
-  service, and code for other shapes is not wanted.
+- One machine, one user, one desktop session. Pods is a per-user desktop daemon
+  and its displays, not a system service, and code for other shapes is not
+  wanted.
+- "The C++ daemon" in a comment or a test name is the daemon that releases
+  before 1.0 shipped. The Rust daemon still reads its settings and keys and
+  answers its one-verb socket dialect, so an upgrade loses nothing.
 - `connected` means the L2CAP audio link, not the daemon. Battery keeps arriving
   over BLE while `connected` is false, which is the pods-in-case case.
 - `qs.Ui` and `qs.Commons` come from `/usr/share/omarchy/shell/`. They are not
@@ -124,33 +128,29 @@ with the fact rather than with more code:
 - Conventional subject, 60 characters or less: `fix:`, `feat:`, `docs:`,
   `test:`, `chore:`. The body explains why, in two to four lines, not what the
   diff already shows.
-- **Your commits keep your name.** Maintainer review fixes land as separate
+- **Your work keeps your name.** Maintainer review fixes land as separate
   commits on top of yours, so leave "Allow edits from maintainers" ticked.
 - **No AI attribution anywhere**: no `Co-Authored-By` for a tool, no "Generated
   with" line, in commits, PR bodies or comments. Tools are welcome here, bylines
   for them are not.
-- One concern per PR. The A2DP race and the control link recovery arrived as two
-  PRs from the same author and that is exactly right.
+- One concern per PR. Two unrelated fixes from the same author are two PRs.
 - The PR body should carry the reproduction, the fix in a sentence, and what you
   ran to check it.
 
 ## How review works here
 
-Every PR gets an adversarial review: several reviewers read the diff cold and
-independently, and anything only one of them saw must then survive a reviewer
-whose whole job is to destroy it. Expect findings, including on work that is
-correct.
+Every PR is reviewed by a maintainer, and an automated reviewer comments on the
+diff as well. Expect findings, including on work that is correct.
 
 Each finding ends one of two ways. It is **fixed**, or it is **rebutted** with
-evidence and an arbiter rules on the rebuttal. Rebutting is normal and often the
-right answer: several findings on recent PRs were closed by naming a platform
-fact or by a measurement on the box, and one was closed by pointing at the line
-of code the reviewer had assumed was missing. Do not change code you believe is
+evidence and a maintainer rules on the rebuttal. Rebutting is normal and often
+the right answer: name the platform fact, show the measurement, or point at the
+line of code the reviewer assumed was missing. Do not change code you believe is
 correct just to close a finding faster, and do not expect a finding to stick just
 because it sounds serious.
 
-Merges use a rebase, never a squash, so contributor authorship survives in the
-history.
+Merges are squashed into one commit on `main`, which keeps the PR author as its
+author.
 
 ## Security
 
