@@ -78,7 +78,8 @@ not pull playback off A2DP.
 - Pods asks the audio server to make it the default input when the source
   appears.
 - The stream starts when an app opens it and keeps running for a minute after
-  the last app leaves, so two recordings close together share one start.
+  the last app leaves, so two recordings close together share one start. With
+  a bud in and sound playing, it stops only once playback does.
 - `pods set microphone off` removes it. `always` keeps it running while you
   wear a bud.
 
@@ -108,9 +109,8 @@ against real AirPods, so CI does not check them.
   and `pods watch` prints the new state.
 - **Battery over the air: within a second.** When the AirPods advertise new
   levels, the status has them.
-- **Joining the running general stream: under 100 ms.** An app that starts
-  recording while that stream is up gets its first sound that fast. Pods
-  buffers 75 ms of audio for dictation and 85 ms for the general stream, to
+- **Joining the running general stream: first sound in under 100 ms.** Pods
+  buffers 75 ms of audio for dictation and 85 ms for the general stream to
   ride out radio jitter.
 - **Start and reconnect, on real AirPods.** After a service start, the name,
   the model and a battery reading are back within 2 seconds in ten restarts
