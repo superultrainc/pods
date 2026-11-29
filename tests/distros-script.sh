@@ -18,7 +18,8 @@ trap cleanup EXIT
 job_line='  packaging:'
 job_indent='  '
 run_line='        run: |'
-open_prefix='          docker run '
+script_indent='          '
+open_prefix="${script_indent}docker run "
 open_suffix=" bash -euc '"
 close_line="          '"
 # apt-get exits 100 on any error of its own.
@@ -35,18 +36,20 @@ fail() {
 # Sample lines are "  packaging:", "        run: |", a docker run line that ends in "bash -euc '", the script, and "          '".
 container_script() {
     local line previous='' in_job=false in_script=false found=false
-    while IFS= read -r line; do
-        if [[ $in_script == true ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line == *"$open_suffix" ]]; then
+            # The workflow must have exactly one Docker script opener in the packaging run block.
+            [[ $in_script == false && $found == false && $in_job == true && $previous == "$run_line" && $line == "$open_prefix"* ]] || return 1
+            in_script=true
+        elif [[ $in_script == true ]]; then
             if [[ $line == "$close_line" ]]; then
                 in_script=false
                 found=true
-            else
+            elif [[ $line == "$script_indent"* || $line =~ ^[[:blank:]]*$ ]]; then
                 printf '%s\n' "$line"
+            else
+                return 1
             fi
-        elif [[ $line == *"$open_suffix" ]]; then
-            # A second script, or one outside the job's run block, means this suite may not be testing what the job runs.
-            [[ $found == false && $in_job == true && $previous == "$run_line" && $line == "$open_prefix"* ]] || return 1
-            in_script=true
         elif [[ $line == "$job_line" ]]; then
             in_job=true
         elif [[ $in_job == true && $line == "$job_indent"[![:space:]]* ]]; then
