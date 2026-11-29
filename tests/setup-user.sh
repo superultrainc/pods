@@ -431,6 +431,8 @@ if run_setup; then status=0; else status=1; fi
 chmod 0755 -- "${setup_done%/*}"
 show_state after
 [[ $status == 1 ]]
+# The run stops at the owed marker, not at some earlier write into the folder.
+grep -Fq "$XDG_CONFIG_HOME/pods/package-enable.owed" "$fixture/result.log"
 [[ $(calls 'systemctl --user enable podsd.service') == 0 && ! -e $units/podsd.service.enabled ]]
 
 printf '%s\n' 'Case: a widget marker that cannot be removed'
@@ -457,6 +459,16 @@ show_state after
 [[ -f $setup_done && ! -e $XDG_CONFIG_HOME/pods/package-enable.owed && -f $units/podsd.service.enabled ]]
 [[ $(calls 'systemctl --user enable podsd.service') == 1 ]]
 second_run_changes_nothing
+
+printf '%s\n' 'Case: an XDG folder that resolves to /'
+new_home xdg-root
+export XDG_DATA_HOME=/..
+show_state before
+if run_setup; then status=0; else status=1; fi
+show_state after
+[[ $status == 1 ]]
+grep -Fq 'XDG directories must not resolve to /' "$fixture/result.log"
+[[ ! -s $TEST_COMMANDS ]]
 
 printf '%s\n' 'Case: a pods-ctl link the user made, with no pods beside it'
 new_home own-ctl
