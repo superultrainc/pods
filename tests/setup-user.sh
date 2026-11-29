@@ -48,7 +48,10 @@ case "$2" in
     enable) [ ! -f "$units/$3.masked" ] && touch "$units/$3.enabled" ;;
     disable)
         if [ "$3" = --now ]; then
-            rm -f -- "$units/$4.enabled" "$units/$4.active"
+            rm -f -- "$units/$4.enabled"
+            # The unit is disabled first, then its stop fails.
+            [ -z "${PODS_TEST_STOP_FAIL:-}" ]
+            rm -f -- "$units/$4.active"
         else
             rm -f -- "$units/$3.enabled"
         fi
@@ -112,7 +115,7 @@ new_home() {
     export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
     export TEST_COMMANDS="$case_dir/commands.log"
     : > "$TEST_COMMANDS"
-    unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL
+    unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL PODS_TEST_STOP_FAIL
     units="$XDG_RUNTIME_DIR/units"
     omarchy_dir="$HOME/.config/omarchy"
     plugin_link="$omarchy_dir/plugins/superwhisper.pods"
@@ -325,6 +328,23 @@ run_setup
 show_state 'after, run again'
 [[ ! -f $units/podsd.service.enabled && ! -f $units/podsd.service.active ]]
 [[ $(calls 'systemctl --user enable podsd.service') == 0 ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a first run stopped after it disabled an enabled web installer copy'
+new_home web-enabled-stopped
+mkdir -p -- "${home_unit%/*}" "$units"
+cp -- "$web_unit" "$home_unit"
+touch -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+export PODS_TEST_STOP_FAIL=1
+show_state before
+if run_setup; then exit 1; fi
+show_state 'after, stopped'
+[[ -f $home_unit && ! -f $units/podsd.service.enabled ]]
+unset PODS_TEST_STOP_FAIL
+run_setup
+show_state 'after, run again'
+[[ ! -e $home_unit && -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 1 ]]
 second_run_changes_nothing
 
 printf '%s\n' 'Case: XDG folders outside the defaults and web installer copies in two unit folders'

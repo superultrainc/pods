@@ -49,6 +49,7 @@ plugin_link="$omarchy_dir/plugins/superwhisper.pods"
 legacy_link="$omarchy_dir/plugins/$legacy_plugin"
 pending="$config_home/pods/omarchy-widget.pending"
 setup_done="$config_home/pods/package-setup.done"
+enable_owed="$config_home/pods/package-enable.owed"
 backup=".before-package.$(date +%s%N)"
 restart_daemon=0
 rescan=0
@@ -82,12 +83,12 @@ migrate_legacy_state() {
     done
 }
 
-# The web copy's enabled state carries over, recorded in the setup marker before the copy is moved.
+# The web copy's enabled state is written down before the copy is disabled, so a stopped run keeps it.
 carry_web_choice() {
-    if systemctl --user is-enabled --quiet podsd.service; then
-        if [[ -e $setup_done ]]; then unlink -- "$setup_done"; fi
+    mkdir -p -- "${setup_done%/*}"
+    if [[ -e $enable_owed ]] || systemctl --user is-enabled --quiet podsd.service; then
+        touch -- "$enable_owed"
     else
-        mkdir -p -- "${setup_done%/*}"
         touch -- "$setup_done"
         printf 'pods: podsd.service stays disabled, as the web installer copy was\n'
     fi
@@ -161,10 +162,10 @@ link_widget() {
     fi
 }
 
-# The daemon is enabled on the run that first sets a user up, so a later disable holds.
+# The daemon is enabled on the first run and after an enabled web copy is retired, so a later disable holds.
 enable_once() {
     systemctl --user daemon-reload
-    [[ ! -e $setup_done ]] || return 0
+    if [[ -e $setup_done && ! -e $enable_owed ]]; then return 0; fi
     # Sample input: masked
     if [[ $(systemctl --user is-enabled podsd.service 2>/dev/null) == masked ]]; then
         printf 'pods: podsd.service is masked, so setup-user leaves it alone\n'
@@ -173,6 +174,7 @@ enable_once() {
     fi
     mkdir -p -- "${setup_done%/*}"
     touch -- "$setup_done"
+    if [[ -e $enable_owed ]]; then unlink -- "$enable_owed"; fi
 }
 
 start_daemon() {
