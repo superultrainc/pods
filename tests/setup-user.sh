@@ -531,6 +531,8 @@ for name in XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME; do
     printf 'Case: %s resolves to /\n' "$name"
     new_home "root-$name"
     export "$name=/.."
+    # A run that gets past the missing guard stops at the lock, before it writes anything.
+    export PODS_TEST_LOCK_FAIL=1
     show_state before
     if run_setup; then status=0; else status=1; fi
     show_state after
