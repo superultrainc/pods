@@ -248,7 +248,7 @@ expect_error 'unexpected bundle file: package/extra' "$bad_bundle/install.sh"
 rm -- "$bad_bundle/package/extra"
 for file in podsd.service pods-setup.service setup-user; do
     printf 'tampered\n' >> "$bad_bundle/package/$file"
-    expect_error 'MANIFEST.sha256' "$bad_bundle/install.sh"
+    expect_error 'MANIFEST.sha256 does not match the files' "$bad_bundle/install.sh"
     cp -- "$bundle/package/$file" "$bad_bundle/package/$file"
 done
 ln -sf -- ../install.sh "$bad_bundle/package/setup-user"
@@ -582,7 +582,7 @@ printf 'tampered\n' >> "$tampered/$name/package/setup-user"
 tar --zstd --owner=0 --group=0 --numeric-owner -cf "web/$archive" -C "$tampered" "$name"
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 printf -v terminal_cmd 'sh %q --version %q' "$web_install" "$version"
-expect_error 'MANIFEST.sha256' script -qe -c "$terminal_cmd" /dev/null < /dev/null
+expect_error 'MANIFEST.sha256 does not match the files' script -qe -c "$terminal_cmd" /dev/null < /dev/null
 missing="$fixture/licence-missing"
 mkdir -- "$missing"
 cp -a -- "$bundle" "$missing/$name"
