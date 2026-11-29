@@ -78,7 +78,8 @@ makes; it needs a desktop session.
 
 Run `tests/packaging.sh` to exercise the installers and archive in a temporary
 home. It needs `zstd` and `curl`, Python 3 for a loopback HTTP server and
-`script` for a test terminal.
+`script` for a test terminal. Run `tests/setup-user.sh` to exercise the
+packaged per-user setup against stub commands, in homes it makes.
 
 A release build of the daemon must pass
 `cargo xtask release-check target/release/pods <version>`, which the release

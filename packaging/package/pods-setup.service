@@ -1,0 +1,12 @@
+[Unit]
+Description=Pods per-user setup
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/pods/setup-user
+# The widget placement waits up to 30 seconds and the daemon check up to 10.
+TimeoutStartSec=90
+
+[Install]
+WantedBy=graphical-session.target

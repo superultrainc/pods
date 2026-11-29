@@ -50,7 +50,7 @@ jobs:
           if [ "$HAS_SLOW_LABEL" = true ]; then slow=true; fi
           while IFS= read -r path; do
             case "$path" in
-              crates/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|rustfmt.toml|clippy.toml|deny.toml|hk.pkl|.cargo/*|.config/nextest.toml|.github/workflows/ci.yml|packaging/systemd/podsd.service|Model.js|packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js|docs/protocol-1.md|docs/dbus-api.md)
+              crates/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|rustfmt.toml|clippy.toml|deny.toml|hk.pkl|.cargo/*|.config/nextest.toml|.github/workflows/ci.yml|packaging/systemd/podsd.service|packaging/package/*.service|Model.js|packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js|docs/protocol-1.md|docs/dbus-api.md)
                 rust=true ;;
             esac
             case "$path" in
@@ -66,7 +66,7 @@ jobs:
                 plugin=true ;;
             esac
             case "$path" in
-              packaging/*|setup|tests/packaging.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml)
+              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml)
                 packaging=true ;;
             esac
             case "$path" in
@@ -130,15 +130,16 @@ jobs:
           sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck zstd
           # The lint findings are those of this ShellCheck release: a later Ubuntu revision of 0.9.0 passes, another version stops here.
           dpkg-query --show --showformat='${Version}\n' shellcheck | grep --quiet '^0\.9\.0-'
-          for script in packaging/*.sh setup tests/packaging.sh; do
+          for script in packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh; do
             if [ "$script" = packaging/web-install.sh ]; then
               sh -n "$script"
             else
               bash -n "$script"
             fi
           done
-          shellcheck -x packaging/*.sh setup tests/packaging.sh
+          shellcheck -x packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh
           tests/packaging.sh
+          tests/setup-user.sh
 
   clippy:
     needs: [changes]
@@ -189,14 +190,19 @@ jobs:
           mkdir -p "$home"/{.local/bin,config,state,data,cache,runtime}
           printf '#!/bin/sh\n' > "$home/.local/bin/pods"
           chmod +x "$home/.local/bin/pods"
+          # The packaged units start programs under /usr, so stand-ins go there on this throwaway runner.
+          sudo install -D -m 0755 "$home/.local/bin/pods" /usr/bin/pods
+          sudo install -D -m 0755 "$home/.local/bin/pods" /usr/share/pods/setup-user
           log="$home/verify.log"
           # verify only warns about an unknown key or a bad value and still exits 0, so any output fails the step.
           export HOME="$home" XDG_RUNTIME_DIR="$home/runtime" XDG_CONFIG_HOME="$home/config"
           export XDG_STATE_HOME="$home/state" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache"
-          if ! systemd-analyze --user verify packaging/systemd/podsd.service > "$log" 2>&1 || [ -s "$log" ]; then
-            cat "$log"
-            exit 1
-          fi
+          for unit in packaging/systemd/podsd.service packaging/package/podsd.service packaging/package/pods-setup.service; do
+            if ! systemd-analyze --user verify "$unit" > "$log" 2>&1 || [ -s "$log" ]; then
+              cat "$log"
+              exit 1
+            fi
+          done
 
   slow:
     needs: [changes]

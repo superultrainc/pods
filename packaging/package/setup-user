@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Per-user setup for the packaged Pods on Omarchy, run at login by pods-setup.service. Safe to run again.
+set -euo pipefail
+
+fail() {
+    printf 'pods setup-user: %s\n' "$*" >&2
+    exit 1
+}
+
+exists() {
+    [[ -e $1 || -L $1 ]]
+}
+
+link_is() {
+    [[ -L $1 && $(readlink -- "$1") == "$2" ]]
+}
+
+# Sample input: sha256sum prints a 64-hex digest followed by two spaces and a hyphen.
+same_content() {
+    local checksum expected
+    [[ -f $1 && ! -L $1 && -f $2 ]] || return 1
+    checksum=$(sha256sum < "$1") && expected=$(sha256sum < "$2") && [[ $checksum == "$expected" ]]
+}
+
+[[ $(id -u) != 0 ]] || fail 'run as your own user, not root'
+[[ ${HOME:-} == /?* && -d $HOME && -O $HOME ]] || fail "HOME must be an absolute directory owned by the user: ${HOME:-unset}"
+[[ ${XDG_RUNTIME_DIR:-} == /?* && -d $XDG_RUNTIME_DIR && -O $XDG_RUNTIME_DIR ]] ||
+    fail "XDG_RUNTIME_DIR must be an absolute directory owned by the user: ${XDG_RUNTIME_DIR:-unset}"
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+data_home=${XDG_DATA_HOME:-$HOME/.local/share}
+state_home=${XDG_STATE_HOME:-$HOME/.local/state}
+for dir in "$config_home" "$data_home" "$state_home"; do
+    [[ $dir == /?* ]] || fail "XDG directories must be absolute: $dir"
+done
+
+readonly packaged_plugin=/usr/share/pods/plugin
+readonly web_exec_start='ExecStart=%h/.local/bin/pods daemon'
+readonly legacy_plugin=io.github.thisisgm.omapods
+# The three status icons the web installer copies into the home.
+readonly -a icon_models=(buds pro max)
+readonly placement_tries=150 placement_interval_s=0.2
+readonly health_tries=50 health_interval_s=0.2
+app="$data_home/pods/app"
+user_bin="$HOME/.local/bin"
+status_icons="$data_home/icons/hicolor/scalable/status"
+# The Omarchy shell reads plugins from this fixed path, whatever XDG_CONFIG_HOME says.
+omarchy_dir="$HOME/.config/omarchy"
+plugin_link="$omarchy_dir/plugins/superwhisper.pods"
+legacy_link="$omarchy_dir/plugins/$legacy_plugin"
+pending="$config_home/pods/omarchy-widget.pending"
+setup_done="$config_home/pods/package-setup.done"
+backup=".before-package.$(date +%s%N)"
+restart_daemon=0
+rescan=0
+keep_disabled=0
+
+# The web installer takes the same lock, so the two never run at once.
+exec 9< "$XDG_RUNTIME_DIR"
+flock -x 9
+
+retire_legacy_units() {
+    local unit
+    for unit in "$config_home/systemd/user/librepods.service" "$data_home/systemd/user/librepods.service"; do
+        if [[ -f $unit && ! -L $unit ]]; then
+            systemctl --user disable --now librepods.service ||
+                printf 'pods: could not stop librepods.service\n' >&2
+            mv -- "$unit" "$unit$backup"
+        fi
+    done
+}
+
+# The C++ daemon's state and settings move once, as the web installer moves them.
+migrate_legacy_state() {
+    local dir
+    for dir in "$config_home" "$state_home"; do
+        [[ -d $dir/librepods && ! -L $dir/librepods ]] || continue
+        if exists "$dir/pods"; then
+            printf 'pods: leaving %s/librepods, because %s/pods already exists\n' "$dir" "$dir" >&2
+            continue
+        fi
+        mv -nT -- "$dir/librepods" "$dir/pods"
+        restart_daemon=1
+    done
+}
+
+# Retire the web installer's unit and wrappers. Its version tree, state and keys stay.
+retire_web_install() {
+    local unit units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
+    if [[ $data_home != "$HOME/.local/share" ]]; then units+=("$HOME/.local/share/systemd/user/podsd.service"); fi
+    for unit in "${units[@]}"; do
+        exists "$unit" || continue
+        if [[ -f $unit && ! -L $unit ]] && grep -Fqx -- "$web_exec_start" "$unit"; then
+            systemctl --user is-enabled --quiet podsd.service || keep_disabled=1
+            systemctl --user disable --now podsd.service
+            mv -- "$unit" "$unit$backup"
+            restart_daemon=1
+        else
+            printf 'pods: keeping %s, which hides the packaged podsd.service\n' "$unit" >&2
+        fi
+    done
+    if link_is "$user_bin/pods" "$app/current/bin/pods"; then unlink -- "$user_bin/pods"; fi
+    if link_is "$user_bin/pods-ctl" pods && ! exists "$user_bin/pods"; then unlink -- "$user_bin/pods-ctl"; fi
+}
+
+# A home copy of an icon hides the packaged one, so a copy the web installer made and nobody edited goes.
+remove_home_icons() {
+    local model icon removed=0
+    for model in "${icon_models[@]}"; do
+        icon="pods-$model-symbolic.svg"
+        if same_content "$status_icons/$icon" "$app/current/icons/$icon"; then
+            unlink -- "$status_icons/$icon"
+            removed=1
+        fi
+    done
+    if ((removed)) && command -v gtk-update-icon-cache >/dev/null; then
+        gtk-update-icon-cache -q -t "$data_home/icons/hicolor" ||
+            printf 'pods: could not refresh the hicolor icon cache\n' >&2
+    fi
+}
+
+retire_legacy_plugin() {
+    exists "$legacy_link" || return 0
+    if ! command -v omarchy >/dev/null || ! omarchy plugin disable "$legacy_plugin" >/dev/null 2>&1; then
+        printf 'pods: could not disable %s; moving it aside\n' "$legacy_plugin" >&2
+    fi
+    if [[ -L $legacy_link ]]; then
+        unlink -- "$legacy_link"
+    else
+        mv -T -- "$legacy_link" "$omarchy_dir/$legacy_plugin$backup"
+        printf 'pods: previous plugin saved in %s\n' "$omarchy_dir/$legacy_plugin$backup"
+    fi
+    rescan=1
+}
+
+# The pending marker places the widget once; a user who later takes it off the bar keeps it off.
+link_widget() {
+    if ! exists "$plugin_link"; then
+        mkdir -p -- "${plugin_link%/*}" "${pending%/*}"
+        ln -s -- "$packaged_plugin" "$plugin_link"
+        touch -- "$pending"
+        restart_daemon=1
+        rescan=1
+    elif link_is "$plugin_link" "$app/current/plugin"; then
+        ln -sfn -- "$packaged_plugin" "$plugin_link"
+        rescan=1
+    elif ! link_is "$plugin_link" "$packaged_plugin"; then
+        printf 'pods: keeping the existing plugin at %s\n' "$plugin_link" >&2
+    fi
+}
+
+# The daemon is enabled on the run that first sets a user up, so a later disable holds.
+enable_once() {
+    systemctl --user daemon-reload
+    [[ ! -e $setup_done ]] || return 0
+    if ((keep_disabled)); then
+        printf 'pods: podsd.service stays disabled, as the web installer copy was\n'
+    else
+        systemctl --user enable podsd.service
+    fi
+    mkdir -p -- "${setup_done%/*}"
+    touch -- "$setup_done"
+}
+
+start_daemon() {
+    if ((restart_daemon)); then
+        systemctl --user restart podsd.service
+    else
+        systemctl --user start podsd.service
+    fi
+}
+
+place_widget() {
+    local try placement
+    if ((rescan)); then
+        omarchy-shell -q shell rescanPlugins || printf 'pods: the Omarchy shell did not rescan its plugins\n' >&2
+    fi
+    [[ -f $pending ]] || return 0
+    for ((try = 0; try < placement_tries; try++)); do
+        placement=$(omarchy-shell shell putBarWidget superwhisper.pods '{}' 2>/dev/null) || placement=
+        if [[ $placement == ok ]]; then
+            unlink -- "$pending"
+            return 0
+        fi
+        sleep "$placement_interval_s"
+    done
+    printf 'pods: the bar widget will be placed the next time setup-user runs\n' >&2
+}
+
+# Sample input: as 1 "or_patterns".
+bluez_hint() {
+    local monitor
+    if ! monitor=$(busctl --system --timeout=2 get-property org.bluez /org/bluez/hci0 \
+        org.bluez.AdvertisementMonitorManager1 SupportedMonitorTypes 2>/dev/null) || [[ $monitor != *or_patterns* ]]; then
+        printf 'BlueZ experimental monitoring is off. Enable it for case, lid and ear state while AirPods are away.\n'
+    fi
+}
+
+# Sample input: {"connected":false,"schema_version":1} from the JSON-validating Pods client.
+healthy() {
+    local reply
+    reply=$(pods status 2>/dev/null) || return 1
+    [[ $reply == '{'*'}' && $reply =~ \"schema_version\"[[:space:]]*:[[:space:]]*[1-9][0-9]*[[:space:]]*[,}] ]]
+}
+
+wait_for_daemon() {
+    local try
+    for ((try = 0; try < health_tries; try++)); do
+        healthy && return 0
+        sleep "$health_interval_s"
+    done
+    fail 'podsd.service did not answer. See journalctl --user -u podsd.service'
+}
+
+retire_legacy_units
+migrate_legacy_state
+retire_web_install
+remove_home_icons
+# The widget link goes in before the daemon starts: the daemon hides its tray item when it finds it.
+if [[ -d $omarchy_dir ]]; then
+    retire_legacy_plugin
+    link_widget
+fi
+enable_once
+daemon_on=0
+if systemctl --user is-enabled --quiet podsd.service; then
+    daemon_on=1
+    start_daemon
+else
+    printf 'pods: podsd.service is disabled, so setup-user leaves it stopped\n'
+fi
+if [[ -d $omarchy_dir ]] && command -v omarchy-shell >/dev/null; then
+    place_widget
+elif [[ -f $pending ]]; then
+    printf 'pods: the bar widget will be placed the next time setup-user runs\n' >&2
+fi
+bluez_hint
+if ((daemon_on)); then wait_for_daemon; fi

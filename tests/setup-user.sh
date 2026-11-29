@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+# Runs packaging/package/setup-user against stub commands, in homes this test makes.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+setup_user="$root/packaging/package/setup-user"
+fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
+fixture=$(mktemp -d "$fixture_parent/pods-setup-user.XXXXXX")
+touch "$fixture/.pods-setup-user-fixture"
+cleanup() {
+    local result=$?
+    if [[ $fixture == "$fixture_parent"/pods-setup-user.* && -f $fixture/.pods-setup-user-fixture ]]; then
+        if ((result != 0)) && [[ -f $fixture/result.log ]]; then cat -- "$fixture/result.log" >&2; fi
+        rm -rf -- "$fixture"
+    fi
+}
+trap cleanup EXIT
+[[ $fixture == /?* && -f $fixture/.pods-setup-user-fixture ]]
+printf 'Setup-user fixture: %s\n' "$fixture"
+cd -- "$fixture"
+mkdir stubs
+export PATH="$fixture/stubs:$PATH"
+packaged_plugin=/usr/share/pods/plugin
+web_unit="$root/packaging/systemd/podsd.service"
+real_id=$(command -v id)
+
+cat > stubs/systemctl <<'STUB'
+#!/bin/sh
+set -eu
+printf '%s\n' "systemctl $*" >> "$TEST_COMMANDS"
+[ "$1" = --user ] || exit 3
+units="$XDG_RUNTIME_DIR/units"
+mkdir -p -- "$units"
+case "$2" in
+    daemon-reload) ;;
+    is-enabled) [ "$3" = --quiet ] && test -f "$units/$4.enabled" ;;
+    enable) touch "$units/$3.enabled" ;;
+    disable)
+        if [ "$3" = --now ]; then
+            rm -f -- "$units/$4.enabled" "$units/$4.active"
+        else
+            rm -f -- "$units/$3.enabled"
+        fi
+        ;;
+    start|restart) touch "$units/$3.active" ;;
+    stop) rm -f -- "$units/$3.active" ;;
+    *) exit 4 ;;
+esac
+STUB
+cat > stubs/pods <<'STUB'
+#!/bin/sh
+printf '%s\n' "pods $*" >> "$TEST_COMMANDS"
+if [ "$1" != status ] || [ -n "${PODS_TEST_DEAD:-}" ] || [ ! -f "$XDG_RUNTIME_DIR/units/podsd.service.active" ]; then
+    exit 1
+fi
+printf '{"connected":false,"schema_version":1}\n'
+STUB
+cat > stubs/omarchy <<'STUB'
+#!/bin/sh
+printf '%s\n' "omarchy $*" >> "$TEST_COMMANDS"
+[ -z "${PODS_TEST_SHELL_AWAY:-}" ]
+STUB
+cat > stubs/omarchy-shell <<'STUB'
+#!/bin/sh
+printf '%s\n' "omarchy-shell $*" >> "$TEST_COMMANDS"
+[ -z "${PODS_TEST_SHELL_AWAY:-}" ] || exit 1
+if [ "$*" = 'shell putBarWidget superwhisper.pods {}' ]; then
+    # The first answer is that of a shell still scanning its plugins.
+    if [ -f "$XDG_RUNTIME_DIR/scanned" ]; then
+        printf 'ok\n'
+    else
+        touch "$XDG_RUNTIME_DIR/scanned"
+        printf 'not ready\n'
+    fi
+fi
+STUB
+cat > stubs/busctl <<'STUB'
+#!/bin/sh
+if [ -n "${PODS_TEST_MONITOR:-}" ]; then printf 'as 1 "or_patterns"\n'; else printf 'as 0\n'; fi
+STUB
+cat > stubs/gtk-update-icon-cache <<'STUB'
+#!/bin/sh
+printf '%s\n' "gtk-update-icon-cache $*" >> "$TEST_COMMANDS"
+STUB
+cat > stubs/sleep <<'STUB'
+#!/bin/sh
+exit 0
+STUB
+cat > stubs/id <<STUB
+#!/bin/sh
+if [ "\$1" = -u ] && [ -n "\${PODS_TEST_ROOT:-}" ]; then printf '0\n'; else exec $real_id "\$@"; fi
+STUB
+chmod 0755 -- stubs/*
+
+new_home() {
+    case_dir="$fixture/$1"
+    mkdir -p -- "$case_dir/home" "$case_dir/runtime"
+    chmod 0700 -- "$case_dir/runtime"
+    export HOME="$case_dir/home" XDG_RUNTIME_DIR="$case_dir/runtime"
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+    export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
+    export TEST_COMMANDS="$case_dir/commands.log"
+    : > "$TEST_COMMANDS"
+    unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT
+    units="$XDG_RUNTIME_DIR/units"
+    omarchy_dir="$HOME/.config/omarchy"
+    plugin_link="$omarchy_dir/plugins/superwhisper.pods"
+    legacy_link="$omarchy_dir/plugins/io.github.thisisgm.omapods"
+    pending="$XDG_CONFIG_HOME/pods/omarchy-widget.pending"
+    setup_done="$XDG_CONFIG_HOME/pods/package-setup.done"
+    app="$XDG_DATA_HOME/pods/app"
+    status_icons="$XDG_DATA_HOME/icons/hicolor/scalable/status"
+    home_unit="$XDG_CONFIG_HOME/systemd/user/podsd.service"
+}
+
+# Prints every path in the home, a link with its target and a file with its size.
+listing() {
+    (cd -- "$HOME" && find . -mindepth 1 \( -type l -printf '%p -> %l\n' -o -type f -printf '%p %s\n' -o -printf '%p/\n' \)) |
+        LC_ALL=C sort
+}
+
+show_state() {
+    printf -- '--- %s: %s\n' "${case_dir##*/}" "$1"
+    listing
+}
+
+run_setup() {
+    "$setup_user" > "$fixture/result.log" 2>&1
+}
+
+calls() {
+    grep -Fxc -- "$1" "$TEST_COMMANDS" || true
+}
+
+# A second run must leave the home exactly as it is and restart, enable or place nothing.
+second_run_changes_nothing() {
+    listing > "$case_dir/before-second-run"
+    : > "$TEST_COMMANDS"
+    run_setup
+    listing > "$case_dir/after-second-run"
+    cmp -- "$case_dir/before-second-run" "$case_dir/after-second-run"
+    [[ $(calls 'systemctl --user restart podsd.service') == 0 && $(calls 'systemctl --user enable podsd.service') == 0 ]]
+    if grep -Eq 'disable|rescanPlugins|putBarWidget|gtk-update-icon-cache' "$TEST_COMMANDS"; then exit 1; fi
+    printf -- '--- %s: a second run changed nothing\n' "${case_dir##*/}"
+}
+
+printf '%s\n' 'Case: a fresh home, run twice'
+new_home fresh
+mkdir -p -- "$omarchy_dir"
+show_state before
+run_setup
+show_state after
+[[ $(readlink -- "$plugin_link") == "$packaged_plugin" ]]
+[[ ! -e $pending && -f $setup_done && -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 1 && $(calls 'systemctl --user restart podsd.service') == 1 ]]
+[[ $(calls 'omarchy-shell -q shell rescanPlugins') == 1 ]]
+[[ $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 2 ]]
+grep -Fq 'BlueZ experimental monitoring is off' "$fixture/result.log"
+second_run_changes_nothing
+grep -Fqx 'systemctl --user start podsd.service' "$TEST_COMMANDS"
+
+printf '%s\n' 'Case: a home with the web installer copy, its icons and an edited icon'
+new_home web
+mkdir -p -- "$app/1.0.0/bin" "$app/1.0.0/plugin" "$app/1.0.0/icons" "$HOME/.local/bin" "${home_unit%/*}" \
+    "$omarchy_dir/plugins" "$XDG_STATE_HOME/pods" "$status_icons" "$units"
+printf 'web pods\n' > "$app/1.0.0/bin/pods"
+ln -s -- 1.0.0 "$app/current"
+for model in buds pro max; do
+    cp -- "$root/packaging/icons/pods-$model-symbolic.svg" "$app/1.0.0/icons"
+    cp -- "$root/packaging/icons/pods-$model-symbolic.svg" "$status_icons"
+done
+printf 'edited icon\n' > "$status_icons/pods-max-symbolic.svg"
+cp -- "$web_unit" "$home_unit"
+ln -s -- "$app/current/bin/pods" "$HOME/.local/bin/pods"
+ln -s -- pods "$HOME/.local/bin/pods-ctl"
+ln -s -- "$app/current/plugin" "$plugin_link"
+printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
+touch -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+export PODS_TEST_MONITOR=1
+show_state before
+run_setup
+show_state after
+[[ ! -e $home_unit ]]
+backups=("$home_unit".before-package.*)
+[[ ${#backups[@]} == 1 ]] && cmp -- "$web_unit" "${backups[0]}"
+[[ ! -e $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods-ctl ]]
+[[ $(readlink -- "$plugin_link") == "$packaged_plugin" && ! -e $pending ]]
+[[ $(readlink -- "$app/current") == 1.0.0 && $(< "$app/1.0.0/bin/pods") == 'web pods' ]]
+[[ $(< "$XDG_STATE_HOME/pods/keys.json") == keys ]]
+[[ ! -e $status_icons/pods-buds-symbolic.svg && ! -e $status_icons/pods-pro-symbolic.svg ]]
+[[ $(< "$status_icons/pods-max-symbolic.svg") == 'edited icon' ]]
+grep -Fqx "gtk-update-icon-cache -q -t $XDG_DATA_HOME/icons/hicolor" "$TEST_COMMANDS"
+[[ $(calls 'systemctl --user disable --now podsd.service') == 1 ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 1 && $(calls 'systemctl --user restart podsd.service') == 1 ]]
+[[ $(calls 'omarchy-shell -q shell rescanPlugins') == 1 && $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 0 ]]
+if grep -Fq 'BlueZ experimental monitoring' "$fixture/result.log"; then exit 1; fi
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a web installer copy whose daemon the user disabled'
+new_home web-disabled
+mkdir -p -- "${home_unit%/*}" "$omarchy_dir"
+cp -- "$web_unit" "$home_unit"
+run_setup
+[[ ! -e $home_unit && ! -f $units/podsd.service.enabled && ! -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 0 ]]
+grep -Fq 'podsd.service stays disabled' "$fixture/result.log"
+second_run_changes_nothing
+
+printf '%s\n' 'Case: the legacy plugin while the Omarchy shell is away, then back'
+new_home legacy
+mkdir -p -- "$legacy_link"
+printf 'legacy plugin\n' > "$legacy_link/manifest.json"
+export PODS_TEST_SHELL_AWAY=1
+show_state before
+run_setup
+show_state 'after, shell away'
+[[ ! -e $legacy_link ]]
+grep -Fqx 'legacy plugin' "$omarchy_dir"/io.github.thisisgm.omapods.before-package.*/manifest.json
+[[ $(readlink -- "$plugin_link") == "$packaged_plugin" && -f $pending ]]
+[[ $(calls 'omarchy plugin disable io.github.thisisgm.omapods') == 1 ]]
+grep -Fq 'could not disable io.github.thisisgm.omapods' "$fixture/result.log"
+grep -Fq 'the bar widget will be placed the next time setup-user runs' "$fixture/result.log"
+unset PODS_TEST_SHELL_AWAY
+: > "$TEST_COMMANDS"
+run_setup
+show_state 'after, shell back'
+[[ ! -e $pending && $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 2 ]]
+[[ $(calls 'systemctl --user restart podsd.service') == 0 ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: no Omarchy directory and a daemon that never answers'
+new_home dead
+export PODS_TEST_DEAD=1
+show_state before
+if run_setup; then exit 1; fi
+show_state after
+grep -Fq 'podsd.service did not answer. See journalctl --user -u podsd.service' "$fixture/result.log"
+[[ ! -e $omarchy_dir && ! -L $plugin_link ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 1 ]]
+if grep -q '^omarchy' "$TEST_COMMANDS"; then exit 1; fi
+
+printf '%s\n' 'Case: the C++ daemon unit, its state and a linked legacy plugin'
+new_home old-unit
+old_unit="$XDG_CONFIG_HOME/systemd/user/librepods.service"
+mkdir -p -- "${old_unit%/*}" "$XDG_CONFIG_HOME/librepods" "$XDG_STATE_HOME/librepods" "$omarchy_dir/plugins" "$units"
+printf '[Service]\nExecStart=/usr/bin/librepods\n' > "$old_unit"
+printf 'prefs\n' > "$XDG_CONFIG_HOME/librepods/prefs.json"
+printf 'keys\n' > "$XDG_STATE_HOME/librepods/keys.json"
+ln -s -- /nowhere/omapods "$legacy_link"
+touch -- "$units/librepods.service.enabled" "$units/librepods.service.active"
+show_state before
+run_setup
+show_state after
+[[ ! -e $old_unit && -f $(printf '%s\n' "$old_unit".before-package.*) ]]
+[[ ! -f $units/librepods.service.enabled && ! -f $units/librepods.service.active ]]
+[[ $(< "$XDG_CONFIG_HOME/pods/prefs.json") == prefs && $(< "$XDG_STATE_HOME/pods/keys.json") == keys ]]
+[[ ! -e $XDG_CONFIG_HOME/librepods && ! -e $XDG_STATE_HOME/librepods ]]
+[[ ! -L $legacy_link ]]
+if compgen -G "$omarchy_dir/io.github.thisisgm.omapods.before-package.*" > /dev/null; then exit 1; fi
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a unit and a plugin folder the user made'
+new_home own
+mkdir -p -- "${home_unit%/*}" "$plugin_link"
+printf '[Service]\nExecStart=/opt/pods/pods daemon\n' > "$home_unit"
+printf 'my plugin\n' > "$plugin_link/manifest.json"
+show_state before
+run_setup
+show_state after
+[[ $(< "$home_unit") == $'[Service]\nExecStart=/opt/pods/pods daemon' ]]
+[[ -d $plugin_link && ! -L $plugin_link && $(< "$plugin_link/manifest.json") == 'my plugin' && ! -e $pending ]]
+grep -Fq "keeping $home_unit" "$fixture/result.log"
+grep -Fq "keeping the existing plugin at $plugin_link" "$fixture/result.log"
+[[ $(calls 'systemctl --user restart podsd.service') == 0 && $(calls 'systemctl --user start podsd.service') == 1 ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: the user disables the daemon after setup, then logs in again'
+new_home disabled
+mkdir -p -- "$omarchy_dir"
+run_setup
+systemctl --user disable --now podsd.service
+: > "$TEST_COMMANDS"
+run_setup
+[[ ! -f $units/podsd.service.enabled && ! -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 0 && $(calls 'systemctl --user start podsd.service') == 0 ]]
+grep -Fq 'podsd.service is disabled, so setup-user leaves it stopped' "$fixture/result.log"
+
+printf '%s\n' 'Case: run as root'
+new_home root
+export PODS_TEST_ROOT=1
+if run_setup; then exit 1; fi
+grep -Fq 'run as your own user' "$fixture/result.log"
+[[ -z $(listing) && ! -s $TEST_COMMANDS ]]
+printf '%s\n' 'Setup-user tests passed'
