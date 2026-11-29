@@ -24,6 +24,8 @@ mod tests {
     const OUTAGES_MS: [u64; 3] = [4000, 6500, 9000];
     /// The bound a restarted server must be read again within.
     const UP_AGAIN_WITHIN: Duration = Duration::from_secs(10);
+    /// How far the fake's stamp of one send may trail the next one's: a scheduler wake on a loaded runner, well under the 250 ms first step.
+    const ARRIVAL_SLACK: Duration = Duration::from_millis(10);
 
     #[test]
     #[ignore = "a restart after outages of seconds at real time; the slow job runs it"]
@@ -54,11 +56,10 @@ mod tests {
         let (rig, device, audio) = Rig::with_audio_holding(PERCENT);
         rig.link_up(&device);
         let longest = CALL_TIMEOUT.saturating_add(Duration::from_millis(LADDER_MS[4]));
-        let mut arrivals = Vec::new();
         for count in 1..=ATTEMPTS {
             audio.wait_requests(count, longest.saturating_add(HANG_LIMIT));
-            arrivals.push(Instant::now());
         }
+        let arrivals = audio.arrivals();
         let pairs = arrivals.iter().zip(arrivals.iter().skip(1));
         for (step, (earlier, later)) in pairs.enumerate() {
             let wait = LADDER_MS[step.min(LADDER_MS.len().saturating_sub(1))];
@@ -71,7 +72,7 @@ mod tests {
                 ),
                 *earlier,
                 *later,
-                &(wanted..),
+                &(wanted.saturating_sub(ARRIVAL_SLACK)..),
             );
         }
         let auth = Asked::Auth {

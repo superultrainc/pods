@@ -7,7 +7,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::support::audio::protocol::{
     AuthReply, ChannelVolume, Command, CommandTag, DEFAULT_SINK, DeviceLookup, MAX_VERSION,
@@ -99,6 +99,8 @@ pub(super) struct State {
     pub(super) listed_clients: Clients,
     pub(super) capture: Capture,
     pub(super) requests: Vec<Asked>,
+    /// When each of `requests` was recorded, index for index.
+    pub(super) arrivals: Vec<Instant>,
     clients: Vec<Client>,
     next_client: u32,
     threads: Vec<JoinHandle<()>>,
@@ -199,6 +201,7 @@ impl State {
             return;
         }
         self.requests.push(asked);
+        self.arrivals.push(Instant::now());
     }
 
     pub(super) fn clients(&self) -> usize {

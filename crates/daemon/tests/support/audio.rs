@@ -326,6 +326,11 @@ impl FakeAudio {
         self.state().requests.clone()
     }
 
+    /// When the fake received each command of `requests`, stamped as it recorded it.
+    pub(crate) fn arrivals(&self) -> Vec<Instant> {
+        self.state().arrivals.clone()
+    }
+
     pub(crate) fn wait_requests(&self, count: usize, within: Duration) -> Vec<Asked> {
         let what = format!("{count} requests");
         self.wait(&what, within, |state| {
