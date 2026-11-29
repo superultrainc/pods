@@ -139,7 +139,23 @@ fn stalled_reader_keeps_the_quiet_opening_word() {
 }
 
 #[test]
+#[expect(
+    clippy::print_stderr,
+    reason = "nextest captures the evidence for the retry"
+)]
 fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
+    const MAX_ATTEMPTS: usize = 2;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let Some(detail) = late_anchor_rig_miss() else {
+            return;
+        };
+        assert!(attempt < MAX_ATTEMPTS, "attempt {attempt}: {detail}");
+        eprintln!("attempt {attempt}: {detail}; retrying on a fresh fixture");
+    }
+}
+
+/// Runs the case once, and gives the rig miss instead of a verdict when the recorder fell behind between the words.
+fn late_anchor_rig_miss() -> Option<String> {
     const BURST: u32 = 3;
     const PER_NOTIFICATION: u32 = 2;
     const LEADING: u32 = 13;
@@ -171,19 +187,22 @@ fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
     pause_until(mode, RELEASE);
     doap.release_start();
     let from = (Instant::now(), recorder.frames_on_disk());
-    let before = least_lag(&recorder, from, mode, RELEASE + LAG_WINDOW);
+    let before = least_lag(&recorder, from, mode, RELEASE.saturating_add(LAG_WINDOW));
     pause_until(mode, MARK_AT);
     doap.mark(MARK_FRAMES);
     pause(PLAY_WORD.saturating_sub(LAG_WINDOW));
-    let fell = least_lag(&recorder, from, mode, MARK_AT + PLAY_WORD).saturating_sub(before);
-    assert!(
-        fell <= RECORDER_SLACK,
-        "recorder fell {fell:?} behind the wall clock between the words, so the case did not run"
-    );
+    let fell =
+        least_lag(&recorder, from, mode, MARK_AT.saturating_add(PLAY_WORD)).saturating_sub(before);
     let samples = recorder.finish();
     fixture.stopped(1);
     fixture.no_uplink();
     assert_eq!(opening(&mut fixture), (0, None), "opening catch-up ran");
+    if fell > RECORDER_SLACK {
+        fixture.finish();
+        return Some(format!(
+            "the rig missed its timing, so this run cannot judge the daemon: the recorder fell {fell:?} behind the wall clock between the words"
+        ));
+    }
     let marks = dictation_marks(&samples);
     assert_eq!(marks.len(), 2, "{marks:?}");
     assert_marks(
@@ -194,7 +213,10 @@ fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
     );
     assert_marks(&samples[marks[0].end..], 1, MARK_LENGTH, (0, None));
     // The words span 1,300 ms in the input, or less on the recorder clock once the reader catches up.
-    let tail = span_of(marks[1].end.checked_sub(marks[0].start).unwrap());
+    let Some(span) = marks[1].end.checked_sub(marks[0].start) else {
+        panic!("the last word ended before the first began, {marks:?}");
+    };
+    let tail = span_of(span);
     writeln!(io::stderr(), "tail ends at {tail:?}, marks {marks:?}").unwrap();
     assert!(
         tail <= TAIL_DEADLINE,
@@ -205,4 +227,5 @@ fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
         "catch-up dropped audio between the words, the tail ended at {tail:?}, {marks:?}"
     );
     fixture.finish();
+    None
 }
