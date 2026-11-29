@@ -41,6 +41,7 @@ readonly legacy_plugin=io.github.thisisgm.omapods
 readonly -a icon_models=(buds pro max)
 readonly placement_tries=150 placement_interval_s=0.2
 readonly health_tries=50 health_interval_s=0.2
+readonly bluez_probe_timeout_s=2
 app="$data_home/pods/app"
 user_bin="$HOME/.local/bin"
 status_icons="$data_home/icons/hicolor/scalable/status"
@@ -57,7 +58,7 @@ rescan=0
 
 # The web installer takes the same lock, so the two never run at once.
 exec 9< "$XDG_RUNTIME_DIR"
-flock -x 9
+flock -x 9 || fail "could not lock runtime directory: $XDG_RUNTIME_DIR"
 
 retire_legacy_units() {
     local unit
@@ -208,7 +209,7 @@ place_widget() {
 # Sample input: as 1 "or_patterns".
 bluez_hint() {
     local monitor
-    if ! monitor=$(busctl --system --timeout=2 get-property org.bluez /org/bluez/hci0 \
+    if ! monitor=$(busctl --system --timeout="$bluez_probe_timeout_s" get-property org.bluez /org/bluez/hci0 \
         org.bluez.AdvertisementMonitorManager1 SupportedMonitorTypes 2>/dev/null) || [[ $monitor != *or_patterns* ]]; then
         printf 'BlueZ experimental monitoring is off. Enable it for case, lid and ear state while AirPods are away.\n'
     fi

@@ -24,6 +24,7 @@ packaged_plugin=/usr/share/pods/plugin
 web_unit="$root/packaging/systemd/podsd.service"
 real_id=$(command -v id)
 real_ln=$(command -v ln)
+real_flock=$(command -v flock)
 # 2000-01-01 00:00 UTC, older than any run of this suite.
 known_mtime=946684800
 
@@ -141,6 +142,11 @@ cat > stubs/ln <<STUB
 $real_ln "\$@" || exit
 [ -z "\${PODS_TEST_STOP_AFTER_LINK:-}" ]
 STUB
+cat > stubs/flock <<STUB
+#!/bin/sh
+if [ -n "\${PODS_TEST_LOCK_FAIL:-}" ]; then exit 1; fi
+exec $real_flock "\$@"
+STUB
 chmod 0755 -- stubs/*
 
 new_home() {
@@ -153,7 +159,7 @@ new_home() {
     export TEST_COMMANDS="$case_dir/commands.log"
     : > "$TEST_COMMANDS"
     unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL PODS_TEST_STOP_FAIL \
-        PODS_TEST_STOP_AFTER_LINK
+        PODS_TEST_STOP_AFTER_LINK PODS_TEST_LOCK_FAIL
     units="$XDG_RUNTIME_DIR/units"
     omarchy_dir="$HOME/.config/omarchy"
     plugin_link="$omarchy_dir/plugins/superwhisper.pods"
@@ -511,5 +517,12 @@ new_home root
 export PODS_TEST_ROOT=1
 if run_setup; then exit 1; fi
 grep -Fq 'run as your own user' "$fixture/result.log"
+[[ -z $(listing) && ! -s $TEST_COMMANDS ]]
+
+printf '%s\n' 'Case: the runtime directory lock fails'
+new_home lock
+export PODS_TEST_LOCK_FAIL=1
+if run_setup; then exit 1; fi
+grep -Fq "could not lock runtime directory: $XDG_RUNTIME_DIR" "$fixture/result.log"
 [[ -z $(listing) && ! -s $TEST_COMMANDS ]]
 printf '%s\n' 'Setup-user tests passed'
