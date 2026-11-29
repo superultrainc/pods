@@ -31,16 +31,16 @@ fn pause_until(mode: Instant, at: Duration) {
     );
 }
 
-/// Bounds the minimum file lag in a window, accounting for the time between file-length observations.
+/// Bounds the minimum file lag in a window, accounting for the time between file-length observations; no upper bound when no read finished inside it.
 fn least_lag(
     recorder: &Recorder<'_>,
     from: (Instant, u64),
     mode: Instant,
     window: std::ops::Range<Duration>,
-) -> (Duration, Duration) {
+) -> (Duration, Option<Duration>) {
     const POLL: Duration = Duration::from_millis(1);
     let mut lower = Duration::MAX;
-    let mut upper = Duration::MAX;
+    let mut upper: Option<Duration> = None;
     let mut previous = window
         .start
         .saturating_sub(from.0.saturating_duration_since(mode));
@@ -56,7 +56,8 @@ fn least_lag(
             let wall = finished
                 .saturating_duration_since(from.0)
                 .saturating_add(FRAME);
-            upper = upper.min(wall.saturating_sub(audio));
+            let lag = wall.saturating_sub(audio);
+            upper = Some(upper.map_or(lag, |least| least.min(lag)));
         }
         if started.saturating_duration_since(mode) >= window.end {
             return (lower, upper);
@@ -215,21 +216,22 @@ fn late_anchor_rig_miss() -> Option<String> {
     let after_start = after_end.saturating_sub(LAG_WINDOW);
     pause(after_start.saturating_sub(mode.elapsed()));
     let after = least_lag(&recorder, from, mode, after_start..after_end);
-    let fell = after.0.saturating_sub(before.1);
+    let fell = before.1.map(|most| after.0.saturating_sub(most));
     let samples = recorder.finish();
     fixture.stopped(1);
     fixture.no_uplink();
     assert_eq!(opening(&mut fixture), (0, None), "opening catch-up ran");
-    if fell > RECORDER_SLACK {
+    if let Some(fell) = fell.filter(|fell| *fell > RECORDER_SLACK) {
         fixture.finish();
         return Some(format!(
             "the rig missed its timing, so this run cannot judge the daemon: the recorder fell {fell:?} behind the wall clock between the words"
         ));
     }
-    if before.1 == Duration::MAX
-        || after.1 == Duration::MAX
-        || after.1.saturating_sub(before.0) > RECORDER_SLACK
-    {
+    let unsure = before
+        .1
+        .and(after.1)
+        .map(|most| most.saturating_sub(before.0));
+    if unsure.is_none_or(|unsure| unsure > RECORDER_SLACK) {
         fixture.finish();
         panic!(
             "the test thread could not resolve recorder lag within {RECORDER_SLACK:?}, so the case did not run"
