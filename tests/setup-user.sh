@@ -213,7 +213,9 @@ second_run_changes_nothing() {
 # setup-user is installed alone, without the installers' common.sh, so each line it repeats is held equal here.
 same_line() {
     local theirs ours
-    theirs=$(grep -F -- "$1" "$2") && ours=$(grep -F -- "$1" "$setup_user") && [[ $theirs == "$ours" ]]
+    theirs=$(grep -F -- "$1" "$2") && ours=$(grep -F -- "$1" "$setup_user") && [[ $theirs == "$ours" ]] && return 0
+    printf 'setup-user and %s no longer match on the line with: %s\n' "${2##*/}" "$1" >&2
+    return 1
 }
 
 printf '%s\n' 'Case: the lines setup-user repeats from the installers still match them'
