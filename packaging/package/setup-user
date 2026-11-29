@@ -245,6 +245,7 @@ systemctl --user daemon-reload
 fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
 daemon_on=0
 # A mask is a unit file in the home or runtime folder too, and enable_once handles it.
+# Sample input: masked, or masked-runtime for a mask that lasts until reboot.
 if [[ $fragment != "$packaged_unit" && $(systemctl --user is-enabled podsd.service 2>/dev/null) != masked* ]]; then
     printf 'pods: podsd.service comes from %s, so setup-user leaves it alone\n' "$fragment"
 else
