@@ -172,6 +172,10 @@ impl Session {
         self.dir.path().join("config")
     }
 
+    pub(crate) fn home(&self) -> PathBuf {
+        self.dir.path().join("home")
+    }
+
     pub(crate) fn socket(&self) -> PathBuf {
         self.runtime_dir().join("pods.sock")
     }
@@ -266,7 +270,7 @@ impl Session {
             .env("XDG_RUNTIME_DIR", self.runtime_dir())
             .env("XDG_STATE_HOME", self.state_home())
             .env("XDG_CONFIG_HOME", self.config_home())
-            .env("HOME", self.dir.path().join("home"))
+            .env("HOME", self.home())
             .env("PATH", self.bin())
             // With no address the daemon tries the bus under the temp runtime directory, which never exists.
             .env_remove("DBUS_SESSION_BUS_ADDRESS")

@@ -18,6 +18,14 @@ mod tests {
 
     const QUIET_WINDOW: Duration = Duration::from_millis(100);
 
+    /// Where a case puts the Omarchy plugin folder.
+    enum Plugin {
+        Absent,
+        ConfigHome,
+        /// Under `$HOME/.config`, where the Omarchy shell reads, while `XDG_CONFIG_HOME` points elsewhere.
+        ShellFolder,
+    }
+
     #[test]
     fn watcher_can_appear_after_the_daemon() {
         let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
@@ -38,24 +46,25 @@ mod tests {
     fn tray_respects_overrides_and_desktop_integrations() {
         let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
         // The shell's answer wins over the folder; with no shell the folder decides.
-        for (setting, omarchy, gnome, shell_state, enabled) in [
-            (Some("0"), false, false, None, false),
-            (None, true, false, None, false),
-            (None, false, true, None, false),
-            (Some("1"), true, true, None, true),
-            (None, false, true, Some(2.0), true),
-            (None, false, false, Some(1.0), false),
-            (None, false, false, Some(6.0), true),
+        for (setting, plugin, gnome, shell_state, enabled) in [
+            (Some("0"), Plugin::Absent, false, None, false),
+            (None, Plugin::ConfigHome, false, None, false),
+            (None, Plugin::ShellFolder, false, None, false),
+            (None, Plugin::Absent, true, None, false),
+            (Some("1"), Plugin::ConfigHome, true, None, true),
+            (None, Plugin::Absent, true, Some(2.0), true),
+            (None, Plugin::Absent, false, Some(1.0), false),
+            (None, Plugin::Absent, false, Some(6.0), true),
         ] {
             let desktop = gnome || shell_state.is_some();
             let mut rig = Rig::new();
-            if omarchy {
-                fs::create_dir_all(
-                    rig.session()
-                        .config_home()
-                        .join("omarchy/plugins/superwhisper.pods"),
-                )
-                .unwrap();
+            let plugin_root = match plugin {
+                Plugin::Absent => None,
+                Plugin::ConfigHome => Some(rig.session().config_home()),
+                Plugin::ShellFolder => Some(rig.session().home().join(".config")),
+            };
+            if let Some(root) = plugin_root {
+                fs::create_dir_all(root.join("omarchy/plugins/superwhisper.pods")).unwrap();
             }
             let data = rig.session().config_home().join("data");
             if gnome {
