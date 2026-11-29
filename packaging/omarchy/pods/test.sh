@@ -41,6 +41,7 @@ if [ "$3" = show ]; then
     case "$2" in
         "--machine=${PODS_TEST_SHOW_FAIL_USER:-none}@.host") exit 1 ;;
         "--machine=${PODS_TEST_CUSTOM_USER:-none}@.host") printf '%s\n' '/home/user/.config/systemd/user/podsd.service' ;;
+        "--machine=${PODS_TEST_ETC_USER:-none}@.host") printf '%s\n' '/etc/systemd/user/podsd.service' ;;
         *) printf '%s\n' '/usr/lib/systemd/user/podsd.service' ;;
     esac
     exit 0
@@ -74,7 +75,7 @@ new_case() {
     printf 'Case: %s\n' "$1"
     : > "$TEST_COMMANDS"
     : > "$TEST_LIMITS"
-    unset PODS_TEST_CUSTOM_USER PODS_TEST_SHOW_FAIL_USER PODS_TEST_MANAGERS PODS_TEST_LIST_STATUS PODS_TEST_FAIL_USER PODS_TEST_CHROOT_STATUS PODS_TEST_BOOTED_STATUS
+    unset PODS_TEST_CUSTOM_USER PODS_TEST_ETC_USER PODS_TEST_SHOW_FAIL_USER PODS_TEST_MANAGERS PODS_TEST_LIST_STATUS PODS_TEST_FAIL_USER PODS_TEST_CHROOT_STATUS PODS_TEST_BOOTED_STATUS
 }
 
 # Runs the helper; its status lands in $status and its stderr in result.log.
@@ -128,19 +129,21 @@ user_manager_calls=6
 [[ $(wc -l < "$TEST_LIMITS") -eq $user_manager_calls ]] || fail 'a user manager call ran without a time limit'
 [[ $(sort -u -- "$TEST_LIMITS") == '--kill-after=5s 30s' ]] || fail 'a user manager call ran with other limits'
 
-new_case 'a home unit is left running and setup is still started'
-export PODS_TEST_MANAGERS=${two_managers%%$'\n'*} PODS_TEST_CUSTOM_USER=1000
+new_case 'a home unit and an /etc unit are left running and setup is still started'
+export PODS_TEST_MANAGERS="$two_managers" PODS_TEST_CUSTOM_USER=1000 PODS_TEST_ETC_USER=1001
 run_helper
-((status == 0)) || fail "exit $status with a home unit"
+((status == 0)) || fail "exit $status with a home unit and an /etc unit"
 expect_commands 'systemctl list-units user@*.service --state=running --no-legend --plain' \
     'systemctl --user --machine=1000@.host show --property=FragmentPath --value podsd.service' \
-    'systemctl --user --machine=1000@.host start --no-block pods-setup.service'
+    'systemctl --user --machine=1000@.host start --no-block pods-setup.service' \
+    'systemctl --user --machine=1001@.host show --property=FragmentPath --value podsd.service' \
+    'systemctl --user --machine=1001@.host start --no-block pods-setup.service'
 
 new_case 'a unit that cannot be located is not restarted and setup is still started'
 export PODS_TEST_MANAGERS=${two_managers%%$'\n'*} PODS_TEST_SHOW_FAIL_USER=1000
 run_helper
 ((status == 0)) || fail "exit $status when the unit cannot be located"
-grep -Fq 'Could not locate podsd.service for user 1000; restart podsd.service in that session.' result.log || fail 'no notice for the unit that cannot be located'
+grep -Fxq ':: Could not locate podsd.service for user 1000; restart podsd.service in that session.' result.log || fail 'no notice for the unit that cannot be located'
 expect_commands 'systemctl list-units user@*.service --state=running --no-legend --plain' \
     'systemctl --user --machine=1000@.host show --property=FragmentPath --value podsd.service' \
     'systemctl --user --machine=1000@.host start --no-block pods-setup.service'
