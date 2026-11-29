@@ -32,6 +32,11 @@ state_home=${XDG_STATE_HOME:-$HOME/.local/state}
 for dir in "$config_home" "$data_home" "$state_home"; do
     [[ $dir == /?* ]] || fail "XDG directories must be absolute: $dir"
 done
+# Resolved the way the web installer resolves them, so the links it made match.
+config_home=$(realpath -m -- "$config_home")
+data_home=$(realpath -m -- "$data_home")
+state_home=$(realpath -m -- "$state_home")
+[[ $config_home != / && $data_home != / && $state_home != / ]] || fail 'XDG directories must not resolve to /'
 
 readonly packaged_plugin=/usr/share/pods/plugin
 readonly packaged_unit=/usr/lib/systemd/user/podsd.service
@@ -103,7 +108,7 @@ web_unit() {
 # Retire the web installer's unit and wrappers. Its version tree, state and keys stay.
 retire_web_install() {
     local unit fragment carried=0 effective=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
-    if [[ $data_home != "$HOME/.local/share" ]]; then units+=("$HOME/.local/share/systemd/user/podsd.service"); fi
+    if [[ $data_home != "$(realpath -m -- "$HOME/.local/share")" ]]; then units+=("$HOME/.local/share/systemd/user/podsd.service"); fi
     # Sample input: /home/user/.config/systemd/user/podsd.service
     fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
     # Only a web unit systemd actually uses is disabled, so a unit the user made above it keeps running.

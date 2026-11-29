@@ -263,6 +263,25 @@ grep -Fqx "gtk-update-icon-cache -q -t $XDG_DATA_HOME/icons/hicolor" "$TEST_COMM
 if grep -Fq 'BlueZ experimental monitoring' "$fixture/result.log"; then exit 1; fi
 second_run_changes_nothing
 
+printf '%s\n' 'Case: a web installer copy under a data folder reached through a symlink'
+new_home web-linked-data
+# The installers resolve the data folder before they make their links, as a dotfiles setup needs.
+real_app="$HOME/dotfiles/share/pods/app"
+mkdir -p -- "$real_app/1.0.0/bin" "$real_app/1.0.0/plugin" "$HOME/.local/bin" "${home_unit%/*}" "$omarchy_dir/plugins" "$units"
+ln -s -- "$HOME/dotfiles/share" "$XDG_DATA_HOME"
+ln -s -- 1.0.0 "$real_app/current"
+cp -- "$web_unit" "$home_unit"
+ln -s -- "$real_app/current/bin/pods" "$HOME/.local/bin/pods"
+ln -s -- pods "$HOME/.local/bin/pods-ctl"
+ln -s -- "$real_app/current/plugin" "$plugin_link"
+touch -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+show_state before
+run_setup
+show_state after
+[[ ! -e $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods-ctl ]]
+[[ $(readlink -- "$plugin_link") == "$packaged_plugin" ]]
+second_run_changes_nothing
+
 printf '%s\n' 'Case: a web installer copy whose daemon the user disabled'
 new_home web-disabled
 mkdir -p -- "${home_unit%/*}" "$omarchy_dir"
