@@ -37,6 +37,10 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends pipewire pipewire-bin zstd
       - run: cargo build --release --locked -p pods
+      # The generator reads each crate's licence files from the registry sources, which the fetch unpacks.
+      - run: |
+          cargo fetch --locked
+          packaging/third-party-licenses.sh --verify
       - env:
           ARCH: ${{ matrix.arch }}
           REF_TYPE: ${{ github.ref_type }}
