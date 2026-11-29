@@ -556,6 +556,9 @@ show_state before
 run_setup
 show_state after
 [[ ! -e $config_unit && ! -e $default_data_unit && ! -e $XDG_CONFIG_HOME/omarchy ]]
+[[ -f $(printf '%s\n' "$config_unit".before-package.*) && -f $(printf '%s\n' "$default_data_unit".before-package.*) ]]
+# The stub names the config copy as the fragment, so only that copy is disabled.
+[[ $(calls 'systemctl --user disable --now podsd.service') == 1 ]]
 [[ -f $setup_done && -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
 [[ $(readlink -- "$plugin_link") == "$packaged_plugin" && ! -e $pending ]]
 second_run_changes_nothing

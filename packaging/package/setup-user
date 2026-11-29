@@ -107,7 +107,7 @@ web_unit() {
 
 # Retire the web installer's unit and wrappers. Its version tree, state and keys stay.
 retire_web_install() {
-    local unit fragment carried=0 effective=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
+    local unit fragment effective=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
     if [[ $data_home != "$(realpath -m -- "$HOME/.local/share")" ]]; then units+=("$HOME/.local/share/systemd/user/podsd.service"); fi
     # Sample input: /home/user/.config/systemd/user/podsd.service
     fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
@@ -116,13 +116,11 @@ retire_web_install() {
     for unit in "${units[@]}"; do
         exists "$unit" || continue
         if web_unit "$unit"; then
-            if ((effective)); then
-                if ((!carried)); then
-                    carry_web_choice
-                    carried=1
-                fi
+            if ((effective)) && [[ $unit -ef $fragment ]]; then
+                carry_web_choice
                 systemctl --user disable --now podsd.service
                 restart_daemon=1
+                effective=0
             fi
             mv -- "$unit" "$unit$backup"
         else
