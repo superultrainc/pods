@@ -403,6 +403,28 @@ grep -Fq "keeping the existing plugin at $plugin_link" "$fixture/result.log"
 grep -Fq "podsd.service comes from $home_unit, so setup-user leaves it alone" "$fixture/result.log"
 second_run_changes_nothing
 
+printf '%s\n' 'Case: a setup marker folder that cannot be written'
+new_home markers-read-only
+mkdir -p -- "$plugin_link" "${setup_done%/*}"
+chmod 0555 -- "${setup_done%/*}"
+show_state before
+if run_setup; then status=0; else status=1; fi
+chmod 0755 -- "${setup_done%/*}"
+show_state after
+[[ $status == 1 ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 0 && ! -e $units/podsd.service.enabled ]]
+
+printf '%s\n' 'Case: a first run stopped after the setup markers and before the enable'
+new_home enable-stopped
+mkdir -p -- "$omarchy_dir" "${setup_done%/*}"
+touch -- "$setup_done" "$XDG_CONFIG_HOME/pods/package-enable.owed"
+show_state before
+run_setup
+show_state after
+[[ -f $setup_done && ! -e $XDG_CONFIG_HOME/pods/package-enable.owed && -f $units/podsd.service.enabled ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 1 ]]
+second_run_changes_nothing
+
 printf '%s\n' 'Case: a pods-ctl link the user made, with no pods beside it'
 new_home own-ctl
 mkdir -p -- "$HOME/.local/bin"
