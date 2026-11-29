@@ -38,9 +38,9 @@ prerelease, and the first public tag is `v1.0.0`.
    gh secret set PODS_MINISIGN_KEY --env release --repo superultrainc/pods < pods-release.key
    ```
 
-5. Keep one offline copy of `pods-release.key` in a password manager. Never
-   commit the secret half, never paste it into a command line and never share
-   it.
+5. Keep one offline copy of `pods-release.key` in a password manager, then
+   delete the key file from the folder of step 1. Never commit the secret
+   half, never paste it into a command line and never share it.
 
 ## Before the tag
 
@@ -91,6 +91,8 @@ The release workflow runs three jobs.
 
 ## Check a published release by hand
 
+Run these from the root of the checkout.
+
 ```sh
 gh release download v1.0.0 --repo superultrainc/pods --dir release-check
 cd release-check
@@ -111,11 +113,16 @@ with `omarchy update`. Nothing here needs doing for that.
 
 ## Pull a bad release
 
-Inside the 24 hours, before the bump, take the release out of the watch's sight
-in one of two ways.
+Inside the 24 hours, before the bump, take the release out of the watch's sight.
+Run one of these two commands, not both. Either mark it as a prerelease:
 
 ```sh
 gh release edit v1.0.1 --repo superultrainc/pods --prerelease
+```
+
+or delete it:
+
+```sh
 gh release delete v1.0.1 --repo superultrainc/pods
 ```
 
