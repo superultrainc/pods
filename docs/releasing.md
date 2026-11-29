@@ -73,7 +73,9 @@ prerelease, and the first public tag is `v1.0.0`.
 ## Push the tag
 
 The tag goes on the commit the recipe check proved, which `$release_commit`
-holds from the step before.
+holds from the step before. After `build` and `prove` pass, the workflow signs
+and publishes the tagged release with no approval step. Push the tag only when
+the release is ready.
 
 ```sh
 git fetch origin main &&
@@ -89,8 +91,7 @@ The release workflow runs three jobs.
 2. `prove` checks each archive's checksum and manifest, then runs the end to
    end tests against the packed binary, the slow ones included on a tag.
 3. `publish` starts as soon as `build` and `prove` pass. No approval step
-   holds it, so a pushed `v*` tag is a release. Push the tag only when the
-   release is ready.
+   holds it, so a pushed `v*` tag is a release.
 
 ## What the publish job does
 
