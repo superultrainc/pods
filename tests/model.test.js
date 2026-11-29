@@ -70,14 +70,14 @@ Deno.test("Omarchy plugin model and contrast", () => {
   check("a line cut in the middle is an error and not a crash", Model.parseStatus(live.slice(0, live.length / 2)).lastError,
     "Could not read the pods status file")
 
-  // A fresh daemon omits left, right and case entirely rather than sending available:false.
+  // A line without left, right and case reads as default pods; the daemon itself always sends all four members.
   const fresh = Model.parseStatus('{"connected":false,"noise_mode":-1,"schema_version":1}')
   check("fresh line parses", fresh.ok, true)
   check("fresh left is the default pod", fresh.left, Model.defaultPod())
   check("fresh case is unknown", fresh.caseBattery.level, Model.LEVEL_UNKNOWN)
   check("supports_noise_off absent means the model has Off", fresh.supportsNoiseOff, true)
 
-  // available:false means the daemon stopped hearing from the pod, so no flag survives.
+  // available:false means the daemon holds no reading for the pod, so no flag survives.
   const gone = Model.podFrom({ available: false, level: 82, charging: true, in_ear: true })
   check("unavailable pod reports no level", gone.level, Model.LEVEL_UNKNOWN)
   check("unavailable pod reports no charging", gone.charging, false)

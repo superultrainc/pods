@@ -123,8 +123,9 @@ The `advert_intake` field reports whether the BLE monitor is `listening`,
 `paused` or `unavailable`. The daemon derives in-case evidence from the
 transmitting pod's in-case flag. It also requires either a closed lid or
 both buds reporting that they are charging. The panel therefore gates
-the battery section on any known level and the control sections on
-`connected`.
+the battery section on a reachable daemon and a known level (the headset
+level for a headset, otherwise any of left, right or case) and the
+control sections on `connected`.
 
 # Control verbs
 
