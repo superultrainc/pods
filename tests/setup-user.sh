@@ -22,6 +22,7 @@ export PATH="$fixture/stubs:$PATH"
 packaged_plugin=/usr/share/pods/plugin
 web_unit="$root/packaging/systemd/podsd.service"
 real_id=$(command -v id)
+real_ln=$(command -v ln)
 
 cat > stubs/systemctl <<'STUB'
 #!/bin/sh
@@ -118,6 +119,12 @@ cat > stubs/id <<STUB
 #!/bin/sh
 if [ "\$1" = -u ] && [ -n "\${PODS_TEST_ROOT:-}" ]; then printf '0\n'; else exec $real_id "\$@"; fi
 STUB
+cat > stubs/ln <<STUB
+#!/bin/sh
+# Makes the link, then fails as a run stopped right after it would.
+$real_ln "\$@" || exit
+[ -z "\${PODS_TEST_STOP_AFTER_LINK:-}" ]
+STUB
 chmod 0755 -- stubs/*
 
 new_home() {
@@ -129,7 +136,8 @@ new_home() {
     export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
     export TEST_COMMANDS="$case_dir/commands.log"
     : > "$TEST_COMMANDS"
-    unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL PODS_TEST_STOP_FAIL
+    unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL PODS_TEST_STOP_FAIL \
+        PODS_TEST_STOP_AFTER_LINK
     units="$XDG_RUNTIME_DIR/units"
     omarchy_dir="$HOME/.config/omarchy"
     plugin_link="$omarchy_dir/plugins/superwhisper.pods"
@@ -301,6 +309,32 @@ show_state after
 grep -Fq "could not disable and stop librepods.service at $old_unit" "$fixture/result.log"
 [[ -f $old_unit && -f $XDG_STATE_HOME/librepods/keys.json && ! -e $XDG_STATE_HOME/pods ]]
 if compgen -G "$old_unit.before-package.*" > /dev/null; then exit 1; fi
+
+printf '%s\n' 'Case: a first run stopped right after it linked the widget'
+new_home widget-stopped
+mkdir -p -- "$omarchy_dir"
+export PODS_TEST_STOP_AFTER_LINK=1
+show_state before
+if run_setup; then exit 1; fi
+show_state 'after, stopped'
+unset PODS_TEST_STOP_AFTER_LINK
+: > "$TEST_COMMANDS"
+run_setup
+show_state 'after, run again'
+[[ $(readlink -- "$plugin_link") == "$packaged_plugin" && ! -e $pending ]]
+[[ $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 2 ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a first run stopped after the widget marker and before the link'
+new_home marker-stopped
+mkdir -p -- "$omarchy_dir" "${pending%/*}"
+touch -- "$pending"
+show_state before
+run_setup
+show_state after
+[[ $(readlink -- "$plugin_link") == "$packaged_plugin" && ! -e $pending ]]
+[[ $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 2 ]]
+second_run_changes_nothing
 
 printf '%s\n' 'Case: a unit and a plugin folder the user made'
 new_home own

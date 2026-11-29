@@ -153,8 +153,9 @@ retire_legacy_plugin() {
 link_widget() {
     if ! exists "$plugin_link"; then
         mkdir -p -- "${plugin_link%/*}" "${pending%/*}"
-        ln -s -- "$packaged_plugin" "$plugin_link"
+        # The marker goes first, so a run stopped before the link still places the widget next time.
         touch -- "$pending"
+        ln -s -- "$packaged_plugin" "$plugin_link"
         restart_daemon=1
         rescan=1
     elif link_is "$plugin_link" "$app/current/plugin"; then
