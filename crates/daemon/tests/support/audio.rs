@@ -323,18 +323,19 @@ impl FakeAudio {
 
     /// Every command received since `start`, in order, across restarts.
     pub(crate) fn requests(&self) -> Vec<Asked> {
-        self.state().requests.clone()
+        self.state().requests()
     }
 
     /// When the fake received each command of `requests`, stamped as it recorded it.
     pub(crate) fn arrivals(&self) -> Vec<Instant> {
-        self.state().arrivals.clone()
+        let state = self.state();
+        state.recorded.iter().map(|recorded| recorded.at).collect()
     }
 
     pub(crate) fn wait_requests(&self, count: usize, within: Duration) -> Vec<Asked> {
         let what = format!("{count} requests");
         self.wait(&what, within, |state| {
-            (state.requests.len() >= count).then(|| state.requests.clone())
+            (state.recorded.len() >= count).then(|| state.requests())
         })
     }
 
@@ -353,7 +354,7 @@ impl FakeAudio {
     pub(crate) fn wait_writes(&self, count: usize, within: Duration) -> Vec<Asked> {
         let what = format!("{count} writes");
         self.wait(&what, within, |state| {
-            let writes = writes_of(&state.requests);
+            let writes = writes_of(&state.requests());
             (writes.len() >= count).then_some(writes)
         })
     }
