@@ -140,7 +140,7 @@ function boolOr(value, fallback) {
 function podFrom(raw) {
   var pod = defaultPod()
   if (!raw || typeof raw !== "object") return pod
-  // available:false marks a missing battery reading, so podFrom keeps the default level and ignores charging and in_ear.
+  // available:false marks a missing battery reading.
   if (raw.available !== true) return pod
   pod.level = Math.max(LEVEL_UNKNOWN, Math.min(100, intOr(raw.level, LEVEL_UNKNOWN)))
   pod.charging = raw.charging === true
