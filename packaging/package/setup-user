@@ -112,8 +112,11 @@ retire_web_install() {
             printf 'pods: keeping %s, which hides the packaged podsd.service\n' "$unit" >&2
         fi
     done
-    if link_is "$user_bin/pods" "$app/current/bin/pods"; then unlink -- "$user_bin/pods"; fi
-    if link_is "$user_bin/pods-ctl" pods && ! exists "$user_bin/pods"; then unlink -- "$user_bin/pods-ctl"; fi
+    # pods-ctl goes first, so a stopped run still finds the pods link that proves both are the web installer's.
+    if link_is "$user_bin/pods" "$app/current/bin/pods"; then
+        if link_is "$user_bin/pods-ctl" pods; then unlink -- "$user_bin/pods-ctl"; fi
+        unlink -- "$user_bin/pods"
+    fi
 }
 
 # A home copy of an icon hides the packaged one, so a copy the web installer made and nobody edited goes.

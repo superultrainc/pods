@@ -288,6 +288,16 @@ grep -Fq "keeping the existing plugin at $plugin_link" "$fixture/result.log"
 [[ $(calls 'systemctl --user restart podsd.service') == 0 && $(calls 'systemctl --user start podsd.service') == 1 ]]
 second_run_changes_nothing
 
+printf '%s\n' 'Case: a pods-ctl link the user made, with no pods beside it'
+new_home own-ctl
+mkdir -p -- "$HOME/.local/bin"
+ln -s -- pods "$HOME/.local/bin/pods-ctl"
+show_state before
+run_setup
+show_state after
+[[ $(readlink -- "$HOME/.local/bin/pods-ctl") == pods ]]
+second_run_changes_nothing
+
 printf '%s\n' 'Case: the user disables the daemon after setup, then logs in again'
 new_home disabled
 mkdir -p -- "$omarchy_dir"
