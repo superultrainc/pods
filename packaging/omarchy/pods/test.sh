@@ -40,14 +40,16 @@ case "$*" in
     *"--machine=${PODS_TEST_FAIL_USER:-none}@.host"*) exit 1 ;;
 esac
 STUB
-# Exit 0 means the system is a chroot.
+# Exit 0 means the system is a chroot; a call without --chroot is logged, which fails the case.
 cat > stubs/systemd-detect-virt <<'STUB'
 #!/bin/sh
+[ "$*" = --chroot ] || printf '%s\n' "systemd-detect-virt $*" >> "$TEST_COMMANDS"
 exit "${PODS_TEST_CHROOT_STATUS:-1}"
 STUB
-# Exit 0 means the system was booted with systemd.
+# Exit 0 means the system was booted with systemd; a call without --booted is logged, which fails the case.
 cat > stubs/systemd-notify <<'STUB'
 #!/bin/sh
+[ "$*" = --booted ] || printf '%s\n' "systemd-notify $*" >> "$TEST_COMMANDS"
 exit "${PODS_TEST_BOOTED_STATUS:-0}"
 STUB
 chmod 0755 -- stubs/*
