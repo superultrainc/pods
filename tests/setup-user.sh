@@ -299,6 +299,26 @@ show_state after
 [[ $(< "$old_app/1.0.0/bin/pods") == 'web pods' ]]
 second_run_changes_nothing
 
+printf '%s\n' 'Case: an enabled web installer copy whose client folder cannot be written'
+new_home web-client-read-only
+mkdir -p -- "$app/1.0.0/bin" "$HOME/.local/bin" "${home_unit%/*}" "$units"
+printf 'web pods\n' > "$app/1.0.0/bin/pods"
+ln -s -- 1.0.0 "$app/current"
+cp -- "$web_unit" "$home_unit"
+ln -s -- "$app/current/bin/pods" "$HOME/.local/bin/pods"
+ln -s -- pods "$HOME/.local/bin/pods-ctl"
+touch -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+chmod 0555 -- "$HOME/.local/bin"
+show_state before
+if run_setup; then status=0; else status=1; fi
+chmod 0755 -- "$HOME/.local/bin"
+show_state after
+[[ $status == 1 ]]
+grep -Fq "cannot remove the web installer client link: $HOME/.local/bin/pods" "$fixture/result.log"
+[[ $(calls 'systemctl --user disable --now podsd.service') == 0 ]]
+cmp -- "$web_unit" "$home_unit"
+[[ -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
+
 printf '%s\n' 'Case: a pods link the user made to another client'
 new_home own-client-link
 mkdir -p -- "$HOME/.local/bin"

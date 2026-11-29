@@ -118,6 +118,10 @@ web_client_link() {
 # Retire the web installer's unit and wrappers. Its version tree, state and keys stay.
 retire_web_install() {
     local unit fragment effective=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
+    # Checked before the disable, so a client folder that cannot be written leaves the web daemon running.
+    if web_client_link "$user_bin/pods" && [[ ! -w $user_bin ]]; then
+        fail "cannot remove the web installer client link: $user_bin/pods"
+    fi
     if [[ $data_home != "$(realpath -m -- "$HOME/.local/share")" ]]; then units+=("$HOME/.local/share/systemd/user/podsd.service"); fi
     # Sample input: /home/user/.config/systemd/user/podsd.service
     fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
