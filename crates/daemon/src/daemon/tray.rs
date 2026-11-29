@@ -7,9 +7,8 @@ mod plasma;
 
 use std::collections::HashMap;
 use std::env;
-use std::ffi::OsString;
 use std::future::{Future, poll_fn};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -79,13 +78,9 @@ fn xdg_home(variable: &str, default: &str) -> Option<PathBuf> {
 }
 
 /// The Omarchy shell reads plugins under `$HOME/.config` whatever `XDG_CONFIG_HOME` says, so both places count.
-fn omarchy_plugin_paths(config_home: Option<PathBuf>, home: Option<OsString>) -> Vec<PathBuf> {
-    let shell_config = home.map(|home| PathBuf::from(home).join(".config"));
-    [config_home, shell_config]
-        .into_iter()
-        .flatten()
-        .map(|config| config.join(OMARCHY_PLUGIN))
-        .collect()
+fn omarchy_widget_installed(config_home: Option<&Path>, home: Option<&Path>) -> bool {
+    let installed = |config: &Path| config.join(OMARCHY_PLUGIN).exists();
+    config_home.is_some_and(installed) || home.is_some_and(|home| installed(&home.join(".config")))
 }
 
 async fn enabled(connection: &Connection) -> bool {
@@ -97,8 +92,8 @@ async fn enabled(connection: &Connection) -> bool {
     if plasma::widget_placed().await {
         return false;
     }
-    let omarchy_paths =
-        omarchy_plugin_paths(xdg_home("XDG_CONFIG_HOME", ".config"), env::var_os("HOME"));
+    let config_home = xdg_home("XDG_CONFIG_HOME", ".config");
+    let home = env::var_os("HOME").map(PathBuf::from);
     let gnome = env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.contains("GNOME"));
     let extension_path = gnome
         .then(|| {
@@ -108,7 +103,7 @@ async fn enabled(connection: &Connection) -> bool {
         .flatten();
     let Ok((omarchy, extension_installed)) = tokio::task::spawn_blocking(move || {
         (
-            omarchy_paths.iter().any(|path| path.exists()),
+            omarchy_widget_installed(config_home.as_deref(), home.as_deref()),
             extension_path.is_some_and(|path| path.exists()),
         )
     })
@@ -290,33 +285,26 @@ async fn register(connection: &Connection, owner: &str) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::fs;
 
-    use super::omarchy_plugin_paths;
+    use super::{OMARCHY_PLUGIN, omarchy_widget_installed};
 
     #[test]
-    fn the_shell_path_is_checked_beside_the_xdg_path() {
-        let paths = omarchy_plugin_paths(
-            Some(PathBuf::from("/elsewhere/config")),
-            Some("/home/user".into()),
-        );
-        assert_eq!(
-            paths,
-            [
-                PathBuf::from("/elsewhere/config/omarchy/plugins/superwhisper.pods"),
-                PathBuf::from("/home/user/.config/omarchy/plugins/superwhisper.pods"),
-            ]
-        );
+    fn the_widget_under_home_counts_beside_an_empty_xdg_folder() {
+        let config_home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join(".config").join(OMARCHY_PLUGIN)).unwrap();
+        assert!(omarchy_widget_installed(
+            Some(config_home.path()),
+            Some(home.path())
+        ));
     }
 
     #[test]
-    fn without_home_only_the_xdg_path_is_checked() {
-        let paths = omarchy_plugin_paths(Some(PathBuf::from("/elsewhere/config")), None);
-        assert_eq!(
-            paths,
-            [PathBuf::from(
-                "/elsewhere/config/omarchy/plugins/superwhisper.pods"
-            )]
-        );
+    fn without_home_only_the_xdg_folder_counts() {
+        let config_home = tempfile::tempdir().unwrap();
+        assert!(!omarchy_widget_installed(Some(config_home.path()), None));
+        fs::create_dir_all(config_home.path().join(OMARCHY_PLUGIN)).unwrap();
+        assert!(omarchy_widget_installed(Some(config_home.path()), None));
     }
 }
