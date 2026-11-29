@@ -96,6 +96,10 @@ bundle_hashes() {
             *) fail "bundle MANIFEST.sha256: unexpected bundle file: $path" ;;
         esac
     done
+    # A named pipe would block sha256sum, so each package entry must be a plain file first.
+    for path in package/podsd.service package/pods-setup.service package/setup-user; do
+        [[ -f $path && ! -L $path ]] || fail "bundle MANIFEST.sha256: expected a regular file: $path"
+    done
     sha256sum -- VERSION README.md bin/pods ./*.sh licenses/LICENSE licenses/third-party-licenses.txt \
         systemd/podsd.service package/podsd.service package/pods-setup.service package/setup-user \
         plugin/* icons/* "gnome-extension/$gnome_uuid"/* \

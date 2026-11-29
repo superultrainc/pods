@@ -246,6 +246,14 @@ done
 printf 'stray\n' > "$bad_bundle/package/extra"
 expect_error 'unexpected bundle file: package/extra' "$bad_bundle/install.sh"
 rm -- "$bad_bundle/package/extra"
+mv -- "$bad_bundle/package/setup-user" "$fixture/setup-user-aside"
+expect_error 'expected a regular file: package/setup-user' "$bad_bundle/install.sh"
+# A named pipe would block the hash, so a regression times out instead of hanging the suite.
+fifo_timeout_s=10
+mkfifo -- "$bad_bundle/package/setup-user"
+expect_error 'expected a regular file: package/setup-user' timeout "$fifo_timeout_s" "$bad_bundle/install.sh"
+rm -- "$bad_bundle/package/setup-user"
+mv -- "$fixture/setup-user-aside" "$bad_bundle/package/setup-user"
 for file in podsd.service pods-setup.service setup-user; do
     printf 'tampered\n' >> "$bad_bundle/package/$file"
     expect_error 'MANIFEST.sha256 does not match the files' "$bad_bundle/install.sh"
