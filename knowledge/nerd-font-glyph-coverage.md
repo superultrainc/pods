@@ -37,10 +37,11 @@ fontconfig computes for one font file. This note does not record whether that
 charset holds the earbuds codepoints. The only test that counts is rendering
 it in the real bar and looking.
 
-Both earbuds codepoints are in the Material Design Icons block, higher than
-`nf-md-check`, which draws fine. A likely cause is that this build of the font
-does not cover them, but its charset was not recorded, so that cause was not
-established. So "it is an MDI glyph" says nothing either.
+Both earbuds codepoints are in the Material Design Icons block, above
+`nf-md-check`. In the 2026-08-16 test, the check mark drew correctly and
+both earbuds glyphs rendered as fallback text. The test did not establish
+why the earbuds glyphs failed to draw. So "it is an MDI glyph" says nothing
+either.
 
 # What the plugin does
 

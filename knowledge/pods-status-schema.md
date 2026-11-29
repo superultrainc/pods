@@ -28,10 +28,11 @@ load-bearing for the panel:
   with `watchChanges: true` picks the file up when it appears, measured at
   under 6s, which is why the panel needs no startup ramp.
 
-`pods status` prints the same object over the control socket, and so does
-`pods-ctl status`, the older client name. The panel uses neither. It drives a
-current daemon with `pods set <key> <value>`, and falls back to the `pods-ctl`
-verbs below for an older daemon.
+`pods status` and `pods-ctl status` read the status over the control socket
+and print the object to standard output. The panel reads `status.json`. If
+the file has `advert_intake`, the panel runs `pods set <key> <value>`.
+Otherwise it sends the verbs below through `pods-ctl` or the configured
+`ctlPath`.
 
 # The keys the panel reads
 
@@ -118,9 +119,10 @@ the default fields and an error.
 control link. While that link is down, the daemon can still read battery, case,
 lid and ear state from the pods' BLE proximity adverts. It uses the saved
 proximity keys to recognise the AirPods and read adverts delivered by BlueZ.
-The `advert_intake` field reports the advert monitor's state: `listening`,
-`paused` or `unavailable`. The adverts also say whether a pod is in its case,
-which is when the user wants to see the battery. The panel therefore gates
+The `advert_intake` field reports whether the BLE monitor is `listening`,
+`paused` or `unavailable`. The daemon derives in-case evidence from the
+transmitting pod's in-case flag. It also requires either a closed lid or
+both buds reporting that they are charging. The panel therefore gates
 the battery section on any known level and the control sections on
 `connected`.
 
