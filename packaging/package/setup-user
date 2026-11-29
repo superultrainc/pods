@@ -52,7 +52,6 @@ setup_done="$config_home/pods/package-setup.done"
 backup=".before-package.$(date +%s%N)"
 restart_daemon=0
 rescan=0
-keep_disabled=0
 
 # The web installer takes the same lock, so the two never run at once.
 exec 9< "$XDG_RUNTIME_DIR"
@@ -83,14 +82,28 @@ migrate_legacy_state() {
     done
 }
 
+# The web copy's enabled state carries over, recorded in the setup marker before the copy is moved.
+carry_web_choice() {
+    if systemctl --user is-enabled --quiet podsd.service; then
+        if [[ -e $setup_done ]]; then unlink -- "$setup_done"; fi
+    else
+        mkdir -p -- "${setup_done%/*}"
+        touch -- "$setup_done"
+        printf 'pods: podsd.service stays disabled, as the web installer copy was\n'
+    fi
+}
+
 # Retire the web installer's unit and wrappers. Its version tree, state and keys stay.
 retire_web_install() {
-    local unit units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
+    local unit carried=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
     if [[ $data_home != "$HOME/.local/share" ]]; then units+=("$HOME/.local/share/systemd/user/podsd.service"); fi
     for unit in "${units[@]}"; do
         exists "$unit" || continue
         if [[ -f $unit && ! -L $unit ]] && grep -Fqx -- "$web_exec_start" "$unit"; then
-            systemctl --user is-enabled --quiet podsd.service || keep_disabled=1
+            if ((!carried)); then
+                carry_web_choice
+                carried=1
+            fi
             systemctl --user disable --now podsd.service
             mv -- "$unit" "$unit$backup"
             restart_daemon=1
@@ -152,8 +165,9 @@ link_widget() {
 enable_once() {
     systemctl --user daemon-reload
     [[ ! -e $setup_done ]] || return 0
-    if ((keep_disabled)); then
-        printf 'pods: podsd.service stays disabled, as the web installer copy was\n'
+    # Sample input: masked
+    if [[ $(systemctl --user is-enabled podsd.service 2>/dev/null) == masked ]]; then
+        printf 'pods: podsd.service is masked, so setup-user leaves it alone\n'
     else
         systemctl --user enable podsd.service
     fi

@@ -31,9 +31,21 @@ printf '%s\n' "systemctl $*" >> "$TEST_COMMANDS"
 units="$XDG_RUNTIME_DIR/units"
 mkdir -p -- "$units"
 case "$2" in
-    daemon-reload) ;;
-    is-enabled) [ "$3" = --quiet ] && test -f "$units/$4.enabled" ;;
-    enable) touch "$units/$3.enabled" ;;
+    daemon-reload) [ -z "${PODS_TEST_RELOAD_FAIL:-}" ] ;;
+    is-enabled)
+        if [ "$3" = --quiet ]; then
+            test -f "$units/$4.enabled"
+        elif [ -f "$units/$3.masked" ]; then
+            printf 'masked\n'
+            exit 1
+        elif [ -f "$units/$3.enabled" ]; then
+            printf 'enabled\n'
+        else
+            printf 'disabled\n'
+            exit 1
+        fi
+        ;;
+    enable) [ ! -f "$units/$3.masked" ] && touch "$units/$3.enabled" ;;
     disable)
         if [ "$3" = --now ]; then
             rm -f -- "$units/$4.enabled" "$units/$4.active"
@@ -100,7 +112,7 @@ new_home() {
     export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
     export TEST_COMMANDS="$case_dir/commands.log"
     : > "$TEST_COMMANDS"
-    unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT
+    unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL
     units="$XDG_RUNTIME_DIR/units"
     omarchy_dir="$HOME/.config/omarchy"
     plugin_link="$omarchy_dir/plugins/superwhisper.pods"
@@ -283,6 +295,81 @@ run_setup
 [[ ! -f $units/podsd.service.enabled && ! -f $units/podsd.service.active ]]
 [[ $(calls 'systemctl --user enable podsd.service') == 0 && $(calls 'systemctl --user start podsd.service') == 0 ]]
 grep -Fq 'podsd.service is disabled, so setup-user leaves it stopped' "$fixture/result.log"
+
+printf '%s\n' 'Case: the web installer runs again after the package set the user up'
+new_home web-again
+mkdir -p -- "$omarchy_dir"
+run_setup
+mkdir -p -- "${home_unit%/*}"
+cp -- "$web_unit" "$home_unit"
+touch -- "$units/podsd.service.enabled"
+show_state before
+: > "$TEST_COMMANDS"
+run_setup
+show_state after
+[[ ! -e $home_unit && -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 1 && $(calls 'systemctl --user restart podsd.service') == 1 ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a first run stopped after it moved a disabled web installer copy aside'
+new_home web-disabled-stopped
+mkdir -p -- "${home_unit%/*}"
+cp -- "$web_unit" "$home_unit"
+export PODS_TEST_RELOAD_FAIL=1
+show_state before
+if run_setup; then exit 1; fi
+show_state 'after, stopped'
+[[ ! -e $home_unit ]]
+unset PODS_TEST_RELOAD_FAIL
+run_setup
+show_state 'after, run again'
+[[ ! -f $units/podsd.service.enabled && ! -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 0 ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: XDG folders outside the defaults and web installer copies in two unit folders'
+new_home xdg
+export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
+pending="$XDG_CONFIG_HOME/pods/omarchy-widget.pending"
+setup_done="$XDG_CONFIG_HOME/pods/package-setup.done"
+config_unit="$XDG_CONFIG_HOME/systemd/user/podsd.service"
+default_data_unit="$HOME/.local/share/systemd/user/podsd.service"
+mkdir -p -- "$omarchy_dir" "${config_unit%/*}" "${default_data_unit%/*}" "$units"
+cp -- "$web_unit" "$config_unit"
+cp -- "$web_unit" "$default_data_unit"
+touch -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+show_state before
+run_setup
+show_state after
+[[ ! -e $config_unit && ! -e $default_data_unit && ! -e $XDG_CONFIG_HOME/omarchy ]]
+[[ -f $setup_done && -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
+[[ $(readlink -- "$plugin_link") == "$packaged_plugin" && ! -e $pending ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: the C++ daemon settings beside a pods folder that already exists'
+new_home collision
+mkdir -p -- "$XDG_CONFIG_HOME/librepods" "$XDG_CONFIG_HOME/pods"
+printf 'old prefs\n' > "$XDG_CONFIG_HOME/librepods/prefs.json"
+printf 'new prefs\n' > "$XDG_CONFIG_HOME/pods/prefs.json"
+show_state before
+run_setup
+show_state after
+[[ $(< "$XDG_CONFIG_HOME/librepods/prefs.json") == 'old prefs' && $(< "$XDG_CONFIG_HOME/pods/prefs.json") == 'new prefs' ]]
+grep -Fq "leaving $XDG_CONFIG_HOME/librepods, because $XDG_CONFIG_HOME/pods already exists" "$fixture/result.log"
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a podsd.service the user masked before the first run'
+new_home masked
+mkdir -p -- "${home_unit%/*}" "$units" "$omarchy_dir"
+ln -s -- /dev/null "$home_unit"
+touch -- "$units/podsd.service.masked"
+show_state before
+run_setup
+show_state after
+[[ -L $home_unit && -f $setup_done && ! -f $units/podsd.service.enabled && ! -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 0 ]]
+grep -Fq 'podsd.service is masked, so setup-user leaves it alone' "$fixture/result.log"
+second_run_changes_nothing
 
 printf '%s\n' 'Case: run as root'
 new_home root
