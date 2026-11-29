@@ -95,20 +95,31 @@ carry_web_choice() {
     fi
 }
 
+# The web installer's unit is a plain file holding its exact ExecStart line.
+web_unit() {
+    [[ -f $1 && ! -L $1 ]] && grep -Fqx -- "$web_exec_start" "$1"
+}
+
 # Retire the web installer's unit and wrappers. Its version tree, state and keys stay.
 retire_web_install() {
-    local unit carried=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
+    local unit fragment carried=0 effective=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
     if [[ $data_home != "$HOME/.local/share" ]]; then units+=("$HOME/.local/share/systemd/user/podsd.service"); fi
+    # Sample input: /home/user/.config/systemd/user/podsd.service
+    fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
+    # Only a web unit systemd actually uses is disabled, so a unit the user made above it keeps running.
+    if web_unit "$fragment"; then effective=1; fi
     for unit in "${units[@]}"; do
         exists "$unit" || continue
-        if [[ -f $unit && ! -L $unit ]] && grep -Fqx -- "$web_exec_start" "$unit"; then
-            if ((!carried)); then
-                carry_web_choice
-                carried=1
+        if web_unit "$unit"; then
+            if ((effective)); then
+                if ((!carried)); then
+                    carry_web_choice
+                    carried=1
+                fi
+                systemctl --user disable --now podsd.service
+                restart_daemon=1
             fi
-            systemctl --user disable --now podsd.service
             mv -- "$unit" "$unit$backup"
-            restart_daemon=1
         else
             printf 'pods: keeping %s, which hides the packaged podsd.service\n' "$unit" >&2
         fi

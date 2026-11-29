@@ -367,16 +367,22 @@ show_state after
 [[ $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 2 ]]
 second_run_changes_nothing
 
-printf '%s\n' 'Case: a unit and a plugin folder the user made'
+printf '%s\n' 'Case: a unit and a plugin folder the user made, above a web installer unit'
 new_home own
-mkdir -p -- "${home_unit%/*}" "$plugin_link"
+data_unit="$XDG_DATA_HOME/systemd/user/podsd.service"
+mkdir -p -- "${home_unit%/*}" "${data_unit%/*}" "$plugin_link" "$units"
 printf '[Service]\nExecStart=/opt/pods/pods daemon\n' > "$home_unit"
 cp -- "$home_unit" "$case_dir/own-unit"
+cp -- "$web_unit" "$data_unit"
 printf 'my plugin\n' > "$plugin_link/manifest.json"
+touch -- "$units/podsd.service.enabled" "$units/podsd.service.active"
 show_state before
 run_setup
 show_state after
 cmp -- "$case_dir/own-unit" "$home_unit"
+[[ $(calls 'systemctl --user disable --now podsd.service') == 0 ]]
+[[ -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
+[[ ! -e $data_unit && -f $(printf '%s\n' "$data_unit".before-package.*) ]]
 [[ -d $plugin_link && ! -L $plugin_link && $(< "$plugin_link/manifest.json") == 'my plugin' && ! -e $pending ]]
 grep -Fq "keeping $home_unit" "$fixture/result.log"
 grep -Fq "keeping the existing plugin at $plugin_link" "$fixture/result.log"
