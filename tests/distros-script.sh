@@ -17,6 +17,8 @@ trap cleanup EXIT
 [[ $fixture == /?* && -f $fixture/$marker ]]
 job_line='  packaging:'
 job_indent='  '
+run_line='        run: |'
+open_prefix='          docker run '
 open_suffix=" bash -euc '"
 close_line="          '"
 # apt-get exits 100 on any error of its own.
@@ -30,33 +32,38 @@ fail() {
     exit 1
 }
 
-# Sample lines are "  packaging:", one that ends in "bash -euc '", the script lines, and a closing "          '".
+# Sample lines are "  packaging:", "        run: |", a docker run line that ends in "bash -euc '", the script, and "          '".
 container_script() {
-    local line in_job=false in_script=false
+    local line previous='' in_job=false in_script=false found=false
     while IFS= read -r line; do
         if [[ $in_script == true ]]; then
             if [[ $line == "$close_line" ]]; then
-                return 0
+                in_script=false
+                found=true
+            else
+                printf '%s\n' "$line"
             fi
-            printf '%s\n' "$line"
+        elif [[ $line == *"$open_suffix" ]]; then
+            # A second script, or one outside the job's run block, means this suite may not be testing what the job runs.
+            [[ $found == false && $in_job == true && $previous == "$run_line" && $line == "$open_prefix"* ]] || return 1
+            in_script=true
         elif [[ $line == "$job_line" ]]; then
             in_job=true
         elif [[ $in_job == true && $line == "$job_indent"[![:space:]]* ]]; then
-            return 1
-        elif [[ $in_job == true && $line == *"$open_suffix" ]]; then
-            in_script=true
+            in_job=false
         fi
+        previous=$line
     done < "$workflow"
-    return 1
+    [[ $found == true && $in_script == false ]]
 }
 
-# Runs the script for one package manager; leaves what it ran in commands.log and its status in $status.
+# Runs the script from the fixture, so the relative stubs entry on PATH holds whatever TMPDIR is named; sets $status and $ran.
 run_script() {
     local manager=$1 update_status=$2 install_status=$3
     : > commands.log
     status=0
     MANAGER=$manager STUB_UPDATE_STATUS=$update_status STUB_INSTALL_STATUS=$install_status \
-        TEST_COMMANDS=$fixture/commands.log PATH="$fixture/stubs:$PATH" \
+        TEST_COMMANDS=$fixture/commands.log PATH="./stubs:$PATH" \
         bash -euc "$(< container.sh)" > step.log 2>&1 || status=$?
     mapfile -t ran < commands.log
 }
@@ -69,7 +76,7 @@ grep -Fq 'exec setpriv' container.sh || fail "could not read the container scrip
 mkdir -- stubs
 cat > stubs/apt-get <<'STUB'
 #!/usr/bin/env bash
-printf 'apt-get %s\n' "$*" >> "$TEST_COMMANDS"
+printf 'apt-get%s\n' "$(printf ' %q' "$@")" >> "$TEST_COMMANDS"
 for argument in "$@"; do
     case $argument in
         update) exit "$STUB_UPDATE_STATUS" ;;
@@ -79,7 +86,7 @@ done
 STUB
 cat > stubs/setpriv <<'STUB'
 #!/usr/bin/env bash
-printf 'setpriv %s\n' "$*" >> "$TEST_COMMANDS"
+printf 'setpriv%s\n' "$(printf ' %q' "$@")" >> "$TEST_COMMANDS"
 STUB
 chmod 0755 -- stubs/apt-get stubs/setpriv
 
