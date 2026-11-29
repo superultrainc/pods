@@ -16,10 +16,10 @@ link_is() {
 }
 
 # Sample input: sha256sum prints a 64-hex digest followed by two spaces and a hyphen.
-same_content() {
-    local checksum expected
-    [[ -f $1 && ! -L $1 && -f $2 ]] || return 1
-    checksum=$(sha256sum < "$1") && expected=$(sha256sum < "$2") && [[ $checksum == "$expected" ]]
+checksum_matches() {
+    local path=$1 reference=$2 checksum expected
+    [[ -f $path && ! -L $path && -f $reference && ! -L $reference ]] || return 1
+    checksum=$(sha256sum < "$path") && expected=$(sha256sum < "$reference") && [[ $checksum == "$expected" ]]
 }
 
 [[ $(id -u) != 0 ]] || fail 'run as your own user, not root'
@@ -153,7 +153,7 @@ remove_home_icons() {
     local model icon removed=0
     for model in "${icon_models[@]}"; do
         icon="pods-$model-symbolic.svg"
-        if same_content "$status_icons/$icon" "$app/current/icons/$icon"; then
+        if checksum_matches "$status_icons/$icon" "$app/current/icons/$icon"; then
             unlink -- "$status_icons/$icon"
             removed=1
         fi

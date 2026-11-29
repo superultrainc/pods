@@ -223,6 +223,8 @@ printf '%s\n' 'Case: the lines setup-user repeats from the installers still matc
 {
     same_line '[[ -e $1 || -L $1 ]]' "$root/packaging/common.sh"
     same_line 'readlink -- "$1") == "$2"' "$root/packaging/common.sh"
+    same_line '-f $reference && ! -L $reference' "$root/packaging/common.sh"
+    same_line 'expected=$(sha256sum < "$reference")' "$root/packaging/common.sh"
     same_line '$reply =~ \"schema_version\"' "$root/packaging/install.sh"
 }
 
