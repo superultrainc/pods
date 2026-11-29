@@ -140,7 +140,7 @@ new_case 'a unit that cannot be located is not restarted and setup is still star
 export PODS_TEST_MANAGERS=${two_managers%%$'\n'*} PODS_TEST_SHOW_FAIL_USER=1000
 run_helper
 ((status == 0)) || fail "exit $status when the unit cannot be located"
-grep -Fq 'Could not locate podsd.service for user 1000' result.log || fail 'no notice for the unit that cannot be located'
+grep -Fq 'Could not locate podsd.service for user 1000; restart podsd.service in that session.' result.log || fail 'no notice for the unit that cannot be located'
 expect_commands 'systemctl list-units user@*.service --state=running --no-legend --plain' \
     'systemctl --user --machine=1000@.host show --property=FragmentPath --value podsd.service' \
     'systemctl --user --machine=1000@.host start --no-block pods-setup.service'
