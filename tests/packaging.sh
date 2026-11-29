@@ -810,9 +810,9 @@ expect_error '--version is required with PODS_BASE_URL' env LC_ALL=C.UTF-8 PATH=
 [[ ! -s $HANDOVER_LOG ]]
 
 "$install" --binary "$fixture/pods-good"
-# Captures every name, mode, size, time and byte below the home fixture.
+# Captures every name, mode, size, modify time and byte below the home fixture; the pax format would add access times, which a read changes.
 home_snapshot() {
-    tar --sort=name --numeric-owner -C "$fixture" -cf - home | sha256sum
+    tar --format=gnu --sort=name --numeric-owner -C "$fixture" -cf - home | sha256sum
 }
 home_before=$(home_snapshot)
 commands_before=$(wc -l < "$TEST_COMMANDS")
