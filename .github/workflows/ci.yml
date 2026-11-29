@@ -66,7 +66,7 @@ jobs:
                 plugin=true ;;
             esac
             case "$path" in
-              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml)
+              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|tests/verify-release.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml)
                 packaging=true ;;
             esac
             case "$path" in
@@ -140,6 +140,13 @@ jobs:
           shellcheck -x packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh
           tests/packaging.sh
           tests/setup-user.sh
+      # The packaging step above refreshed the package lists and installed ShellCheck.
+      - if: needs.changes.outputs.packaging == 'true'
+        run: |
+          sudo apt-get install --yes --no-install-recommends minisign
+          bash -n tests/verify-release.sh
+          shellcheck -x tests/verify-release.sh
+          tests/verify-release.sh
 
   clippy:
     needs: [changes]
