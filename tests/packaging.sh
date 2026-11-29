@@ -156,10 +156,13 @@ write_binary "$fixture/pods-bad" "$upgrade" 'schema_version but no JSON'
 write_binary "$fixture/pods-upgrade" "$upgrade" "$status"
 
 printf '%s\n' 'Testing that the suite refuses to delete outside its fixture'
-# Each call sees fixture=$probe, a marked child, so a guard that failed open could only reach inside the real fixture.
+# Every target sits inside the real fixture, so a guard that failed open could only delete there.
 probe="$fixture/delete-guard"
 mkdir -- "$probe"
 touch -- "$probe/.pods-packaging-fixture"
+# The guard must accept this, so each refusal against $probe comes from a path check, not the marker.
+mkdir -- "$probe/accepted"
+fixture=$probe remove_fixture_tree "$probe/accepted"
 absent=pods-packaging-absent
 ln -s -- "$fixture" "$probe/escape"
 fixture=$probe expect_error 'refusing to delete outside the fixture' remove_fixture_tree ''
@@ -169,6 +172,7 @@ fixture=$probe expect_error 'refusing to delete outside the fixture' remove_fixt
 remove_fixture_file "$probe/escape"
 unmarked="$probe/$absent"
 mkdir -- "$unmarked"
+# The helper sees fixture=$unmarked, a folder with no marker file.
 fixture=$unmarked expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$unmarked/inner"
 
 printf '%s\n' 'Testing archive reproducibility and bundle checksums'
