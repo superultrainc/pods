@@ -76,7 +76,7 @@ jobs:
                 licenses=true ;;
             esac
             case "$path" in
-              crates/daemon/tests/*_slow.rs|.config/nextest.toml)
+              crates/daemon/tests/*_slow.rs|crates/daemon/tests/support/*|.config/nextest.toml)
                 slow=true ;;
             esac
           done <<< "$changed"
