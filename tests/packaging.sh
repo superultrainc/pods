@@ -2,6 +2,11 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
+# A colon splits every PATH entry built from the fixture, so the machine's own commands would run in place of the stubs.
+if [[ $fixture_parent == *:* ]]; then
+    printf 'refusing to run with a colon in the temporary folder: %s\n' "$fixture_parent" >&2
+    exit 1
+fi
 fixture=$(mktemp -d "$fixture_parent/pods-packaging.XXXXXX")
 touch "$fixture/.pods-packaging-fixture"
 server=
@@ -174,6 +179,12 @@ unmarked="$probe/$absent"
 mkdir -- "$unmarked"
 # The helper sees fixture=$unmarked, a folder with no marker file.
 fixture=$unmarked expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$unmarked/inner"
+
+printf '%s\n' 'Testing that the suite refuses a temporary folder with a colon'
+# The nested run finds only dirname and realpath, so a missing refusal stops at mktemp and reaches no other command.
+mkdir -- 'co:lon' guard-path
+ln -s -- "$(command -v dirname)" "$(command -v realpath)" guard-path/
+expect_error 'refusing to run with a colon in the temporary folder' env TMPDIR="$fixture/co:lon" PATH="$fixture/guard-path" "$BASH" "$root/tests/packaging.sh"
 
 printf '%s\n' 'Testing archive reproducibility and bundle checksums'
 pack="$root/packaging/package.sh"

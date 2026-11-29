@@ -4,6 +4,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 setup_user="$root/packaging/package/setup-user"
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
+# A colon splits every PATH entry built from the fixture, so the machine's own commands would run in place of the stubs.
+if [[ $fixture_parent == *:* ]]; then
+    printf 'refusing to run with a colon in the temporary folder: %s\n' "$fixture_parent" >&2
+    exit 1
+fi
 fixture=$(mktemp -d "$fixture_parent/pods-setup-user.XXXXXX")
 touch "$fixture/.pods-setup-user-fixture"
 export TEST_FIXTURE="$fixture"
@@ -217,6 +222,13 @@ same_line() {
     printf 'setup-user and %s no longer match on the line with: %s\n' "${2##*/}" "$1" >&2
     return 1
 }
+
+printf '%s\n' 'Case: a temporary folder with a colon is refused'
+# The nested run finds only dirname and realpath, so a missing refusal stops at mktemp and reaches no other command.
+mkdir -- "$fixture/co:lon" "$fixture/guard-path"
+"$real_ln" -s -- "$(command -v dirname)" "$(command -v realpath)" "$fixture/guard-path/"
+if env TMPDIR="$fixture/co:lon" PATH="$fixture/guard-path" "$BASH" "$root/tests/setup-user.sh" > "$fixture/result.log" 2>&1; then exit 1; fi
+grep -Fq 'refusing to run with a colon in the temporary folder' "$fixture/result.log"
 
 printf '%s\n' 'Case: the lines setup-user repeats from the installers still match them'
 # shellcheck disable=SC2016
