@@ -77,7 +77,6 @@ if [[ -L $plugin_link && ! -e $plugin_link && $(readlink -- "$plugin_link") == /
     unlink -- "$plugin_link"
 fi
 if [[ -L $unit_link && ! -e $unit_link && $(readlink -- "$unit_link") == /usr/lib/systemd/user/podsd.service ]]; then
-    unlink -- "$unit_link"
-    rm -f -- "$setup_done"
+    rm -f -- "$setup_done" && unlink -- "$unit_link"
 fi
 ```
