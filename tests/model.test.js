@@ -70,7 +70,7 @@ Deno.test("Omarchy plugin model and contrast", () => {
   check("a line cut in the middle is an error and not a crash", Model.parseStatus(live.slice(0, live.length / 2)).lastError,
     "Could not read the pods status file")
 
-  // A line without left, right and case reads as default pods; the daemon itself always sends all four members.
+  // A line without left, right and case reads as default pods; the daemon itself always sends left, right, case and headset.
   const fresh = Model.parseStatus('{"connected":false,"noise_mode":-1,"schema_version":1}')
   check("fresh line parses", fresh.ok, true)
   check("fresh left is the default pod", fresh.left, Model.defaultPod())
