@@ -3,6 +3,7 @@
 use std::io::{self, Write};
 
 use pods_proto::doap::doap_mode_on;
+use pods_pwrig::Recorder;
 
 use super::super::super::support::recording::{dictation_marks, frames, rms_dbfs, span_of};
 use super::*;
@@ -28,6 +29,27 @@ fn pause_until(mode: Instant, at: Duration) {
         late <= SCHEDULE_SLACK,
         "test thread reached its {at:?} step {late:?} late, so the case did not run"
     );
+}
+
+/// Polls the recording until `until` after `mode`, and gives the least time it stood behind the wall clock since `from`.
+fn least_lag(
+    recorder: &Recorder<'_>,
+    from: (Instant, u64),
+    mode: Instant,
+    until: Duration,
+) -> Duration {
+    const POLL: Duration = Duration::from_millis(1);
+    let mut least = Duration::MAX;
+    loop {
+        // One 20 ms recorder cycle added keeps the lag above zero when a write lands just after `from`.
+        let wall = from.0.elapsed().saturating_add(FRAME);
+        let written = recorder.frames_on_disk().saturating_sub(from.1);
+        least = least.min(wall.saturating_sub(span_of(usize::try_from(written).unwrap())));
+        if mode.elapsed() >= until {
+            return least;
+        }
+        pause(POLL);
+    }
 }
 
 #[test]
@@ -129,6 +151,10 @@ fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
     const TAIL_DEADLINE: Duration = Duration::from_millis(1_277);
     // Ruling A closes at most 43 ms in 1 s at 1.045, so the 1,300 ms input keeps 1,252 ms after 5 ms of analysis slack.
     const TAIL_FLOOR: Duration = Duration::from_millis(1_252);
+    // Three recorder cycles, so a poll lands just after a write.
+    const LAG_WINDOW: Duration = FRAME.saturating_mul(3);
+    // A healthy recorder holds its lag within 1 ms; a stalled pw-record loses the graph cycles it missed.
+    const RECORDER_SLACK: Duration = Duration::from_millis(5);
 
     let mut fixture = Fixture::with_recorder_quantum();
     let doap = fixture.device.pods.doap();
@@ -144,9 +170,16 @@ fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
     fixture.start(1);
     pause_until(mode, RELEASE);
     doap.release_start();
+    let from = (Instant::now(), recorder.frames_on_disk());
+    let before = least_lag(&recorder, from, mode, RELEASE + LAG_WINDOW);
     pause_until(mode, MARK_AT);
     doap.mark(MARK_FRAMES);
-    pause(PLAY_WORD);
+    pause(PLAY_WORD.saturating_sub(LAG_WINDOW));
+    let fell = least_lag(&recorder, from, mode, MARK_AT + PLAY_WORD).saturating_sub(before);
+    assert!(
+        fell <= RECORDER_SLACK,
+        "recorder fell {fell:?} behind the wall clock between the words, so the case did not run"
+    );
     let samples = recorder.finish();
     fixture.stopped(1);
     fixture.no_uplink();
