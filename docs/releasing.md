@@ -34,8 +34,9 @@ prerelease, and the first public tag is `v1.0.0`.
 3. In the repository settings, create an environment named `release` and
    allow only `v*` tags to deploy to it. Add a tag ruleset named
    `release tags` for `v*` that restricts creating, updating and deleting
-   those tags to the repository admins and the release maintainer. The ruleset
-   is the guard, because the environment has no required reviewer.
+   those tags to the repository admins and the release maintainer. Set its
+   enforcement status to Active. The ruleset is the guard, because the
+   environment has no required reviewer.
 4. Store the secret half as the environment secret `PODS_MINISIGN_KEY`. Read
    it from the file, so it never appears on a command line.
 
