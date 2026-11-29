@@ -34,8 +34,9 @@ expect_error() {
 }
 
 remove_file() {
-    local path=$1
-    [[ -n $path && $path == "$fixture"/?* && -f $fixture/$marker ]] || {
+    local path=$1 resolved
+    resolved=$(realpath -m -- "$path") || resolved=
+    [[ $path == "$fixture"/?* && $resolved == "$fixture"/?* && -f $fixture/$marker ]] || {
         printf 'verify-release test: refusing to remove %s outside %s\n' "$path" "$fixture" >&2
         exit 1
     }
