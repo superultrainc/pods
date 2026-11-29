@@ -45,11 +45,11 @@ fn least_lag(
         .start
         .saturating_sub(from.0.saturating_duration_since(mode));
     loop {
-        let started = from.0.elapsed();
+        let started = Instant::now();
         let written = recorder.frames_on_disk().saturating_sub(from.1);
         let finished = Instant::now();
         let audio = span_of(usize::try_from(written).unwrap());
-        // Both bounds add one 20 ms recorder cycle to stay above zero when a write lands just after `from`; it cancels in their differences.
+        // The extra 20 ms offsets a write just after `from` and cancels in differences between unclipped bounds.
         lower = lower.min(previous.saturating_add(FRAME).saturating_sub(audio));
         let at = finished.saturating_duration_since(mode);
         if at <= window.end {
@@ -58,11 +58,13 @@ fn least_lag(
                 .saturating_add(FRAME);
             upper = upper.min(wall.saturating_sub(audio));
         }
-        if at >= window.end {
+        if started.saturating_duration_since(mode) >= window.end {
             return (lower, upper);
         }
-        previous = started;
-        pause(POLL);
+        previous = started.saturating_duration_since(from.0);
+        if at < window.end {
+            pause(POLL);
+        }
     }
 }
 
