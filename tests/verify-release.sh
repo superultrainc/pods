@@ -17,6 +17,7 @@ command -v minisign > /dev/null || { printf 'verify-release test: minisign is no
 cd -- "$fixture"
 verify="$root/packaging/verify-release.sh"
 version=1.2.3
+digest_split=10
 
 expect_error() {
     local pattern=$1
@@ -84,6 +85,19 @@ printf '%s\n' 'Testing a tampered checksum'
 dir=$(fresh_copy tampered-checksum)
 name="pods-linux-x86_64-$version.tar.zst"
 printf '%064d  %s\n' 0 "$name" > "$dir/$name.sha256"
+expect_error "checksum mismatch for x86_64: $dir/$name.sha256" "$verify" --key good.pub "$dir" "$version"
+
+printf '%s\n' 'Testing a checksum with a blank second line'
+dir=$(fresh_copy padded-checksum)
+name="pods-linux-aarch64-$version.tar.zst"
+printf '\n' >> "$dir/$name.sha256"
+expect_error "checksum mismatch for aarch64: $dir/$name.sha256" "$verify" --key good.pub "$dir" "$version"
+
+printf '%s\n' 'Testing a checksum with a NUL byte inside the digest'
+dir=$(fresh_copy nul-checksum)
+name="pods-linux-x86_64-$version.tar.zst"
+record=$(< "$dir/$name.sha256")
+printf '%s\0%s\n' "${record:0:$digest_split}" "${record:$digest_split}" > "$dir/$name.sha256"
 expect_error "checksum mismatch for x86_64: $dir/$name.sha256" "$verify" --key good.pub "$dir" "$version"
 
 printf '%s\n' 'Testing a missing checksum'
