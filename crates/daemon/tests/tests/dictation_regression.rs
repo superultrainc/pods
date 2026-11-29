@@ -49,6 +49,7 @@ fn least_lag(
         let written = recorder.frames_on_disk().saturating_sub(from.1);
         let finished = Instant::now();
         let audio = span_of(usize::try_from(written).unwrap());
+        // Both bounds add one 20 ms recorder cycle to stay above zero when a write lands just after `from`; it cancels in their differences.
         lower = lower.min(previous.saturating_add(FRAME).saturating_sub(audio));
         let at = finished.saturating_duration_since(mode);
         if at <= window.end {
