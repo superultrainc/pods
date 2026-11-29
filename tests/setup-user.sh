@@ -38,6 +38,9 @@ case "$2" in
         elif [ -f "$units/$3.masked" ]; then
             printf 'masked\n'
             exit 1
+        elif [ -f "$units/$3.masked-runtime" ]; then
+            printf 'masked-runtime\n'
+            exit 1
         elif [ -f "$units/$3.enabled" ]; then
             printf 'enabled\n'
         else
@@ -45,7 +48,7 @@ case "$2" in
             exit 1
         fi
         ;;
-    enable) [ ! -f "$units/$3.masked" ] && touch "$units/$3.enabled" ;;
+    enable) [ ! -f "$units/$3.masked" ] && [ ! -f "$units/$3.masked-runtime" ] && touch "$units/$3.enabled" ;;
     disable)
         if [ "$3" = --now ]; then
             rm -f -- "$units/$4.enabled"
@@ -412,6 +415,20 @@ run_setup
 show_state after
 [[ -L $home_unit && -f $setup_done && ! -f $units/podsd.service.enabled && ! -f $units/podsd.service.active ]]
 [[ $(calls 'systemctl --user enable podsd.service') == 0 ]]
+grep -Fq 'podsd.service is masked, so setup-user leaves it alone' "$fixture/result.log"
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a podsd.service the user masked for this boot only'
+new_home masked-runtime
+runtime_mask="$XDG_RUNTIME_DIR/systemd/user/podsd.service"
+mkdir -p -- "${runtime_mask%/*}" "$units" "$omarchy_dir"
+ln -s -- /dev/null "$runtime_mask"
+touch -- "$units/podsd.service.masked-runtime"
+show_state before
+run_setup
+show_state after
+[[ -L $runtime_mask && -f $units/podsd.service.masked-runtime && ! -f $units/podsd.service.active ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 0 && $(calls 'systemctl --user start podsd.service') == 0 ]]
 grep -Fq 'podsd.service is masked, so setup-user leaves it alone' "$fixture/result.log"
 second_run_changes_nothing
 
