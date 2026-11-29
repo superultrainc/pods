@@ -31,8 +31,11 @@ prerelease, and the first public tag is `v1.0.0`.
 2. Copy `"$key_dir/pods-release.pub"` to `packaging/pods-release.pub` in the
    checkout and commit it through a normal pull request.
    `packaging/verify-release.sh` checks every signature against this file.
-3. In the repository settings, create an environment named `release`. Allow
-   only `v*` tags to deploy to it and make the owner its required reviewer.
+3. In the repository settings, create an environment named `release` and
+   allow only `v*` tags to deploy to it. Add a tag ruleset named
+   `release tags` for `v*` that restricts creating, updating and deleting
+   those tags to the repository admins and the release maintainer. The ruleset
+   is the guard, because the environment has no required reviewer.
 4. Store the secret half as the environment secret `PODS_MINISIGN_KEY`. Read
    it from the file, so it never appears on a command line.
 
@@ -66,7 +69,7 @@ prerelease, and the first public tag is `v1.0.0`.
        packaging/ci/omarchy-recipe-check.sh "$release_artifacts/pods-linux-x86_64-1.0.0.tar.zst" ../omarchy-pkgs
    ```
 
-## Push the tag and approve it
+## Push the tag
 
 The tag goes on the commit the recipe check proved, which `$release_commit`
 holds from the step before.
@@ -84,8 +87,9 @@ The release workflow runs three jobs.
    version disagree, and packs one archive per architecture.
 2. `prove` checks each archive's checksum and manifest, then runs the end to
    end tests against the packed binary, the slow ones included on a tag.
-3. `publish` waits for approval on the `release` environment. Open the run,
-   read what `build` and `prove` did, and approve it.
+3. `publish` starts as soon as `build` and `prove` pass. No approval step
+   holds it, so a pushed `v*` tag is a release. Push the tag only when the
+   release is ready.
 
 ## What the publish job does
 

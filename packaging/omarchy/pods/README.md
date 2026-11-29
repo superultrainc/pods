@@ -45,8 +45,9 @@ it, because it needs podman and Omarchy's mirrors.
 
 ## Submitting to Omarchy
 
-The repository copy carries no checksums and no public key, because both depend on the first public
-release. In a branch of Omarchy's package repository, after the first stable release is public:
+The recipe folder carries no checksums and no public key. The checksums depend on the first public
+release, and the public key is tracked at `packaging/pods-release.pub`. In a branch of Omarchy's
+package repository, after the first stable release is public:
 
 1. Copy this folder to `pkgbuilds/pods/`, leaving out this README.
 2. Copy `packaging/pods-release.pub` from this repository beside the PKGBUILD.
