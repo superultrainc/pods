@@ -35,6 +35,21 @@ case "$(uname -m)" in
     *) fail "unsupported architecture: $(uname -m)" ;;
 esac
 
+# Sample input: omarchy pods 1.0.0-1, or omarchy pods 1.0.0-1 [installed] once it is installed.
+omarchy_lists_pods() {
+    listing=$(pacman -Sl omarchy 2>/dev/null) || return 1
+    printf '%s\n' "$listing" | cut -d ' ' -f 1,2 | grep -Fqx 'omarchy pods'
+}
+
+if [ -z "$version" ] && [ -z "${PODS_BASE_URL:-}" ] && command -v omarchy >/dev/null && omarchy_lists_pods; then
+    printf 'Pods installs from the Omarchy package, and updates come with omarchy update.\n'
+    if [ "$dry_run" -eq 1 ]; then
+        printf 'Would run omarchy pkg add pods\n'
+        exit
+    fi
+    exec omarchy pkg add pods
+fi
+
 dependency_hint() {
     if command -v omarchy >/dev/null; then
         printf 'omarchy pkg add curl tar zstd coreutils bash diffutils findutils util-linux'

@@ -134,6 +134,11 @@ cat > stubs/gtk-update-icon-cache <<'STUB'
 #!/bin/sh
 printf '%s\n' "gtk-update-icon-cache $*" >> "$TEST_COMMANDS"
 STUB
+# The machine's own pacman must never answer the installers' package checks.
+cat > stubs/pacman <<'STUB'
+#!/bin/sh
+exit 1
+STUB
 chmod 0755 -- stubs/*
 
 write_binary() {
@@ -705,6 +710,118 @@ PODS_SKIP_SERVICE=1 PODS_TEST_GNOME_ENABLE_FAIL=1 XDG_CONFIG_HOME="$XDG_DATA_HOM
 grep -Fq 'log out and back in, then enable' result.log
 PODS_SKIP_SERVICE=1 XDG_CONFIG_HOME="$XDG_DATA_HOME" "$uninstall"
 [[ ! -e $XDG_DATA_HOME/systemd/user/podsd.service ]]
+
+printf '%s\n' 'Testing the hand over to the Omarchy package'
+handover="$fixture/handover"
+mkdir -p -- "$handover"/{base,omarchy,pacman,curl}
+for tool in uname cut grep tar zstd sha256sum bash cmp diff find flock; do
+    ln -s -- "$(command -v "$tool")" "$handover/base/$tool"
+done
+cat > "$handover/omarchy/omarchy" <<'STUB'
+#!/bin/sh
+printf '%s\n' "omarchy $*" >> "$HANDOVER_LOG"
+exit "${PODS_TEST_OMARCHY_STATUS:-0}"
+STUB
+cat > "$handover/pacman/pacman" <<'STUB'
+#!/bin/sh
+[ "${LC_ALL:-}" = C ] || exit 9
+case "$*" in
+    '-Sl omarchy')
+        [ "${PODS_TEST_SYNC_FAIL:-0}" = 0 ] || exit 1
+        printf '%s\n' "${PODS_TEST_LISTING:-}"
+        ;;
+    '-Q pods')
+        [ "${PODS_TEST_INSTALLED:-0}" = 1 ] || exit 1
+        printf 'pods 1.0.0-1\n'
+        ;;
+    '-Qo /usr/bin/pods')
+        if [ -z "${PODS_TEST_OWNER:-}" ]; then
+            printf 'error: No package owns /usr/bin/pods\n' >&2
+            exit 1
+        fi
+        printf '/usr/bin/pods is owned by %s\n' "$PODS_TEST_OWNER"
+        ;;
+    *) exit 8 ;;
+esac
+STUB
+cat > "$handover/curl/curl" <<'STUB'
+#!/bin/sh
+printf '%s\n' "curl $*" >> "$HANDOVER_LOG"
+exit 22
+STUB
+chmod 0755 -- "$handover"/{omarchy,pacman,curl}/*
+export HANDOVER_LOG="$handover/calls.log"
+all_stubs="$handover/omarchy:$handover/pacman:$handover/curl:$handover/base"
+listed='omarchy superwhisper-bin 1.3.1-1
+omarchy pods 1.0.0-1
+omarchy flea 0.4.3-1 [installed]'
+sentence='Pods installs from the Omarchy package, and updates come with omarchy update.'
+shell=$(command -v sh)
+# Usage: web_run PATH [NAME=VALUE ...] [-- INSTALLER ARGUMENTS], always without PODS_BASE_URL.
+web_run() {
+    local path=$1
+    local -a assignments=()
+    shift
+    while (($#)) && [[ $1 != -- ]]; do
+        assignments+=("$1")
+        shift
+    done
+    if (($#)); then shift; fi
+    : > "$HANDOVER_LOG"
+    env -u PODS_BASE_URL LC_ALL=C.UTF-8 PATH="$path" "${assignments[@]}" "$shell" "$web_install" "$@"
+}
+# Passes when the web installer took today's path: it asked GitHub for the latest release and never called omarchy.
+expect_todays_path() {
+    expect_error 'could not resolve the latest Pods release' web_run "$@"
+    grep -Fqx "curl -q --globoff --fail --silent --show-error --proto =https --tlsv1.2 --max-time 120 --output /dev/null --write-out %{redirect_url} https://github.com/superultrainc/pods/releases/latest" "$HANDOVER_LOG"
+    if grep -q '^omarchy ' "$HANDOVER_LOG"; then return 1; fi
+}
+
+for status in 0 7; do
+    result=0
+    web_run "$all_stubs" PODS_TEST_LISTING="$listed" PODS_TEST_OMARCHY_STATUS="$status" > result.log 2>&1 || result=$?
+    ((result == status))
+    printf '%s\n' "$sentence" | cmp -- - result.log
+    printf 'omarchy pkg add pods\n' | cmp -- - "$HANDOVER_LOG"
+done
+web_run "$all_stubs" PODS_TEST_LISTING="$listed" -- --dry-run > result.log 2>&1
+printf '%s\nWould run omarchy pkg add pods\n' "$sentence" | cmp -- - result.log
+[[ ! -s $HANDOVER_LOG ]]
+expect_todays_path "$all_stubs" PODS_TEST_LISTING='extra pods 3.3.0-1'
+expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy pods-extra 1.0-1'
+expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy pod 1.0-1'
+expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy superwhisper-bin 1.3.1-1'
+expect_todays_path "$all_stubs" PODS_TEST_LISTING="$listed" PODS_TEST_SYNC_FAIL=1
+expect_todays_path "$handover/omarchy:$handover/curl:$handover/base" PODS_TEST_LISTING="$listed"
+expect_todays_path "$handover/pacman:$handover/curl:$handover/base" PODS_TEST_LISTING="$listed"
+web_run "$all_stubs" PODS_TEST_LISTING="$listed" -- --version "v$version" --dry-run > result.log 2>&1
+printf 'Would download %s and %s.sha256\n' "https://github.com/superultrainc/pods/releases/download/v$version/$archive" \
+    "https://github.com/superultrainc/pods/releases/download/v$version/$archive" | cmp -- - result.log
+[[ ! -s $HANDOVER_LOG ]]
+: > "$HANDOVER_LOG"
+expect_error '--version is required with PODS_BASE_URL' env LC_ALL=C.UTF-8 PATH="$all_stubs" PODS_TEST_LISTING="$listed" "$shell" "$web_install"
+[[ ! -s $HANDOVER_LOG ]]
+
+"$install" --binary "$fixture/pods-good"
+# Captures every name, mode, size, time and byte below the home fixture.
+home_snapshot() {
+    tar --sort=name --numeric-owner -C "$fixture" -cf - home | sha256sum
+}
+home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
+expect_error 'pods: the pods package owns Pods on this machine, so update it with omarchy update and remove it with omarchy pkg drop pods' \
+    env LC_ALL=C.UTF-8 PATH="$handover/pacman:$PATH" PODS_TEST_INSTALLED=1 PODS_TEST_OWNER='pods 1.0.0-1' "$install" --binary "$fixture/pods-good"
+[[ $(< result.log) == 'pods: the pods package owns Pods on this machine, so update it with omarchy update and remove it with omarchy pkg drop pods' ]]
+[[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
+"$uninstall"
+for owner in '' 'pods-extra 1.0-1' 'other 2.0-1'; do
+    env LC_ALL=C.UTF-8 PATH="$handover/pacman:$PATH" PODS_TEST_INSTALLED=1 PODS_TEST_OWNER="$owner" "$install" --binary "$fixture/pods-good"
+    [[ $("$HOME/.local/bin/pods" --version) == "pods $version" ]]
+    "$uninstall"
+done
+env LC_ALL=C.UTF-8 PATH="$handover/pacman:$PATH" PODS_TEST_INSTALLED=0 PODS_TEST_OWNER='pods 1.0.0-1' "$install" --binary "$fixture/pods-good"
+[[ $("$HOME/.local/bin/pods" --version) == "pods $version" ]]
+"$uninstall"
 
 printf '%s\n' 'Testing dependency command selection'
 mkdir -p -- managers

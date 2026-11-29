@@ -21,6 +21,12 @@ case ${1:-} in
     *) usage >&2; exit 2 ;;
 esac
 
+# Sample input: /usr/bin/pods is owned by pods 1.0.0-1
+if LC_ALL=C pacman -Q pods >/dev/null 2>&1 &&
+    [[ $(LC_ALL=C pacman -Qo /usr/bin/pods 2>/dev/null) == '/usr/bin/pods is owned by pods '* ]]; then
+    fail 'the pods package owns Pods on this machine, so update it with omarchy update and remove it with omarchy pkg drop pods'
+fi
+
 # Sample input: 1.0.0 and its newline, verified by the checksum manifest.
 verify_bundle() {
     local actual expected folder
