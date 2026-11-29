@@ -181,10 +181,11 @@ mkdir -- "$unmarked"
 fixture=$unmarked expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$unmarked/inner"
 
 printf '%s\n' 'Testing that the suite refuses a temporary folder with a colon'
-# The nested run finds only dirname and realpath, so a missing refusal stops at mktemp and reaches no other command.
+# The nested run has an empty environment and finds only dirname and realpath, so a missing refusal stops at mktemp.
 mkdir -- 'co:lon' guard-path
 ln -s -- "$(command -v dirname)" "$(command -v realpath)" guard-path/
-expect_error 'refusing to run with a colon in the temporary folder' env TMPDIR="$fixture/co:lon" PATH="$fixture/guard-path" "$BASH" "$root/tests/packaging.sh"
+expect_error 'refusing to run with a colon in the temporary folder' env -i TMPDIR="$fixture/co:lon" PATH="$fixture/guard-path" "$BASH" "$root/tests/packaging.sh"
+grep -Fxq -- "refusing to run with a colon in the temporary folder: $fixture/co:lon" result.log
 
 printf '%s\n' 'Testing archive reproducibility and bundle checksums'
 pack="$root/packaging/package.sh"

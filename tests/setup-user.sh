@@ -224,11 +224,11 @@ same_line() {
 }
 
 printf '%s\n' 'Case: a temporary folder with a colon is refused'
-# The nested run finds only dirname and realpath, so a missing refusal stops at mktemp and reaches no other command.
+# The nested run has an empty environment and finds only dirname and realpath, so a missing refusal stops at mktemp.
 mkdir -- "$fixture/co:lon" "$fixture/guard-path"
 "$real_ln" -s -- "$(command -v dirname)" "$(command -v realpath)" "$fixture/guard-path/"
-if env TMPDIR="$fixture/co:lon" PATH="$fixture/guard-path" "$BASH" "$root/tests/setup-user.sh" > "$fixture/result.log" 2>&1; then exit 1; fi
-grep -Fq 'refusing to run with a colon in the temporary folder' "$fixture/result.log"
+if env -i TMPDIR="$fixture/co:lon" PATH="$fixture/guard-path" "$BASH" "$root/tests/setup-user.sh" > "$fixture/result.log" 2>&1; then exit 1; fi
+grep -Fxq "refusing to run with a colon in the temporary folder: $fixture/co:lon" "$fixture/result.log"
 
 printf '%s\n' 'Case: the lines setup-user repeats from the installers still match them'
 # shellcheck disable=SC2016
