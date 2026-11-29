@@ -210,6 +210,20 @@ second_run_changes_nothing() {
     printf -- '--- %s: a second run changed nothing\n' "${case_dir##*/}"
 }
 
+# setup-user is installed alone, without the installers' common.sh, so each line it repeats is held equal here.
+same_line() {
+    local theirs ours
+    theirs=$(grep -F -- "$1" "$2") && ours=$(grep -F -- "$1" "$setup_user") && [[ $theirs == "$ours" ]]
+}
+
+printf '%s\n' 'Case: the lines setup-user repeats from the installers still match them'
+# shellcheck disable=SC2016
+{
+    same_line '[[ -e $1 || -L $1 ]]' "$root/packaging/common.sh"
+    same_line 'readlink -- "$1") == "$2"' "$root/packaging/common.sh"
+    same_line '$reply =~ \"schema_version\"' "$root/packaging/install.sh"
+}
+
 printf '%s\n' 'Case: a fresh home, run twice'
 new_home fresh
 mkdir -p -- "$omarchy_dir"
