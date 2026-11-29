@@ -287,6 +287,21 @@ show_state after
 if compgen -G "$omarchy_dir/io.github.thisisgm.omapods.before-package.*" > /dev/null; then exit 1; fi
 second_run_changes_nothing
 
+printf '%s\n' 'Case: the C++ daemon unit whose stop fails'
+new_home old-unit-stop-fails
+old_unit="$XDG_CONFIG_HOME/systemd/user/librepods.service"
+mkdir -p -- "${old_unit%/*}" "$XDG_STATE_HOME/librepods" "$units"
+printf '[Service]\nExecStart=/usr/bin/librepods\n' > "$old_unit"
+printf 'keys\n' > "$XDG_STATE_HOME/librepods/keys.json"
+touch -- "$units/librepods.service.enabled" "$units/librepods.service.active"
+export PODS_TEST_STOP_FAIL=1
+show_state before
+if run_setup; then exit 1; fi
+show_state after
+grep -Fq "could not disable and stop librepods.service at $old_unit" "$fixture/result.log"
+[[ -f $old_unit && -f $XDG_STATE_HOME/librepods/keys.json && ! -e $XDG_STATE_HOME/pods ]]
+if compgen -G "$old_unit.before-package.*" > /dev/null; then exit 1; fi
+
 printf '%s\n' 'Case: a unit and a plugin folder the user made'
 new_home own
 mkdir -p -- "${home_unit%/*}" "$plugin_link"

@@ -63,8 +63,7 @@ retire_legacy_units() {
     local unit
     for unit in "$config_home/systemd/user/librepods.service" "$data_home/systemd/user/librepods.service"; do
         if [[ -f $unit && ! -L $unit ]]; then
-            systemctl --user disable --now librepods.service ||
-                printf 'pods: could not stop librepods.service\n' >&2
+            systemctl --user disable --now librepods.service || fail "could not disable and stop librepods.service at $unit"
             mv -- "$unit" "$unit$backup"
         fi
     done
