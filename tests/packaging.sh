@@ -727,8 +727,8 @@ cat > "$handover/pacman/pacman" <<'STUB'
 [ "${LC_ALL:-}" = C ] || exit 9
 case "$*" in
     '-Sl omarchy')
-        [ "${PODS_TEST_SYNC_FAIL:-0}" = 0 ] || exit 1
         printf '%s\n' "${PODS_TEST_LISTING:-}"
+        [ "${PODS_TEST_SYNC_FAIL:-0}" = 0 ] || exit 1
         ;;
     '-Q pods')
         [ "${PODS_TEST_INSTALLED:-0}" = 1 ] || exit 1
@@ -787,6 +787,13 @@ done
 web_run "$all_stubs" PODS_TEST_LISTING="$listed" -- --dry-run > result.log 2>&1
 printf '%s\nWould run omarchy pkg add pods\n' "$sentence" | cmp -- - result.log
 [[ ! -s $HANDOVER_LOG ]]
+# The last line arrives late, so a hand over that leaves before reading it breaks the writer's pipe.
+: > "$HANDOVER_LOG"
+late_line_delay=1
+{ head -n -1 -- "$web_install"; sleep "$late_line_delay"; tail -n 1 -- "$web_install"; } |
+    env -u PODS_BASE_URL LC_ALL=C.UTF-8 PATH="$all_stubs" PODS_TEST_LISTING="$listed" "$shell" > result.log 2>&1
+printf '%s\n' "$sentence" | cmp -- - result.log
+printf 'omarchy pkg add pods\n' | cmp -- - "$HANDOVER_LOG"
 expect_todays_path "$all_stubs" PODS_TEST_LISTING='extra pods 3.3.0-1'
 expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy pods-extra 1.0-1'
 expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy pod 1.0-1'
