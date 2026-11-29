@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the path filter step of ci.yml, as the runner does, against a throwaway repository of its own.
 set -euo pipefail
+shopt -s inherit_errexit
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 workflow=$root/.github/workflows/ci.yml
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
@@ -19,6 +20,7 @@ step_line='      - id: filter'
 run_line='        run: |'
 script_indent='          '
 missing_commit=0000000000000000000000000000000000000001
+output_names=(rust pw_ffi pw_sanitize plugin packaging licenses slow)
 
 fail() {
     printf 'ci-filter test: %s\n' "$*" >&2
@@ -108,13 +110,15 @@ expect_output slow=false
 head=$(commit_change documents docs/notes.md)
 run_filter pull_request "$base" "$head"
 [[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a document change'; }
-for name in rust pw_ffi pw_sanitize plugin packaging licenses slow; do
+for name in "${output_names[@]}"; do
     expect_output "$name=false"
 done
 
 printf '%s\n' 'Testing a push, which runs every check'
 run_filter push '' ''
 [[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a push'; }
-expect_output slow=true
+for name in "${output_names[@]}"; do
+    expect_output "$name=true"
+done
 
 printf '%s\n' 'Path filter tests passed'
