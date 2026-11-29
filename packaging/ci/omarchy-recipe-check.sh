@@ -136,8 +136,8 @@ stage_recipe() {
 # generate_checksums <name>: appends what makepkg --geninteg prints, as updpkgsums does at submit time.
 generate_checksums() {
     local dir=/tmp/work/$1 sums
-    sums=$(cd "$dir" && runuser -u builder -- makepkg --geninteg 2> "/tmp/work/$1-geninteg.log")
-    if [[ $sums != *sha256sums_x86_64=* ]]; then
+    if ! sums=$(cd "$dir" && runuser -u builder -- makepkg --geninteg 2> "/tmp/work/$1-geninteg.log") ||
+        [[ $sums != *sha256sums_x86_64=* ]]; then
         cat "/tmp/work/$1-geninteg.log" >&2
         printf 'makepkg --geninteg: no x86_64 checksums for %s\n' "$1" >&2
         return 1
@@ -192,6 +192,7 @@ check_steps() {
         cat /tmp/ldd.log >&2
         return 1
     fi
+    # Sample line, after a tab: libpipewire-0.3.so.0 => /usr/lib/libpipewire-0.3.so.0 (0x00007f1753304000)
     if grep -e 'not found' -e 'undefined symbol' /tmp/ldd.log >&2; then return 1; fi
     grep -Fq 'libpipewire-0.3.so.0 => /usr/lib/' /tmp/ldd.log || { cat /tmp/ldd.log >&2; return 1; }
     printf 'PASS %s: %s libraries resolved\n' "$step" "$(grep -c ' => /' /tmp/ldd.log)"
