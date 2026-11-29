@@ -460,15 +460,17 @@ show_state after
 [[ $(calls 'systemctl --user enable podsd.service') == 1 ]]
 second_run_changes_nothing
 
-printf '%s\n' 'Case: an XDG folder that resolves to /'
-new_home xdg-root
-export XDG_DATA_HOME=/..
-show_state before
-if run_setup; then status=0; else status=1; fi
-show_state after
-[[ $status == 1 ]]
-grep -Fq 'XDG directories must not resolve to /' "$fixture/result.log"
-[[ ! -s $TEST_COMMANDS ]]
+for name in XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME; do
+    printf 'Case: %s resolves to /\n' "$name"
+    new_home "root-$name"
+    export "$name=/.."
+    show_state before
+    if run_setup; then status=0; else status=1; fi
+    show_state after
+    [[ $status == 1 ]]
+    grep -Fq 'XDG directories must not resolve to /' "$fixture/result.log"
+    [[ ! -s $TEST_COMMANDS ]]
+done
 
 printf '%s\n' 'Case: a pods-ctl link the user made, with no pods beside it'
 new_home own-ctl
