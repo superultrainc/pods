@@ -7,6 +7,7 @@ mod plasma;
 
 use std::collections::HashMap;
 use std::env;
+use std::ffi::OsString;
 use std::future::{Future, poll_fn};
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -36,6 +37,8 @@ const EXTENSION_ACTIVE: f64 = 1.0;
 const ERROR_ROW_LIFETIME: Duration = Duration::from_secs(5);
 /// Bounds queued tray outcomes so bursts cannot grow memory without limit.
 const OUTCOME_QUEUE_CAPACITY: usize = 16;
+/// The widget's folder under a configuration directory.
+const OMARCHY_PLUGIN: &str = "omarchy/plugins/superwhisper.pods";
 
 /// One submitted command's outcome future, owned and awaited by the tray task.
 type PendingOutcome = Pin<Box<dyn Future<Output = Outcome> + Send>>;
@@ -75,6 +78,16 @@ fn xdg_home(variable: &str, default: &str) -> Option<PathBuf> {
         .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(default)))
 }
 
+/// The Omarchy shell reads plugins under `$HOME/.config` whatever `XDG_CONFIG_HOME` says, so both places count.
+fn omarchy_plugin_paths(config_home: Option<PathBuf>, home: Option<OsString>) -> Vec<PathBuf> {
+    let shell_config = home.map(|home| PathBuf::from(home).join(".config"));
+    [config_home, shell_config]
+        .into_iter()
+        .flatten()
+        .map(|config| config.join(OMARCHY_PLUGIN))
+        .collect()
+}
+
 async fn enabled(connection: &Connection) -> bool {
     match env::var("PODS_TRAY").as_deref() {
         Ok("0") => return false,
@@ -84,8 +97,8 @@ async fn enabled(connection: &Connection) -> bool {
     if plasma::widget_placed().await {
         return false;
     }
-    let omarchy_path = xdg_home("XDG_CONFIG_HOME", ".config")
-        .map(|path| path.join("omarchy/plugins/superwhisper.pods"));
+    let omarchy_paths =
+        omarchy_plugin_paths(xdg_home("XDG_CONFIG_HOME", ".config"), env::var_os("HOME"));
     let gnome = env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.contains("GNOME"));
     let extension_path = gnome
         .then(|| {
@@ -95,7 +108,7 @@ async fn enabled(connection: &Connection) -> bool {
         .flatten();
     let Ok((omarchy, extension_installed)) = tokio::task::spawn_blocking(move || {
         (
-            omarchy_path.is_some_and(|path| path.exists()),
+            omarchy_paths.iter().any(|path| path.exists()),
             extension_path.is_some_and(|path| path.exists()),
         )
     })
@@ -273,4 +286,37 @@ async fn register(connection: &Connection, owner: &str) {
     );
     // A watcher can exit after its owner was announced or stop responding.
     drop(tokio::time::timeout(REGISTER_TIMEOUT, call).await);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::omarchy_plugin_paths;
+
+    #[test]
+    fn the_shell_path_is_checked_beside_the_xdg_path() {
+        let paths = omarchy_plugin_paths(
+            Some(PathBuf::from("/elsewhere/config")),
+            Some("/home/user".into()),
+        );
+        assert_eq!(
+            paths,
+            [
+                PathBuf::from("/elsewhere/config/omarchy/plugins/superwhisper.pods"),
+                PathBuf::from("/home/user/.config/omarchy/plugins/superwhisper.pods"),
+            ]
+        );
+    }
+
+    #[test]
+    fn without_home_only_the_xdg_path_is_checked() {
+        let paths = omarchy_plugin_paths(Some(PathBuf::from("/elsewhere/config")), None);
+        assert_eq!(
+            paths,
+            [PathBuf::from(
+                "/elsewhere/config/omarchy/plugins/superwhisper.pods"
+            )]
+        );
+    }
 }
