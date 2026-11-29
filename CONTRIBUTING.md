@@ -51,7 +51,7 @@ The hosted `ci-ok` check covers more than this gate. Its `fast` job always
 audits the workflows and refuses a tracked symlink. Seven more checks run on top
 of those two: the Deno tests, the lint and tests of the packaging scripts, a
 fresh generation of `packaging/third-party-licenses.txt` compared with the
-committed file, a check of the systemd unit, and three jobs. The `slow` job
+committed file, checks of the systemd units, and three jobs. The `slow` job
 runs the tests marked
 ignored in the `pods` and `xtask` packages. The `pw-ffi` job checks that the
 generated PipeWire bindings match the headers. The `sanitize` job runs the
