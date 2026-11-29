@@ -156,20 +156,19 @@ write_binary "$fixture/pods-bad" "$upgrade" 'schema_version but no JSON'
 write_binary "$fixture/pods-upgrade" "$upgrade" "$status"
 
 printf '%s\n' 'Testing that the suite refuses to delete outside its fixture'
-# No path below exists, so a guard that failed open would still delete nothing.
+# Each call sees fixture=$probe, a marked child, so a guard that failed open could only reach inside the real fixture.
+probe="$fixture/delete-guard"
+mkdir -- "$probe"
+touch -- "$probe/.pods-packaging-fixture"
 absent=pods-packaging-absent
-if [[ -e $fixture_parent/$absent || -L $fixture_parent/$absent ]]; then
-    printf 'refusing to run the delete guard case, %s already exists\n' "$fixture_parent/$absent" >&2
-    exit 1
-fi
-ln -s -- "$fixture_parent" escape
-expect_error 'refusing to delete outside the fixture' remove_fixture_tree ''
-expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$fixture/../$absent"
-expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$fixture/escape/$absent"
-remove_fixture_file "$fixture/escape"
-unmarked="$fixture/$absent"
+ln -s -- "$fixture" "$probe/escape"
+fixture=$probe expect_error 'refusing to delete outside the fixture' remove_fixture_tree ''
+fixture=$probe expect_error 'refusing to delete outside the fixture' remove_fixture_tree "delete-guard/$absent"
+fixture=$probe expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$probe/../$absent"
+fixture=$probe expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$probe/escape/$absent"
+remove_fixture_file "$probe/escape"
+unmarked="$probe/$absent"
 mkdir -- "$unmarked"
-# The helper sees fixture=$unmarked, a folder with no marker file.
 fixture=$unmarked expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$unmarked/inner"
 
 printf '%s\n' 'Testing archive reproducibility and bundle checksums'
