@@ -125,6 +125,13 @@ for name in "${output_names[@]}"; do
     expect_output "$name=false"
 done
 
+printf '%s\n' 'Testing a change to the distro workflow, which runs its script test'
+head=$(commit_change distro-workflow .github/workflows/distros.yml)
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a distro workflow change'; }
+expect_output packaging=true
+expect_output rust=false
+
 printf '%s\n' 'Testing a push, which runs every check'
 run_filter push '' ''
 [[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a push'; }
