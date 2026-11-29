@@ -176,7 +176,7 @@ function utf8Length(text) {
 //  "right":{"available":true,"charging":true,"in_ear":false,"level":100},
 //  "schema_version":1,"supports_adaptive":true,"supports_conversational_awareness":true,
 //  "supports_noise_control":true,"supports_noise_off":false,"supports_one_bud_anc":true}
-// A headset (AirPods Max) sends "is_headset":true and "headset":{"available":true,"charging":false,"level":100}; the pod and case members are still written.
+// For an AirPods Max, the daemon sets "is_headset":true and writes "left", "right", "case" and "headset", for example "headset":{"available":true,"charging":false,"level":100}.
 function parseStatus(raw) {
   var status = defaultStatus()
   if (utf8Length(String(raw || "")) > MAX_STATUS_BYTES) {
