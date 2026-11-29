@@ -78,7 +78,7 @@ mod tests {
             gaps.iter().all(|gap| *gap >= from && *gap <= limit),
             "{what}: {gaps:?}"
         );
-        // The fake lists the monitor as it answers, before the daemon has heard the answer.
+        // The fake can list the monitor before the daemon applies the registration reply.
         rig.wait_status("advert_intake listening", |status| {
             status["advert_intake"] == "listening"
         });

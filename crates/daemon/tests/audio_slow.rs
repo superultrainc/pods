@@ -24,7 +24,7 @@ mod tests {
     const OUTAGES_MS: [u64; 3] = [4000, 6500, 9000];
     /// The bound a restarted server must be read again within.
     const UP_AGAIN_WITHIN: Duration = Duration::from_secs(10);
-    /// How far the fake's stamp of one send may trail the next one's: a scheduler wake on a loaded runner, well under the 250 ms first step.
+    /// Allows 10 ms of scheduling skew across attempts from timeout setup through fake recording, well under the 250 ms first step.
     const ARRIVAL_SLACK: Duration = Duration::from_millis(10);
 
     #[test]
