@@ -6,6 +6,7 @@ setup_user="$root/packaging/package/setup-user"
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
 fixture=$(mktemp -d "$fixture_parent/pods-setup-user.XXXXXX")
 touch "$fixture/.pods-setup-user-fixture"
+export TEST_FIXTURE="$fixture"
 cleanup() {
     local result=$?
     if [[ $fixture == "$fixture_parent"/pods-setup-user.* && -f $fixture/.pods-setup-user-fixture ]]; then
@@ -33,6 +34,19 @@ printf '%s\n' "systemctl $*" >> "$TEST_COMMANDS"
 [ "$1" = --user ] || exit 3
 units="$XDG_RUNTIME_DIR/units"
 mkdir -p -- "$units"
+# Deletes one unit state file, only from below the marked fixture.
+remove_state() {
+    case $TEST_FIXTURE in
+        /?*) ;;
+        *) exit 5 ;;
+    esac
+    case $1 in
+        "$TEST_FIXTURE"/?*) ;;
+        *) exit 5 ;;
+    esac
+    [ -f "$TEST_FIXTURE/.pods-setup-user-fixture" ] || exit 5
+    rm -f -- "$1"
+}
 case "$2" in
     daemon-reload) [ -z "${PODS_TEST_RELOAD_FAIL:-}" ] ;;
     is-enabled)
@@ -54,16 +68,16 @@ case "$2" in
     enable) [ ! -f "$units/$3.masked" ] && [ ! -f "$units/$3.masked-runtime" ] && touch "$units/$3.enabled" ;;
     disable)
         if [ "$3" = --now ]; then
-            rm -f -- "$units/$4.enabled"
+            remove_state "$units/$4.enabled"
             # The unit is disabled first, then its stop fails.
             [ -z "${PODS_TEST_STOP_FAIL:-}" ]
-            rm -f -- "$units/$4.active"
+            remove_state "$units/$4.active"
         else
-            rm -f -- "$units/$3.enabled"
+            remove_state "$units/$3.enabled"
         fi
         ;;
     start|restart) touch "$units/$3.active" ;;
-    stop) rm -f -- "$units/$3.active" ;;
+    stop) remove_state "$units/$3.active" ;;
     show)
         # Answers show -p FragmentPath --value UNIT with the first unit file on the user search path.
         [ "$3 $4 $5" = '-p FragmentPath --value' ] || exit 4

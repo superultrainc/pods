@@ -61,6 +61,15 @@ expect_error() {
     grep -Fq -- "$pattern" result.log
 }
 
+# Deletes one file this suite made, only from below the marked fixture.
+remove_fixture_file() {
+    if [[ $1 != /?* || $1 != "$fixture/"* || ! -f $fixture/.pods-packaging-fixture ]]; then
+        printf 'refusing to delete outside the fixture: %s\n' "$1" >&2
+        return 1
+    fi
+    rm -- "$1"
+}
+
 cat > stubs/systemctl <<'STUB'
 #!/bin/sh
 set -eu
@@ -232,7 +241,7 @@ ln -s -- no-such-notice "$bad_bundle/licenses/NOTICE"
 # shellcheck disable=SC2016 # the inner shell expands its own arguments
 expect_error 'unexpected bundle file: licenses/NOTICE' \
     bash -c 'cd -- "$1" && source "$2" && bundle_hashes' _ "$bad_bundle" "$root/packaging/common.sh"
-rm -- "$bad_bundle/licenses/NOTICE"
+remove_fixture_file "$bad_bundle/licenses/NOTICE"
 for folder in licenses package; do
     mv -T -- "$bad_bundle/$folder" "$fixture/folder-aside"
     expect_error "bundle is missing the $folder folder" "$bad_bundle/install.sh"
@@ -241,18 +250,18 @@ done
 for folder in licenses plugin package; do
     printf 'hidden\n' > "$bad_bundle/$folder/.hidden"
     expect_error "unexpected bundle dot file: $folder/.hidden" "$bad_bundle/install.sh"
-    rm -- "$bad_bundle/$folder/.hidden"
+    remove_fixture_file "$bad_bundle/$folder/.hidden"
 done
 printf 'stray\n' > "$bad_bundle/package/extra"
 expect_error 'unexpected bundle file: package/extra' "$bad_bundle/install.sh"
-rm -- "$bad_bundle/package/extra"
+remove_fixture_file "$bad_bundle/package/extra"
 mv -- "$bad_bundle/package/setup-user" "$fixture/setup-user-aside"
 expect_error 'expected a regular file: package/setup-user' "$bad_bundle/install.sh"
 # A named pipe would block the hash, so a regression times out instead of hanging the suite.
 fifo_timeout_s=10
 mkfifo -- "$bad_bundle/package/setup-user"
 expect_error 'expected a regular file: package/setup-user' timeout "$fifo_timeout_s" "$bad_bundle/install.sh"
-rm -- "$bad_bundle/package/setup-user"
+remove_fixture_file "$bad_bundle/package/setup-user"
 mv -- "$fixture/setup-user-aside" "$bad_bundle/package/setup-user"
 for file in podsd.service pods-setup.service setup-user; do
     printf 'tampered\n' >> "$bad_bundle/package/$file"
@@ -578,11 +587,11 @@ rm -- "$fixture/web/$archive"
 tar --zstd --transform="s|^benign$|$name/package/extra|" -cf "web/$archive" -C unsafe benign
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive path' sh "$web_install" --version "$version"
-rm -- "$fixture/web/$archive"
+remove_fixture_file "$fixture/web/$archive"
 tar --zstd --transform="s|^benign$|$name/package/.setup-user|" -cf "web/$archive" -C unsafe benign
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive path' sh "$web_install" --version "$version"
-rm -- "$fixture/web/$archive"
+remove_fixture_file "$fixture/web/$archive"
 tampered="$fixture/package-tampered"
 mkdir -- "$tampered"
 cp -a -- "$bundle" "$tampered/$name"
