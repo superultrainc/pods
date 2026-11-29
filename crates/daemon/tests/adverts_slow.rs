@@ -78,7 +78,10 @@ mod tests {
             gaps.iter().all(|gap| *gap >= from && *gap <= limit),
             "{what}: {gaps:?}"
         );
-        assert_eq!(rig.status()["advert_intake"], "listening");
+        // The fake lists the monitor as it answers, before the daemon has heard the answer.
+        rig.wait_status("advert_intake listening", |status| {
+            status["advert_intake"] == "listening"
+        });
     }
 
     #[test]
