@@ -57,10 +57,18 @@ release. In a branch of Omarchy's package repository, after the first stable rel
 
 ## Removal
 
-`omarchy pkg drop pods` removes every system file. Two links in each home stay behind and point at
-nothing, which the shell and systemd ignore. To remove them:
+`omarchy pkg drop pods` removes the package's system files. If per-user setup created a widget link
+or enabled the packaged daemon, use this Bash snippet to remove those links once their targets are
+gone.
 
 ```bash
-unlink ~/.config/omarchy/plugins/superwhisper.pods
-unlink ~/.config/systemd/user/graphical-session.target.wants/podsd.service
+plugin_link="$HOME/.config/omarchy/plugins/superwhisper.pods"
+unit_link="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/graphical-session.target.wants/podsd.service"
+
+if [[ -L $plugin_link && ! -e $plugin_link && $(readlink -- "$plugin_link") == /usr/share/pods/plugin ]]; then
+    unlink -- "$plugin_link"
+fi
+if [[ -L $unit_link && ! -e $unit_link && $(readlink -- "$unit_link") == /usr/lib/systemd/user/podsd.service ]]; then
+    unlink -- "$unit_link"
+fi
 ```
