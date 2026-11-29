@@ -167,11 +167,15 @@ link_widget() {
     fi
 }
 
+# Sample input: masked, or masked-runtime for a mask that lasts until reboot.
+masked() {
+    [[ $(systemctl --user is-enabled podsd.service 2>/dev/null) == masked* ]]
+}
+
 # The daemon is enabled on the first run and after an enabled web copy is retired, so a later disable holds.
 enable_once() {
     if [[ -e $setup_done && ! -e $enable_owed ]]; then return 0; fi
-    # Sample input: masked, or masked-runtime for a mask that lasts until reboot.
-    if [[ $(systemctl --user is-enabled podsd.service 2>/dev/null) == masked* ]]; then
+    if masked; then
         printf 'pods: podsd.service is masked, so setup-user leaves it alone\n'
     else
         systemctl --user enable podsd.service
@@ -245,8 +249,7 @@ systemctl --user daemon-reload
 fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
 daemon_on=0
 # A mask is a unit file in the home or runtime folder too, and enable_once handles it.
-# Sample input: masked, or masked-runtime for a mask that lasts until reboot.
-if [[ $fragment != "$packaged_unit" && $(systemctl --user is-enabled podsd.service 2>/dev/null) != masked* ]]; then
+if [[ $fragment != "$packaged_unit" ]] && ! masked; then
     printf 'pods: podsd.service comes from %s, so setup-user leaves it alone\n' "$fragment"
 else
     enable_once
