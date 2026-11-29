@@ -132,16 +132,17 @@ jobs:
           sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck zstd
           # The lint findings are those of this ShellCheck release: a later Ubuntu revision of 0.9.0 passes, another version stops here.
           dpkg-query --show --showformat='${Version}\n' shellcheck | grep --quiet '^0\.9\.0-'
-          for script in packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh; do
+          for script in packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh; do
             if [ "$script" = packaging/web-install.sh ]; then
               sh -n "$script"
             else
               bash -n "$script"
             fi
           done
-          shellcheck -x packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh
+          shellcheck -x packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh
           tests/packaging.sh
           tests/setup-user.sh
+          packaging/omarchy/pods/test.sh
           tests/ci-filter.sh
           tests/distros-script.sh
       # The packaging step above refreshed the package lists and installed ShellCheck.
