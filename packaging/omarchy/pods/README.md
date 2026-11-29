@@ -65,8 +65,9 @@ systemctl --user stop podsd.service
 ```
 
 If per-user setup created a widget link or enabled the packaged daemon, use this Bash snippet to
-remove those links once their targets are gone. It clears the setup marker together with the enable
-link, so a later install enables the daemon again.
+remove those links once their targets are gone. It removes the setup marker before the enable link,
+so a later install enables the daemon again. If a removal fails, fix the cause and run the snippet
+again.
 
 ```bash
 plugin_link="$HOME/.config/omarchy/plugins/superwhisper.pods"
