@@ -9,10 +9,6 @@ test-threads = 36
 # Depot and public GitHub runners have 4 vCPUs; integration tests wait on wall-clock timers.
 test-threads = 16
 
-[profile.ci.test-groups]
-realtime-audio = { max-threads = 4 }
-cpu-heavy = { max-threads = 4 }
-
 [test-groups]
 realtime-audio = { max-threads = 4 }
 cpu-heavy = { max-threads = 6 }
