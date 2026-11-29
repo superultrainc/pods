@@ -15,8 +15,15 @@ cleanup() {
 }
 trap cleanup EXIT
 [[ $fixture == /?* && -f $fixture/$marker ]]
+# A caller's GIT_DIR or GIT_INDEX_FILE, as a git hook sets them, would point the fixture's git commands at the caller's repository.
+for git_var in "${!GIT_@}"; do
+    unset "$git_var"
+done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+job_line='  changes:'
+job_indent='  '
 step_line='      - id: filter'
+step_indent='        '
 run_line='        run: |'
 script_indent='          '
 missing_commit=0000000000000000000000000000000000000001
@@ -27,12 +34,9 @@ fail() {
     exit 1
 }
 
-# Prints the script of the filter step. Sample input, ended by the first line at a shallower indent:
-#       - id: filter
-#         run: |
-#           if [ "$EVENT_NAME" != pull_request ]; then
+# Sample lines are '  changes:', '      - id: filter', '        run: |', and '          if [ "$EVENT_NAME" != pull_request ]; then'.
 filter_script() {
-    local line in_step=false in_script=false
+    local line in_job=false in_step=false in_script=false
     while IFS= read -r line; do
         if [[ $in_script == true ]]; then
             if [[ $line == "$script_indent"* ]]; then
@@ -42,12 +46,19 @@ filter_script() {
             else
                 return 0
             fi
-        elif [[ $line == "$step_line" ]]; then
+        elif [[ $line == "$job_line" ]]; then
+            in_job=true
+        elif [[ $in_job == true && $line == "$job_indent"[![:space:]]* ]]; then
+            return 1
+        elif [[ $in_job == true && $line == "$step_line" ]]; then
             in_step=true
         elif [[ $in_step == true && $line == "$run_line" ]]; then
             in_script=true
+        elif [[ $in_step == true && -n $line && $line != "$step_indent"* ]]; then
+            return 1
         fi
     done < "$workflow"
+    [[ $in_script == true ]]
 }
 
 # Commits one changed path on a branch of its own off the base commit, and prints the new commit.
@@ -79,7 +90,7 @@ expect_output() {
 }
 
 cd -- "$fixture"
-filter_script > filter.sh
+filter_script > filter.sh || fail "could not read the filter step from $workflow"
 grep -Fq 'git diff' filter.sh || fail "could not read the filter step from $workflow"
 git init --quiet --initial-branch=main repo
 printf 'base\n' > repo/README.md
