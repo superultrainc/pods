@@ -16,19 +16,23 @@ prerelease, and the first public tag is `v1.0.0`.
 
 ## One time setup
 
-1. Make a key pair that belongs to Pods alone, on your own machine. The `-W`
-   form has no password, which unattended signing needs.
+1. Make a key pair that belongs to Pods alone, on your own machine, in a
+   folder outside the checkout, so the secret half cannot be committed by
+   mistake. The `-W` form has no password, which unattended signing needs.
 
    ```sh
-   minisign -G -W -p packaging/pods-release.pub -s pods-release.key
+   cd "$(mktemp -d)"
+   minisign -G -W -p pods-release.pub -s pods-release.key
    ```
 
-2. Commit `packaging/pods-release.pub` through a normal pull request.
-   `packaging/verify-release.sh` checks every signature against this file.
+2. Copy `pods-release.pub` to `packaging/pods-release.pub` in the checkout and
+   commit it through a normal pull request. `packaging/verify-release.sh`
+   checks every signature against this file.
 3. In the repository settings, create an environment named `release`. Allow
    only `v*` tags to deploy to it and make the owner its required reviewer.
-4. Store the secret half as the environment secret `PODS_MINISIGN_KEY`. Read it
-   from the file, so it never appears on a command line.
+4. Store the secret half as the environment secret `PODS_MINISIGN_KEY`, from
+   the folder of step 1. Read it from the file, so it never appears on a
+   command line.
 
    ```sh
    gh secret set PODS_MINISIGN_KEY --env release --repo superultrainc/pods < pods-release.key
@@ -44,10 +48,14 @@ prerelease, and the first public tag is `v1.0.0`.
    merged to `main`.
 2. CI is green on `main` for that commit. The `ci-ok` job of the CI workflow
    sums up every other job.
-3. The Omarchy recipe check passes.
+3. The Omarchy recipe check passes on the x86_64 archive the release workflow
+   built for that commit, which is the artifact `pods-x86_64` of its run on
+   `main`. The check needs rootless podman and a checkout of Omarchy's package
+   repository.
 
    ```sh
-   packaging/ci/omarchy-recipe-check.sh
+   gh run download <run id> --repo superultrainc/pods --name pods-x86_64 --dir dist
+   packaging/ci/omarchy-recipe-check.sh dist/pods-linux-x86_64-1.0.0.tar.zst ../omarchy-pkgs
    ```
 
 ## Push the tag and approve it
