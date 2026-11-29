@@ -431,9 +431,38 @@ if run_setup; then status=0; else status=1; fi
 chmod 0755 -- "${setup_done%/*}"
 show_state after
 [[ $status == 1 ]]
-# The run stops at the owed marker, not at some earlier write into the folder.
-grep -Fq "$XDG_CONFIG_HOME/pods/package-enable.owed" "$fixture/result.log"
+# The run stops at the marker check, not at some earlier write into the folder.
+grep -Fq "cannot update the setup markers: $XDG_CONFIG_HOME/pods/package-enable.owed" "$fixture/result.log"
 [[ $(calls 'systemctl --user enable podsd.service') == 0 && ! -e $units/podsd.service.enabled ]]
+
+printf '%s\n' 'Case: both setup markers left behind in a folder that cannot be written'
+new_home markers-owed-read-only
+mkdir -p -- "$plugin_link" "${setup_done%/*}"
+touch -- "$setup_done" "$XDG_CONFIG_HOME/pods/package-enable.owed"
+chmod 0555 -- "${setup_done%/*}"
+show_state before
+if run_setup; then status=0; else status=1; fi
+chmod 0755 -- "${setup_done%/*}"
+show_state after
+[[ $status == 1 ]]
+grep -Fq "cannot update the setup markers: $XDG_CONFIG_HOME/pods/package-enable.owed" "$fixture/result.log"
+[[ $(calls 'systemctl --user enable podsd.service') == 0 && ! -e $units/podsd.service.enabled ]]
+
+printf '%s\n' 'Case: an enabled web installer copy and an owed marker in a folder that cannot be written'
+new_home web-owed-read-only
+mkdir -p -- "${home_unit%/*}" "${setup_done%/*}" "$units"
+cp -- "$web_unit" "$home_unit"
+touch -- "$XDG_CONFIG_HOME/pods/package-enable.owed" "$units/podsd.service.enabled" "$units/podsd.service.active"
+chmod 0555 -- "${setup_done%/*}"
+show_state before
+if run_setup; then status=0; else status=1; fi
+chmod 0755 -- "${setup_done%/*}"
+show_state after
+[[ $status == 1 ]]
+grep -Fq "cannot update the setup markers: $XDG_CONFIG_HOME/pods/package-enable.owed" "$fixture/result.log"
+[[ $(calls 'systemctl --user disable --now podsd.service') == 0 ]]
+cmp -- "$web_unit" "$home_unit"
+[[ -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
 
 printf '%s\n' 'Case: a widget marker that cannot be removed'
 new_home pending-read-only

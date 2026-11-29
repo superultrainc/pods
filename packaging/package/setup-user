@@ -89,9 +89,14 @@ migrate_legacy_state() {
     done
 }
 
+prepare_setup_markers() {
+    mkdir -p -- "${setup_done%/*}"
+    [[ -w ${setup_done%/*} ]] || fail "cannot update the setup markers: $enable_owed"
+}
+
 # The web copy's enabled state is written down before the copy is disabled, so a stopped run keeps it.
 carry_web_choice() {
-    mkdir -p -- "${setup_done%/*}"
+    prepare_setup_markers
     if [[ -e $enable_owed ]] || systemctl --user is-enabled --quiet podsd.service; then
         touch -- "$enable_owed"
     else
@@ -190,7 +195,7 @@ masked() {
 enable_once() {
     if [[ -e $setup_done && ! -e $enable_owed ]]; then return 0; fi
     # The markers go first, so a home where they cannot be written stops before the enable.
-    mkdir -p -- "${setup_done%/*}"
+    prepare_setup_markers
     touch -- "$enable_owed" "$setup_done"
     if masked; then
         printf 'pods: podsd.service is masked, so setup-user leaves it alone\n'
