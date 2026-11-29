@@ -178,6 +178,7 @@ with the fact rather than with more code:
 - One concern per PR. Two unrelated fixes from the same author are two PRs.
 - The PR body should carry the reproduction, the fix in a sentence, and what you
   ran to check it.
+- Maintainers publish a release by following [docs/releasing.md](docs/releasing.md).
 
 ## How review works here
 
