@@ -134,6 +134,16 @@ for path in .github/workflows/distros.yml tests/distros-script.sh; do
     expect_output rust=false
 done
 
+printf '%s\n' 'Testing a change to the Omarchy recipe or its check script'
+for path in packaging/omarchy/pods/PKGBUILD packaging/omarchy/pods/.omarchy/package.json packaging/omarchy/pods/package-user-setup \
+    packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh; do
+    head=$(commit_change "recipe-${path//\//-}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output packaging=true
+    expect_output rust=false
+done
+
 printf '%s\n' 'Testing a push, which runs every check'
 run_filter push '' ''
 [[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a push'; }
