@@ -110,6 +110,11 @@ web_unit() {
     [[ -f $1 && ! -L $1 ]] && grep -Fqx -- "$web_exec_start" "$1"
 }
 
+# Sample input: /home/user/.local/share/pods/app/current/bin/pods, the target install.sh gives the pods link.
+web_client_link() {
+    [[ -L $1 && $(readlink -- "$1") == */pods/app/current/bin/pods ]]
+}
+
 # Retire the web installer's unit and wrappers. Its version tree, state and keys stay.
 retire_web_install() {
     local unit fragment effective=0 units=("$config_home/systemd/user/podsd.service" "$data_home/systemd/user/podsd.service")
@@ -133,7 +138,7 @@ retire_web_install() {
         fi
     done
     # pods-ctl goes first, so a stopped run still finds the pods link that proves both are the web installer's.
-    if link_is "$user_bin/pods" "$app/current/bin/pods"; then
+    if web_client_link "$user_bin/pods"; then
         if link_is "$user_bin/pods-ctl" pods; then unlink -- "$user_bin/pods-ctl"; fi
         unlink -- "$user_bin/pods"
     fi

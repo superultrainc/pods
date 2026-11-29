@@ -282,6 +282,44 @@ show_state after
 [[ $(readlink -- "$plugin_link") == "$packaged_plugin" ]]
 second_run_changes_nothing
 
+printf '%s\n' 'Case: a web installer copy made under another data folder than the one set up with'
+new_home web-old-data
+old_app="$HOME/old-data/pods/app"
+mkdir -p -- "$old_app/1.0.0/bin" "$HOME/.local/bin" "${home_unit%/*}" "$units"
+printf 'web pods\n' > "$old_app/1.0.0/bin/pods"
+ln -s -- 1.0.0 "$old_app/current"
+cp -- "$web_unit" "$home_unit"
+ln -s -- "$old_app/current/bin/pods" "$HOME/.local/bin/pods"
+ln -s -- pods "$HOME/.local/bin/pods-ctl"
+touch -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+show_state before
+run_setup
+show_state after
+[[ ! -e $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods-ctl ]]
+[[ $(< "$old_app/1.0.0/bin/pods") == 'web pods' ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a pods link the user made to another client'
+new_home own-client-link
+mkdir -p -- "$HOME/.local/bin"
+ln -s -- /opt/tools/pods "$HOME/.local/bin/pods"
+ln -s -- pods "$HOME/.local/bin/pods-ctl"
+show_state before
+run_setup
+show_state after
+[[ $(readlink -- "$HOME/.local/bin/pods") == /opt/tools/pods && $(readlink -- "$HOME/.local/bin/pods-ctl") == pods ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a pods program the user put in the local bin folder'
+new_home own-client-file
+mkdir -p -- "$HOME/.local/bin"
+printf 'my pods\n' > "$HOME/.local/bin/pods"
+show_state before
+run_setup
+show_state after
+[[ -f $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods && $(< "$HOME/.local/bin/pods") == 'my pods' ]]
+second_run_changes_nothing
+
 printf '%s\n' 'Case: a web installer copy whose daemon the user disabled'
 new_home web-disabled
 mkdir -p -- "${home_unit%/*}" "$omarchy_dir"
