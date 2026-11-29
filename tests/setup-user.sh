@@ -367,6 +367,18 @@ show_state after
 [[ $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 2 ]]
 second_run_changes_nothing
 
+printf '%s\n' 'Case: a widget marker left behind and a plugin folder the user made since'
+new_home marker-own-plugin
+mkdir -p -- "$plugin_link" "${pending%/*}"
+printf 'my plugin\n' > "$plugin_link/manifest.json"
+touch -- "$pending"
+show_state before
+run_setup
+show_state after
+[[ -d $plugin_link && ! -L $plugin_link && $(< "$plugin_link/manifest.json") == 'my plugin' ]]
+[[ $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 0 ]]
+second_run_changes_nothing
+
 printf '%s\n' 'Case: a unit and a plugin folder the user made, above a web installer unit'
 new_home own
 data_unit="$XDG_DATA_HOME/systemd/user/podsd.service"

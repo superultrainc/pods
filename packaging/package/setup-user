@@ -209,7 +209,7 @@ place_widget() {
     if ((rescan)); then
         omarchy-shell -q shell rescanPlugins || printf 'pods: the Omarchy shell did not rescan its plugins\n' >&2
     fi
-    [[ -f $pending ]] || return 0
+    if [[ ! -f $pending ]] || ! link_is "$plugin_link" "$packaged_plugin"; then return 0; fi
     for ((try = 0; try < placement_tries; try++)); do
         placement=$(omarchy-shell shell putBarWidget superwhisper.pods '{}' 2>/dev/null) || placement=
         if [[ $placement == ok ]]; then
