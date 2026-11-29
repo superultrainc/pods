@@ -148,6 +148,7 @@ while IFS= read -r entry; do
         "$name"/systemd/|"$name"/systemd/podsd.service|"$name"/plugin/|"$name"/plugin/manifest.json|\
         "$name"/plugin/preview.png|"$name"/install.sh|"$name"/uninstall.sh|"$name"/common.sh|"$name"/dependencies.sh) ;;
         "$name"/README.md|"$name"/licenses/|"$name"/licenses/LICENSE|"$name"/licenses/third-party-licenses.txt) ;;
+        "$name"/package/|"$name"/package/podsd.service|"$name"/package/pods-setup.service|"$name"/package/setup-user) ;;
         "$name"/icons/|"$name"/icons/pods-buds-symbolic.svg|"$name"/icons/pods-pro-symbolic.svg|"$name"/icons/pods-max-symbolic.svg|\
         "$name"/gnome-extension/|"$name"/gnome-extension/pods@superwhisper.com/) ;;
         "$name"/gnome-extension/pods@superwhisper.com/*)

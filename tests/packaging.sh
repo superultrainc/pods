@@ -152,13 +152,25 @@ for file in README.md licenses/LICENSE licenses/third-party-licenses.txt; do
     grep -Fqx -- "$(cd -- "$bundle" && sha256sum -- "$file")" "$bundle/MANIFEST.sha256"
 done
 [[ $(cd -- "$bundle/licenses" && find . -mindepth 1 | sort) == $'./LICENSE\n./third-party-licenses.txt' ]]
+for file in podsd.service pods-setup.service setup-user; do
+    cmp -- "$root/packaging/package/$file" "$bundle/package/$file"
+    grep -Fqx -- "$(cd -- "$bundle" && sha256sum -- "package/$file")" "$bundle/MANIFEST.sha256"
+done
+[[ $(cd -- "$bundle/package" && find . -mindepth 1 | LC_ALL=C sort) == $'./pods-setup.service\n./podsd.service\n./setup-user' ]]
+[[ -x $bundle/package/setup-user && ! -x $bundle/package/podsd.service && ! -x $bundle/package/pods-setup.service ]]
+# The packaged unit is the web installer's unit with only its program path changed.
+diff -- <(grep -v '^ExecStart=' "$root/packaging/systemd/podsd.service") <(grep -v '^ExecStart=' "$bundle/package/podsd.service")
+grep -Fqx 'ExecStart=%h/.local/bin/pods daemon' "$root/packaging/systemd/podsd.service"
+grep -Fqx 'ExecStart=/usr/bin/pods daemon' "$bundle/package/podsd.service"
+[[ $(grep -c '^ExecStart=' "$bundle/package/podsd.service") == 1 ]]
 tar --zstd --numeric-owner -tvf "fixture-dist/$archive" > listing.log
-new_entries=4
+new_entries=8
 owned=0
 # Sample input: -rw-r--r-- 0/0 1078 1970-01-01 00:00 pods-linux-x86_64-1.0.0/licenses/LICENSE
 while read -r _ owner _ _ _ path; do
     case $path in
-        "$name"/README.md|"$name"/licenses/|"$name"/licenses/LICENSE|"$name"/licenses/third-party-licenses.txt)
+        "$name"/README.md|"$name"/licenses/|"$name"/licenses/LICENSE|"$name"/licenses/third-party-licenses.txt|\
+        "$name"/package/|"$name"/package/podsd.service|"$name"/package/pods-setup.service|"$name"/package/setup-user)
             [[ $owner == 0/0 ]]
             owned=$((owned + 1))
             ;;
@@ -209,13 +221,39 @@ while IFS= read -r line; do
     printf '%s\n' "$line"
     if [[ $line == *'  licenses/LICENSE' ]]; then printf '%s\n' "$notice_hash"; fi
 done < "$bundle/MANIFEST.sha256" > "$manifest"
-expect_error 'unexpected licence file: licenses/NOTICE' "$bad_bundle/install.sh"
+expect_error 'unexpected bundle file: licenses/NOTICE' "$bad_bundle/install.sh"
 rm -- "$bad_bundle/licenses/NOTICE"
 cp -- "$bundle/MANIFEST.sha256" "$manifest"
 mkdir -- "$fixture/licences-aside"
 mv -- "$bad_bundle/licenses/LICENSE" "$bad_bundle/licenses/third-party-licenses.txt" "$fixture/licences-aside"
 expect_error 'licenses/LICENSE: No such file' "$bad_bundle/install.sh"
 mv -- "$fixture/licences-aside/LICENSE" "$fixture/licences-aside/third-party-licenses.txt" "$bad_bundle/licenses"
+ln -s -- no-such-notice "$bad_bundle/licenses/NOTICE"
+# shellcheck disable=SC2016 # the inner shell expands its own arguments
+expect_error 'unexpected bundle file: licenses/NOTICE' \
+    bash -c 'cd -- "$1" && source "$2" && bundle_hashes' _ "$bad_bundle" "$root/packaging/common.sh"
+rm -- "$bad_bundle/licenses/NOTICE"
+for folder in licenses package; do
+    mv -T -- "$bad_bundle/$folder" "$fixture/folder-aside"
+    expect_error "bundle is missing the $folder folder" "$bad_bundle/install.sh"
+    mv -T -- "$fixture/folder-aside" "$bad_bundle/$folder"
+done
+for folder in licenses plugin package; do
+    printf 'hidden\n' > "$bad_bundle/$folder/.hidden"
+    expect_error "unexpected bundle dot file: $folder/.hidden" "$bad_bundle/install.sh"
+    rm -- "$bad_bundle/$folder/.hidden"
+done
+printf 'stray\n' > "$bad_bundle/package/extra"
+expect_error 'unexpected bundle file: package/extra' "$bad_bundle/install.sh"
+rm -- "$bad_bundle/package/extra"
+for file in podsd.service pods-setup.service setup-user; do
+    printf 'tampered\n' >> "$bad_bundle/package/$file"
+    expect_error 'MANIFEST.sha256' "$bad_bundle/install.sh"
+    cp -- "$bundle/package/$file" "$bad_bundle/package/$file"
+done
+ln -sf -- ../install.sh "$bad_bundle/package/setup-user"
+expect_error 'unexpected bundle symlink' "$bad_bundle/install.sh"
+cp --remove-destination -- "$bundle/package/setup-user" "$bad_bundle/package/setup-user"
 printf 'corrupt\n' >> "$bad_bundle/plasma-widget/$plasma_id/contents/ui/main.qml"
 expect_error 'MANIFEST.sha256' "$bad_bundle/install.sh"
 rm -- "$bad_bundle/VERSION"
@@ -529,6 +567,22 @@ tar --zstd --transform="s|^benign$|$name/licenses/NOTICE|" -cf "web/$archive" -C
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive path' sh "$web_install" --version "$version"
 rm -- "$fixture/web/$archive"
+tar --zstd --transform="s|^benign$|$name/package/extra|" -cf "web/$archive" -C unsafe benign
+(cd -- web && sha256sum -- "$archive" > "$sha_name")
+expect_error 'unsafe archive path' sh "$web_install" --version "$version"
+rm -- "$fixture/web/$archive"
+tar --zstd --transform="s|^benign$|$name/package/.setup-user|" -cf "web/$archive" -C unsafe benign
+(cd -- web && sha256sum -- "$archive" > "$sha_name")
+expect_error 'unsafe archive path' sh "$web_install" --version "$version"
+rm -- "$fixture/web/$archive"
+tampered="$fixture/package-tampered"
+mkdir -- "$tampered"
+cp -a -- "$bundle" "$tampered/$name"
+printf 'tampered\n' >> "$tampered/$name/package/setup-user"
+tar --zstd --owner=0 --group=0 --numeric-owner -cf "web/$archive" -C "$tampered" "$name"
+(cd -- web && sha256sum -- "$archive" > "$sha_name")
+printf -v terminal_cmd 'sh %q --version %q' "$web_install" "$version"
+expect_error 'MANIFEST.sha256' script -qe -c "$terminal_cmd" /dev/null < /dev/null
 missing="$fixture/licence-missing"
 mkdir -- "$missing"
 cp -a -- "$bundle" "$missing/$name"
@@ -536,7 +590,6 @@ rm -- "$missing/$name/licenses/third-party-licenses.txt"
 grep -Fv -- '  licenses/third-party-licenses.txt' "$bundle/MANIFEST.sha256" > "$missing/$name/MANIFEST.sha256"
 tar --zstd --owner=0 --group=0 --numeric-owner -cf "web/$archive" -C "$missing" "$name"
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
-printf -v terminal_cmd 'sh %q --version %q' "$web_install" "$version"
 expect_error 'licenses/third-party-licenses.txt' script -qe -c "$terminal_cmd" /dev/null < /dev/null
 cp -- "fixture-dist/$archive" "fixture-dist/$sha_name" web/
 script -qe -c "$terminal_cmd" /dev/null < /dev/null

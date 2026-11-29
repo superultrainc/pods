@@ -23,13 +23,20 @@ esac
 
 # Sample input: 1.0.0 and its newline, verified by the checksum manifest.
 verify_bundle() {
-    local actual expected
+    local actual expected folder
+    local -ra folders=(bin licenses systemd package plugin icons gnome-extension plasma-widget)
     [[ -f $here/VERSION && -f $here/MANIFEST.sha256 && -x $here/bin/pods ]] ||
         fail 'bundle is missing VERSION, MANIFEST.sha256 or bin/pods'
     version=$(< "$here/VERSION")
     valid_version "$version" || fail "invalid bundle version: $version"
-    actual=$(cd -- "$here" && find VERSION MANIFEST.sha256 README.md bin licenses systemd plugin icons gnome-extension plasma-widget ./*.sh -type l -print)
+    for folder in "${folders[@]}"; do
+        [[ -d $here/$folder ]] || fail "bundle is missing the $folder folder"
+    done
+    actual=$(cd -- "$here" && find VERSION MANIFEST.sha256 README.md "${folders[@]}" ./*.sh -type l -print)
     [[ -z $actual ]] || fail "unexpected bundle symlink: $actual"
+    # The web installer refuses dot files, and the plugin/* and licenses/* hashes would skip them.
+    actual=$(cd -- "$here" && find "${folders[@]}" -name '.*' -print)
+    [[ -z $actual ]] || fail "unexpected bundle dot file: $actual"
     expected=$(cd -- "$here" && bundle_hashes) ||
         fail 'could not hash the bundle files'
     [[ $expected == "$(< "$here/MANIFEST.sha256")" ]] || fail 'bundle MANIFEST.sha256 does not match the files'
