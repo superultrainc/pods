@@ -23,6 +23,8 @@ packaged_plugin=/usr/share/pods/plugin
 web_unit="$root/packaging/systemd/podsd.service"
 real_id=$(command -v id)
 real_ln=$(command -v ln)
+# 2000-01-01 00:00 UTC, older than any run of this suite.
+known_mtime=946684800
 
 cat > stubs/systemctl <<'STUB'
 #!/bin/sh
@@ -155,6 +157,12 @@ listing() {
         LC_ALL=C sort
 }
 
+# Prints the listing, then every file's digest, so a rewrite that keeps the size shows too.
+snapshot() {
+    listing
+    (cd -- "$HOME" && find . -type f -exec sha256sum -- {} +) | LC_ALL=C sort
+}
+
 show_state() {
     printf -- '--- %s: %s\n' "${case_dir##*/}" "$1"
     listing
@@ -170,11 +178,13 @@ calls() {
 
 # A second run must leave the home exactly as it is and restart, enable or place nothing.
 second_run_changes_nothing() {
-    listing > "$case_dir/before-second-run"
+    if [[ -f $setup_done ]]; then touch -d "@$known_mtime" -- "$setup_done"; fi
+    snapshot > "$case_dir/before-second-run"
     : > "$TEST_COMMANDS"
     run_setup
-    listing > "$case_dir/after-second-run"
+    snapshot > "$case_dir/after-second-run"
     cmp -- "$case_dir/before-second-run" "$case_dir/after-second-run"
+    if [[ -f $setup_done ]]; then [[ $(stat -c %Y -- "$setup_done") == "$known_mtime" ]]; fi
     [[ $(calls 'systemctl --user restart podsd.service') == 0 && $(calls 'systemctl --user enable podsd.service') == 0 ]]
     if grep -Eq 'disable|rescanPlugins|putBarWidget|gtk-update-icon-cache' "$TEST_COMMANDS"; then exit 1; fi
     printf -- '--- %s: a second run changed nothing\n' "${case_dir##*/}"
@@ -218,7 +228,8 @@ run_setup
 show_state after
 [[ ! -e $home_unit ]]
 backups=("$home_unit".before-package.*)
-[[ ${#backups[@]} == 1 ]] && cmp -- "$web_unit" "${backups[0]}"
+[[ ${#backups[@]} == 1 ]]
+cmp -- "$web_unit" "${backups[0]}"
 [[ ! -e $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods-ctl ]]
 [[ $(readlink -- "$plugin_link") == "$packaged_plugin" && ! -e $pending ]]
 [[ $(readlink -- "$app/current") == 1.0.0 && $(< "$app/1.0.0/bin/pods") == 'web pods' ]]
