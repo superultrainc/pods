@@ -70,6 +70,17 @@ remove_fixture_file() {
     rm -- "$1"
 }
 
+# Deletes one tree this suite made, only when it also resolves below the marked fixture.
+remove_fixture_tree() {
+    local resolved
+    resolved=$(realpath -m -- "$1") || resolved=
+    if [[ $1 != "$fixture"/?* || $resolved != "$fixture"/?* || ! -f $fixture/.pods-packaging-fixture ]]; then
+        printf 'refusing to delete outside the fixture: %s\n' "$1" >&2
+        return 1
+    fi
+    rm -r -- "$1"
+}
+
 cat > stubs/systemctl <<'STUB'
 #!/bin/sh
 set -eu
@@ -143,6 +154,15 @@ archive="$name.tar.zst"
 write_binary "$fixture/pods-good" "$version" "$status"
 write_binary "$fixture/pods-bad" "$upgrade" 'schema_version but no JSON'
 write_binary "$fixture/pods-upgrade" "$upgrade" "$status"
+
+printf '%s\n' 'Testing that the suite refuses to delete outside its fixture'
+# No path below exists, so a guard that failed open would still delete nothing.
+absent=pods-packaging-absent
+ln -s -- "$fixture_parent" escape
+expect_error 'refusing to delete outside the fixture' remove_fixture_tree ''
+expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$fixture/../$absent"
+expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$fixture/escape/$absent"
+remove_fixture_file "$fixture/escape"
 
 printf '%s\n' 'Testing archive reproducibility and bundle checksums'
 pack="$root/packaging/package.sh"
@@ -447,7 +467,8 @@ printf 'inside\n' > "$XDG_STATE_HOME/pods/keys.json"
 ln -s -- "$XDG_STATE_HOME/pods" "$fixture/outside-state/pods"
 expect_error 'refusing to remove state link outside HOME' env XDG_STATE_HOME="$fixture/outside-state" "$uninstall" --purge
 [[ -L $fixture/outside-state/pods && -f $XDG_STATE_HOME/pods/keys.json ]]
-rm -rf -- "$fixture/outside-state" "$XDG_STATE_HOME/pods"
+remove_fixture_tree "$fixture/outside-state"
+remove_fixture_tree "$XDG_STATE_HOME/pods"
 
 printf '%s\n' 'Testing bundle web install via loopback, checksum refusal, and archive path refusal'
 cp -a -- fixture-dist web
@@ -554,7 +575,7 @@ expect_error 'Omarchy could not enable superwhisper.pods' "$install" --binary "$
 [[ ! -e $plugin/superwhisper.pods && -f $plugin/io.github.thisisgm.omapods/manifest.json ]]
 grep -Fqx 'keep me on failure' "$plugin/io.github.thisisgm.omapods/manifest.json"
 [[ $(grep -Fxc 'omarchy plugin enable io.github.thisisgm.omapods' "$TEST_COMMANDS") == 2 ]]
-rm -rf -- "$plugin/io.github.thisisgm.omapods"
+remove_fixture_tree "$plugin/io.github.thisisgm.omapods"
 mv -f -- stubs/omarchy.orig stubs/omarchy
 "$root/setup" --uninstall --keep-keys
 sha_name="$archive.sha256"
@@ -624,7 +645,7 @@ XDG_CURRENT_DESKTOP=KDE "$install" --binary "$fixture/pods-good" > result.log 2>
 grep -Fq "keeping existing Plasma widget at $plasma_link" result.log
 "$uninstall"
 [[ -d $plasma_link && ! -L $plasma_link && $(< "$plasma_link/metadata.json") == 'user widget' ]]
-rm -r -- "$plasma_link"
+remove_fixture_tree "$plasma_link"
 mv -- stubs/plasmashell stubs/plasmashell.off
 "$install" --binary "$fixture/pods-good"
 [[ ! -e $plasma_link && ! -L $plasma_link ]]
