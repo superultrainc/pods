@@ -414,6 +414,20 @@ show_state after
 [[ $status == 1 ]]
 [[ $(calls 'systemctl --user enable podsd.service') == 0 && ! -e $units/podsd.service.enabled ]]
 
+printf '%s\n' 'Case: a widget marker that cannot be removed'
+new_home pending-read-only
+mkdir -p -- "${plugin_link%/*}" "${pending%/*}"
+ln -s -- "$packaged_plugin" "$plugin_link"
+touch -- "$pending" "$setup_done"
+chmod 0555 -- "${pending%/*}"
+show_state before
+if run_setup; then status=0; else status=1; fi
+chmod 0755 -- "${pending%/*}"
+show_state after
+[[ $status == 1 ]]
+grep -Fq "cannot update the widget marker: $pending" "$fixture/result.log"
+[[ -f $pending && $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 0 ]]
+
 printf '%s\n' 'Case: a first run stopped after the setup markers and before the enable'
 new_home enable-stopped
 mkdir -p -- "$omarchy_dir" "${setup_done%/*}"
