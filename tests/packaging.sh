@@ -158,11 +158,15 @@ write_binary "$fixture/pods-upgrade" "$upgrade" "$status"
 printf '%s\n' 'Testing that the suite refuses to delete outside its fixture'
 # No path below exists, so a guard that failed open would still delete nothing.
 absent=pods-packaging-absent
+[[ ! -e $fixture_parent/$absent && ! -L $fixture_parent/$absent ]]
 ln -s -- "$fixture_parent" escape
 expect_error 'refusing to delete outside the fixture' remove_fixture_tree ''
 expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$fixture/../$absent"
 expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$fixture/escape/$absent"
 remove_fixture_file "$fixture/escape"
+unmarked="$fixture/$absent"
+# The helper sees fixture=$unmarked, a folder with no marker file.
+fixture=$unmarked expect_error 'refusing to delete outside the fixture' remove_fixture_tree "$unmarked/inner"
 
 printf '%s\n' 'Testing archive reproducibility and bundle checksums'
 pack="$root/packaging/package.sh"
