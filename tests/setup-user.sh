@@ -58,6 +58,17 @@ case "$2" in
         ;;
     start|restart) touch "$units/$3.active" ;;
     stop) rm -f -- "$units/$3.active" ;;
+    show)
+        # Answers show -p FragmentPath --value UNIT with the first unit file on the user search path.
+        [ "$3 $4 $5" = '-p FragmentPath --value' ] || exit 4
+        for fragment in "$XDG_CONFIG_HOME/systemd/user/$6" "$XDG_RUNTIME_DIR/systemd/user/$6" "$XDG_DATA_HOME/systemd/user/$6"; do
+            if [ -e "$fragment" ] || [ -L "$fragment" ]; then
+                printf '%s\n' "$fragment"
+                exit 0
+            fi
+        done
+        printf '/usr/lib/systemd/user/%s\n' "$6"
+        ;;
     *) exit 4 ;;
 esac
 STUB
@@ -277,15 +288,18 @@ printf '%s\n' 'Case: a unit and a plugin folder the user made'
 new_home own
 mkdir -p -- "${home_unit%/*}" "$plugin_link"
 printf '[Service]\nExecStart=/opt/pods/pods daemon\n' > "$home_unit"
+cp -- "$home_unit" "$case_dir/own-unit"
 printf 'my plugin\n' > "$plugin_link/manifest.json"
 show_state before
 run_setup
 show_state after
-[[ $(< "$home_unit") == $'[Service]\nExecStart=/opt/pods/pods daemon' ]]
+cmp -- "$case_dir/own-unit" "$home_unit"
 [[ -d $plugin_link && ! -L $plugin_link && $(< "$plugin_link/manifest.json") == 'my plugin' && ! -e $pending ]]
 grep -Fq "keeping $home_unit" "$fixture/result.log"
 grep -Fq "keeping the existing plugin at $plugin_link" "$fixture/result.log"
-[[ $(calls 'systemctl --user restart podsd.service') == 0 && $(calls 'systemctl --user start podsd.service') == 1 ]]
+[[ $(calls 'systemctl --user enable podsd.service') == 0 ]]
+[[ $(calls 'systemctl --user start podsd.service') == 0 && $(calls 'systemctl --user restart podsd.service') == 0 ]]
+grep -Fq "podsd.service comes from $home_unit, so setup-user leaves it alone" "$fixture/result.log"
 second_run_changes_nothing
 
 printf '%s\n' 'Case: a pods-ctl link the user made, with no pods beside it'

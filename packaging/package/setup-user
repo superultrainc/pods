@@ -34,6 +34,7 @@ for dir in "$config_home" "$data_home" "$state_home"; do
 done
 
 readonly packaged_plugin=/usr/share/pods/plugin
+readonly packaged_unit=/usr/lib/systemd/user/podsd.service
 readonly web_exec_start='ExecStart=%h/.local/bin/pods daemon'
 readonly legacy_plugin=io.github.thisisgm.omapods
 # The three status icons the web installer copies into the home.
@@ -167,7 +168,6 @@ link_widget() {
 
 # The daemon is enabled on the first run and after an enabled web copy is retired, so a later disable holds.
 enable_once() {
-    systemctl --user daemon-reload
     if [[ -e $setup_done && ! -e $enable_owed ]]; then return 0; fi
     # Sample input: masked
     if [[ $(systemctl --user is-enabled podsd.service 2>/dev/null) == masked ]]; then
@@ -239,13 +239,21 @@ if [[ -d $omarchy_dir ]]; then
     retire_legacy_plugin
     link_widget
 fi
-enable_once
+systemctl --user daemon-reload
+# Sample input: /usr/lib/systemd/user/podsd.service
+fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
 daemon_on=0
-if systemctl --user is-enabled --quiet podsd.service; then
-    daemon_on=1
-    start_daemon
+# A mask is a unit file in the home or runtime folder too, and enable_once handles it.
+if [[ $fragment != "$packaged_unit" && $(systemctl --user is-enabled podsd.service 2>/dev/null) != masked* ]]; then
+    printf 'pods: podsd.service comes from %s, so setup-user leaves it alone\n' "$fragment"
 else
-    printf 'pods: podsd.service is disabled, so setup-user leaves it stopped\n'
+    enable_once
+    if systemctl --user is-enabled --quiet podsd.service; then
+        daemon_on=1
+        start_daemon
+    else
+        printf 'pods: podsd.service is disabled, so setup-user leaves it stopped\n'
+    fi
 fi
 if [[ -d $omarchy_dir ]] && command -v omarchy-shell >/dev/null; then
     place_widget
