@@ -68,7 +68,7 @@ jobs:
                 plugin=true ;;
             esac
             case "$path" in
-              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|tests/verify-release.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml)
+              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|tests/verify-release.sh|tests/ci-filter.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml)
                 packaging=true ;;
             esac
             case "$path" in
@@ -132,16 +132,17 @@ jobs:
           sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck zstd
           # The lint findings are those of this ShellCheck release: a later Ubuntu revision of 0.9.0 passes, another version stops here.
           dpkg-query --show --showformat='${Version}\n' shellcheck | grep --quiet '^0\.9\.0-'
-          for script in packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh; do
+          for script in packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh; do
             if [ "$script" = packaging/web-install.sh ]; then
               sh -n "$script"
             else
               bash -n "$script"
             fi
           done
-          shellcheck -x packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh
+          shellcheck -x packaging/*.sh packaging/package/setup-user setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh
           tests/packaging.sh
           tests/setup-user.sh
+          tests/ci-filter.sh
       # The packaging step above refreshed the package lists and installed ShellCheck.
       - if: needs.changes.outputs.packaging == 'true'
         run: |

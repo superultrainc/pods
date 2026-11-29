@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Runs the path filter step of ci.yml, as the runner does, against a throwaway repository of its own.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+workflow=$root/.github/workflows/ci.yml
+fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
+fixture=$(mktemp -d "$fixture_parent/pods-ci-filter.XXXXXX")
+marker=.pods-ci-filter-fixture
+touch "$fixture/$marker"
+cleanup() {
+    if [[ $fixture == "$fixture_parent"/pods-ci-filter.* && -f $fixture/$marker ]]; then
+        rm -rf -- "$fixture"
+    fi
+}
+trap cleanup EXIT
+[[ $fixture == /?* && -f $fixture/$marker ]]
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+step_line='      - id: filter'
+run_line='        run: |'
+script_indent='          '
+missing_commit=0000000000000000000000000000000000000001
+
+fail() {
+    printf 'ci-filter test: %s\n' "$*" >&2
+    exit 1
+}
+
+# Prints the script of the filter step. Sample input, ended by the first line at a shallower indent:
+#       - id: filter
+#         run: |
+#           if [ "$EVENT_NAME" != pull_request ]; then
+filter_script() {
+    local line in_step=false in_script=false
+    while IFS= read -r line; do
+        if [[ $in_script == true ]]; then
+            if [[ $line == "$script_indent"* ]]; then
+                printf '%s\n' "${line#"$script_indent"}"
+            elif [[ -z $line ]]; then
+                printf '\n'
+            else
+                return 0
+            fi
+        elif [[ $line == "$step_line" ]]; then
+            in_step=true
+        elif [[ $in_step == true && $line == "$run_line" ]]; then
+            in_script=true
+        fi
+    done < "$workflow"
+}
+
+# Commits one changed path on a branch of its own off the base commit, and prints the new commit.
+commit_change() {
+    local branch=$1 path=$2
+    git -C repo checkout --quiet -b "$branch" "$base"
+    mkdir -p -- "repo/$(dirname -- "$path")"
+    printf '%s\n' "$branch" > "repo/$path"
+    git -C repo add -- "$path"
+    git -C repo -c user.name=test -c user.email=test@example.invalid commit --quiet -m "$branch"
+    git -C repo rev-parse HEAD
+}
+
+# Runs the step for one event, base and head; leaves its outputs in outputs.txt and its status in $status.
+run_filter() {
+    local event=$1 base_sha=$2 head_sha=$3
+    : > outputs.txt
+    status=0
+    (cd repo && EVENT_NAME=$event BASE_SHA=$base_sha HEAD_SHA=$head_sha HAS_SLOW_LABEL=false \
+        GITHUB_OUTPUT=$fixture/outputs.txt bash --noprofile --norc -e "$fixture/filter.sh") > step.log 2>&1 || status=$?
+}
+
+expect_output() {
+    local line=$1
+    grep -Fxq -- "$line" outputs.txt || {
+        cat step.log outputs.txt >&2
+        fail "expected the output $line"
+    }
+}
+
+cd -- "$fixture"
+filter_script > filter.sh
+grep -Fq 'git diff' filter.sh || fail "could not read the filter step from $workflow"
+git init --quiet --initial-branch=main repo
+printf 'base\n' > repo/README.md
+git -C repo add README.md
+git -C repo -c user.name=test -c user.email=test@example.invalid commit --quiet -m base
+base=$(git -C repo rev-parse HEAD)
+
+printf '%s\n' 'Testing a base commit that git cannot read'
+head=$(commit_change unreadable-base docs/notes.md)
+run_filter pull_request "$missing_commit" "$head"
+[[ $status -ne 0 ]] || { cat outputs.txt >&2; fail 'the step passed although git diff failed'; }
+[[ ! -s outputs.txt ]] || { cat outputs.txt >&2; fail 'the step wrote outputs although git diff failed'; }
+
+printf '%s\n' 'Testing a change to the shared test support'
+for path in crates/daemon/tests/support/mod.rs crates/daemon/tests/support/audio/server.rs; do
+    head=$(commit_change "support-${path##*/}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output slow=true
+done
+
+printf '%s\n' 'Testing changes that do not start the slow job'
+head=$(commit_change daemon-source crates/daemon/src/lib.rs)
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a daemon source change'; }
+expect_output rust=true
+expect_output slow=false
+head=$(commit_change documents docs/notes.md)
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a document change'; }
+for name in rust pw_ffi pw_sanitize plugin packaging licenses slow; do
+    expect_output "$name=false"
+done
+
+printf '%s\n' 'Testing a push, which runs every check'
+run_filter push '' ''
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a push'; }
+expect_output slow=true
+
+printf '%s\n' 'Path filter tests passed'
