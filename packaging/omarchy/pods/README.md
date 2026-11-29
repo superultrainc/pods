@@ -57,18 +57,27 @@ release. In a branch of Omarchy's package repository, after the first stable rel
 
 ## Removal
 
-`omarchy pkg drop pods` removes the package's system files. If per-user setup created a widget link
-or enabled the packaged daemon, use this Bash snippet to remove those links once their targets are
-gone.
+`omarchy pkg drop pods` removes the package's system files. A daemon that is running keeps running
+from the removed binary until the session ends. Stop it, before or after the drop.
+
+```bash
+systemctl --user stop podsd.service
+```
+
+If per-user setup created a widget link or enabled the packaged daemon, use this Bash snippet to
+remove those links once their targets are gone. It clears the setup marker together with the enable
+link, so a later install enables the daemon again.
 
 ```bash
 plugin_link="$HOME/.config/omarchy/plugins/superwhisper.pods"
 unit_link="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/graphical-session.target.wants/podsd.service"
+setup_done="${XDG_CONFIG_HOME:-$HOME/.config}/pods/package-setup.done"
 
 if [[ -L $plugin_link && ! -e $plugin_link && $(readlink -- "$plugin_link") == /usr/share/pods/plugin ]]; then
     unlink -- "$plugin_link"
 fi
 if [[ -L $unit_link && ! -e $unit_link && $(readlink -- "$unit_link") == /usr/lib/systemd/user/podsd.service ]]; then
     unlink -- "$unit_link"
+    rm -f -- "$setup_done"
 fi
 ```

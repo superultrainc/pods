@@ -721,6 +721,49 @@ show_state after
 grep -Fq 'podsd.service is masked, so setup-user leaves it alone' "$fixture/result.log"
 second_run_changes_nothing
 
+printf '%s\n' 'Case: the removal notes let a later install enable the daemon again'
+removal_notes="$root/packaging/omarchy/pods/README.md"
+# corner: the notes act on links that dangle, so a machine with the pods package installed skips both cases.
+if [[ -e /usr/lib/systemd/user/podsd.service || -e $packaged_plugin ]]; then
+    printf '%s\n' 'skipped: the pods package is installed here, so its links do not dangle'
+else
+    new_home removal
+    unit_link="$XDG_CONFIG_HOME/systemd/user/graphical-session.target.wants/podsd.service"
+    # Sample input: the fenced block of the notes, from its plugin_link= line to the closing fence.
+    sed -n '/^plugin_link=/,/^```$/p' "$removal_notes" | sed '$d' > "$case_dir/removal.sh"
+    # shellcheck disable=SC2016
+    grep -Fq 'unlink -- "$unit_link"' "$case_dir/removal.sh"
+    mkdir -p -- "$omarchy_dir" "${unit_link%/*}"
+    run_setup
+    [[ -f $setup_done && -f $units/podsd.service.enabled && -L $plugin_link ]]
+    # The stub keeps the enabled state in its own folder, so the link a real enable makes is made here.
+    "$real_ln" -s -- /usr/lib/systemd/user/podsd.service "$unit_link"
+    show_state 'installed, then the package dropped'
+    bash "$case_dir/removal.sh"
+    # A removed enable link reads as disabled once the package is back.
+    rm -f -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+    show_state 'after the removal notes'
+    [[ ! -L $unit_link && ! -L $plugin_link && ! -e $setup_done ]]
+    : > "$TEST_COMMANDS"
+    run_setup
+    show_state 'installed again'
+    [[ -f $setup_done && -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
+    [[ $(calls 'systemctl --user enable podsd.service') == 1 && $(readlink -- "$plugin_link") == "$packaged_plugin" ]]
+
+    printf '%s\n' 'Case: the removal notes keep a daemon the user disabled disabled'
+    new_home removal-disabled
+    mkdir -p -- "$omarchy_dir"
+    run_setup
+    # The user disables the daemon, so no enable link is left for the notes to find.
+    rm -f -- "$units/podsd.service.enabled" "$units/podsd.service.active"
+    bash "$fixture/removal/removal.sh"
+    [[ -f $setup_done && ! -L $plugin_link ]]
+    : > "$TEST_COMMANDS"
+    run_setup
+    [[ ! -f $units/podsd.service.enabled && $(calls 'systemctl --user enable podsd.service') == 0 ]]
+    grep -Fq 'podsd.service is disabled, so setup-user leaves it stopped' "$fixture/result.log"
+fi
+
 printf '%s\n' 'Case: run as root'
 new_home root
 export PODS_TEST_ROOT=1
