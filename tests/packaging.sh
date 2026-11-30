@@ -968,6 +968,9 @@ printf '%s\n' 'Testing that uninstall stops its own daemon beside a linked lower
 mkdir -p -- "${shadow%/*}"
 ln -s -- "$fixture/separately-managed.service" "$shadow"
 home_before=$(home_snapshot)
+# An install would delete the other tool's lower priority unit link.
+expect_error "another tool manages podsd.service at $shadow" "$install" --binary "$fixture/pods-good"
+[[ $(home_snapshot) == "$home_before" && -L $shadow ]]
 commands_before=$(wc -l < "$TEST_COMMANDS")
 expect_error "refusing to purge Pods data while another tool manages podsd.service at $shadow" "$uninstall" --purge
 [[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
