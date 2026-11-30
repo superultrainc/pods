@@ -70,6 +70,10 @@ else
 fi
 
 setup_paths
+# The installers write plain unit files, so a linked unit (Home Manager makes one) belongs to another tool.
+for path in "$unit" "${shadow_units[@]}"; do
+    [[ ! -L $path ]] || fail "another tool manages podsd.service at $path. Remove Pods there before installing this copy"
+done
 if [[ $mode == source ]]; then
     command -v cargo >/dev/null || fail 'cargo is required for --from-source'
 else
@@ -97,10 +101,6 @@ fi
 if exists "$bin_dir/pods-ctl" && ! link_is "$bin_dir/pods-ctl" pods; then
     fail "existing client: $bin_dir/pods-ctl"
 fi
-# The installers write plain unit files, so a linked unit (Home Manager makes one) belongs to another tool.
-for path in "$unit" "${shadow_units[@]}"; do
-    [[ ! -L $path ]] || fail "another tool manages podsd.service at $path. Remove Pods there before installing this copy"
-done
 
 legacy_dirs=()
 for dir in "$config_home" "$state_home"; do
