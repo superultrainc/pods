@@ -41,10 +41,10 @@ Item {
     ]
     // The curve renderer is what keeps the stems smooth once the glyph is under a pixel wide.
     preferredRendererType: Shape.CurveRenderer
-    // Sampled down from three times the painted size, or Apple's sub-pixel hairlines break into dashes.
+    // Sampled down from twice the painted size: hairlines stay whole, and the linear filter reads every texel, which it does not at three times.
     layer.enabled: true
     layer.smooth: true
-    layer.textureSize: Qt.size(width * root.fit * 3, height * root.fit * 3)
+    layer.textureSize: Qt.size(width * root.fit * 2, height * root.fit * 2)
 
     ShapePath {
       fillColor: root.color
