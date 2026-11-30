@@ -310,7 +310,7 @@ function commandFor(daemonCurrent, ctlPath, change) {
   return [String(ctlPath || "pods-ctl"), change.verb]
 }
 
-// One waiting change per control, sent in order, as [{ field: "oneBudANC", change }]; a newer one for a waiting control goes to the back.
+// One waiting change per control, sent in order, as [{ field: "oneBudANC", change, value: true }]; a newer one for a waiting control goes to the back.
 function queueChange(queue, entry) {
   var next = queue.filter(function (waiting) { return waiting.field !== entry.field })
   next.push(entry)

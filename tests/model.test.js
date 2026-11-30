@@ -511,17 +511,17 @@ Deno.test("Omarchy plugin model and contrast", () => {
   check("tooltip without a refusal", tip({ actionStatus: "" }), "AirPods Pro 2 · L 65% R 82% · Adaptive")
 
   // n, then c and b while n is still running: no change waits on another control's change.
-  const caOn = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", true) }
-  const caOff = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", false) }
-  const budOn = { field: "oneBudANC", change: Model.switchChange("one_bud_anc", true) }
+  const caOn = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", true), value: true }
+  const caOff = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", false), value: false }
+  const budOn = { field: "oneBudANC", change: Model.switchChange("one_bud_anc", true), value: true }
   const waiting = Model.queueChange(Model.queueChange([], caOn), budOn)
   check("changes to two other controls wait in the order they came",
     waiting.map(entry => entry.field), ["conversationalAwareness", "oneBudANC"])
   check("two changes to one control send the last",
     Model.queueChange([caOn], caOff).map(entry => [entry.field, entry.change.value]), [["conversationalAwareness", "false"]])
-  check("a newer change to a waiting control replaces it and keeps the other",
-    Model.queueChange(waiting, caOff).map(entry => [entry.field, entry.change.value]),
-    [["oneBudANC", "true"], ["conversationalAwareness", "false"]])
+  check("a newer change to a waiting control replaces it and keeps the other, value and all",
+    Model.queueChange(waiting, caOff).map(entry => [entry.field, entry.change.value, entry.value]),
+    [["oneBudANC", "true", true], ["conversationalAwareness", "false", false]])
 
   // Each waiting change stays shown over reads until its own command answers.
   const holds = Model.holdChange(Model.holdChange(Model.holdChange(null, "noiseMode", Model.NOISE_ANC),
