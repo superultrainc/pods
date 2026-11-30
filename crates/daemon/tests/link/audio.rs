@@ -7,11 +7,11 @@ use pods_fake::Profile;
 use pods_samples::Placed::{InCase, InEar};
 
 use crate::support::audio::wire::card_named;
-use crate::support::audio::{FakeAudio, FakeProfile};
+use crate::support::audio::{Asked, FakeAudio, FakeProfile};
 use crate::support::bluez::DeviceMethod;
 use crate::support::rig::{Device, Rig, assert_gap};
 use crate::support::uplink::keep_off;
-use crate::support::{HANG_LIMIT, pause, wait_within};
+use crate::support::{HANG_LIMIT, pause, wait_for, wait_within};
 
 /// The daemon's `AUDIO_ASK_GRACE_MS`: how long the card must stay missing before the ask.
 const AUDIO_ASK_GRACE: Duration = Duration::from_secs(8);
@@ -175,6 +175,9 @@ fn nothing_is_asked_while_the_card_list_is_unread() {
     let (rig, device, audio) = rig_without_card(Profile::default());
     audio.hold_at_card_list();
     link(&rig, &device);
+    wait_for("the card read with its reply held", || {
+        audio.requests().contains(&Asked::CardList).then_some(())
+    });
     pause(PAST_GRACE);
     assert_eq!(rig.bluez().calls(), []);
     rig.finish();

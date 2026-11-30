@@ -63,7 +63,7 @@ const EXIT_UPLINK_RUNNING_LINE: &str = "mic: exit with the uplink running, the s
 const DECODER_RESET_LINE: &str = "mic: decoder reset";
 const RECORDER_LINKED_LINE: &str = "mic: recorder linked";
 
-/// Read by the hardware tests, as `link: connect when worn` is.
+/// Read by the daemon tests, as `link: connect when worn` is.
 const AUDIO_ASK_LINE: &str = "link: connect for audio";
 
 #[derive(Debug, Clone, Copy)]
