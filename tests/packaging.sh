@@ -670,6 +670,7 @@ run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 if grep -Eq '^systemctl --user (enable|disable|start|restart|stop) podsd\.service$' <<< "$run_commands"; then exit 1; fi
 grep -Fqx 'keep me on failure' "$plugin/io.github.thisisgm.omapods/manifest.json"
 if grep -Fq 'could not disable widget superwhisper.pods' result.log; then exit 1; fi
+grep -Fqx 'omarchy plugin disable superwhisper.pods' <<< "$run_commands"
 [[ $(grep -Fxc 'omarchy plugin enable io.github.thisisgm.omapods' "$TEST_COMMANDS") == 2 ]]
 remove_fixture_tree "$plugin/io.github.thisisgm.omapods"
 # Without a legacy widget, the same failure must still bring back the librepods unit it stopped.
