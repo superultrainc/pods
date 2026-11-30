@@ -2,6 +2,7 @@
 
 mod case;
 mod reader;
+mod reports;
 
 use std::collections::{HashMap, VecDeque};
 use std::future::{self, poll_fn};
@@ -29,9 +30,6 @@ use pods_core::state::{MicCounts, MicSpan, State};
 use pods_mic::{Counters, Resync};
 use pods_proto::addr::BdAddr;
 use pods_proto::doap::{doap_mode_off, doap_mode_on};
-use pods_proto::ear::EarReport;
-use pods_proto::model::Model;
-use pods_proto::packets::REQUEST_NOTIFICATIONS;
 use pods_proto::uplink::UplinkPacket;
 use pods_sys::l2cap::{Channel, ChannelError};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -450,16 +448,7 @@ impl Driver {
         let mut next = last.clone();
         let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
-        if matches!(before, Phase::Up { .. })
-            && actions
-                .iter()
-                .any(|action| matches!(action, Action::Send(sdu) if *sdu == REQUEST_NOTIFICATIONS))
-        {
-            log(&format!(
-                "link: notifications asked again, still missing: {}",
-                missing(&next)
-            ));
-        }
+        reports::log_asked_again(before, &actions, &next);
         if external_disconnect
             || actions.iter().any(|action| {
                 matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
@@ -712,7 +701,7 @@ impl Driver {
             log(&phase_change_line(before, after));
             self.announced = false;
         }
-        if matches!(after, Phase::Up { .. }) && !self.announced && populated(state) {
+        if matches!(after, Phase::Up { .. }) && !self.announced && reports::populated(state) {
             log(STATE_POPULATED_LINE);
             self.announced = true;
         }
@@ -797,36 +786,6 @@ fn log_recorder_left(start: MicCounts, end: MicCounts, span: MicSpan) {
         "mic: recorder left (this span: underruns {underruns}, concealed {concealed}, limited {limited}, accepted SDUs {}, run restarts {}, Gone frames {}, decoded peak {peak})",
         span.sdus, span.restarts, span.gone_frames
     ));
-}
-
-/// A name, a model and one battery reading: what the bar shows first.
-fn populated(state: &State) -> bool {
-    let batteries = state.batteries;
-    let any_battery = [
-        batteries.left,
-        batteries.right,
-        batteries.case,
-        batteries.headset,
-    ]
-    .iter()
-    .any(Option::is_some);
-    !state.device_name.is_empty() && state.model != Model::Unknown && any_battery
-}
-
-/// What the pods have yet to send, as `battery report, name`; the request goes out again only without a battery report.
-fn missing(state: &State) -> String {
-    let mut missing = vec!["battery report"];
-    let absent = [
-        ("name", state.device_name.is_empty()),
-        ("model number", state.model_number.is_empty()),
-        ("ear", state.ear == EarReport::default()),
-    ];
-    for (name, empty) in absent {
-        if empty {
-            missing.push(name);
-        }
-    }
-    missing.join(", ")
 }
 
 #[cfg(test)]
