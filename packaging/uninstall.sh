@@ -29,6 +29,16 @@ if ((purge)); then
             fail "refusing to purge Pods data while another tool manages podsd.service at $path"
         fi
     done
+    # A daemon that runs from a unit the installers did not write keeps using this data.
+    if [[ ${PODS_SKIP_SERVICE:-0} != 1 ]] && systemctl --user is-active --quiet podsd.service; then
+        # Sample input: /run/user/1000/systemd/user/podsd.service
+        running=$(systemctl --user show -p FragmentPath --value podsd.service) || running=
+        ours=0
+        for path in "$unit" "${shadow_units[@]}"; do
+            if [[ -f $path && ! -L $running && $path -ef $running ]]; then ours=1; fi
+        done
+        ((ours)) || fail "refusing to purge Pods data while podsd.service runs from ${running:-an unknown unit}, which another tool manages"
+    fi
     # Sample input: /home/user/.local/state/pods, returned by pods state-dir.
     if link_is "$bin_dir/pods" "$pods_link" && [[ -x $pods_link ]]; then
         state=$(timeout --kill-after=2s 2s "$bin_dir/pods" state-dir) || fail 'pods state-dir failed'

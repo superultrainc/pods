@@ -983,6 +983,15 @@ mkdir -p -- "${foreign%/*}" "${shadow%/*}"
 printf '[Service]\nExecStart=/usr/bin/true\n' > "$foreign"
 cp -- "$root/packaging/systemd/podsd.service" "$shadow"
 touch "$XDG_RUNTIME_DIR/podsd.service.enabled" "$XDG_RUNTIME_DIR/podsd.service.active" "$XDG_RUNTIME_DIR/pods.sock"
+# A purge would delete the pairing data under the daemon that keeps running.
+mkdir -p -- "$XDG_STATE_HOME/pods"
+printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
+run_start=$(wc -l < "$TEST_COMMANDS")
+expect_error "refusing to purge Pods data while podsd.service runs from $foreign" "$uninstall" --purge
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
+[[ -f $XDG_STATE_HOME/pods/keys.json && -f $shadow && -f $foreign && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+remove_fixture_tree "$XDG_STATE_HOME/pods"
 run_start=$(wc -l < "$TEST_COMMANDS")
 "$uninstall"
 run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
