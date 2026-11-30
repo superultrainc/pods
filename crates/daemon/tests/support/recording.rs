@@ -283,18 +283,20 @@ pub(crate) fn recorders_disagree(capture: &[i16], witness: &[i16]) -> Option<Str
     let [capture_on, witness_on] = [capture, witness].map(from_first_mark);
     // The capture stops before the witness, so both are read over the span both recorded and its stop cuts both alike.
     let span = capture_on.len().min(witness_on.len());
-    let within = |samples: &[i16]| {
-        let mut marks = joined_marks(samples.get(..span).unwrap_or_default());
-        // A mark that starts at the cut fills a whole analysis window on one file's grid only.
-        if marks
+    let within = |samples: &[i16]| joined_marks(samples.get(..span).unwrap_or_default());
+    let [mut heard, mut witnessed] = [capture_on, witness_on].map(within);
+    let at_cut = |marks: &[Range<usize>]| {
+        marks
             .last()
             .is_some_and(|mark| span.saturating_sub(mark.start) <= frames(SAME_PLACE))
-        {
-            marks.pop();
-        }
-        marks
     };
-    let [heard, witnessed] = [capture_on, witness_on].map(within);
+    // A word that starts at the cut can fill a whole analysis window on one file's grid only, so that file may hold one mark more.
+    if heard.len() == witnessed.len().saturating_add(1) && at_cut(&heard) {
+        heard.pop();
+    }
+    if witnessed.len() == heard.len().saturating_add(1) && at_cut(&witnessed) {
+        witnessed.pop();
+    }
     let apart = |(ours, theirs): (&Range<usize>, &Range<usize>)| {
         ours.start.abs_diff(theirs.start) > frames(SAME_PLACE)
             || ours.end.abs_diff(theirs.end) > frames(SAME_PLACE)

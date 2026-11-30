@@ -84,6 +84,18 @@ fn a_word_starting_at_the_stop_is_no_rig_miss() {
 }
 
 #[test]
+fn every_stop_across_the_last_word_agrees() {
+    // From a window before the last word to one past its end, so every phase of both grids meets the cut.
+    const CUTS: std::ops::RangeInclusive<usize> = 9_980..=11_020;
+    let heard = heard();
+    let witnessed = witnessed(&heard);
+    for cut in CUTS {
+        let detail = recorders_disagree(&heard[..cut], &witnessed);
+        assert_eq!(detail, None, "a capture stopped at {cut}");
+    }
+}
+
+#[test]
 fn a_cycle_the_capture_lost_is_a_rig_miss() {
     let lost = words(BETWEEN.saturating_sub(CYCLE));
     assert!(recorders_disagree(&lost, &witnessed(&heard())).is_some());
