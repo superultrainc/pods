@@ -34,3 +34,38 @@ Deno.test('symbolic icons share the QML paths and sit centered in square boxes',
         }
     }
 });
+
+// Sample input: "m19.0472 41.6014c1.6961-.5435...zm18.0461.0339c-.0471...z"; every subpath closes, so each m is relative to the previous start.
+function subpaths(path) {
+    const parts = [];
+    let x = 0;
+    let y = 0;
+    for (const part of path.split(/(?=m)/)) {
+        const move = part.match(/^m(-?(?:\d*\.\d+|\d+)) ?(-?(?:\d*\.\d+|\d+))/);
+        if (!move || !part.endsWith('z')) throw new Error(`Unexpected subpath: ${part.slice(0, 40)}`);
+        x += Number(move[1]);
+        y += Number(move[2]);
+        parts.push({ x, y, body: part.slice(move[0].length) });
+    }
+    return parts;
+}
+
+Deno.test('bar outlines are the full outlines minus two speaker-mesh cutouts', () => {
+    const qml = Deno.readTextFileSync(new URL('AirPodsIcon.qml', root));
+    for (const model of ['buds', 'pro']) {
+        // Sample input: readonly property string budsSmallPath: "m19.0472 41.6014...".
+        const full = subpaths(qml.match(new RegExp(`property string ${model}Path: "([^"]+)"`))[1]);
+        const small = subpaths(qml.match(new RegExp(`property string ${model}SmallPath: "([^"]+)"`))[1]);
+        if (small.length !== full.length - 2)
+            throw new Error(`The ${model} small outline has ${small.length} subpaths, expected ${full.length - 2}`);
+        let next = 0;
+        for (const part of small) {
+            while (next < full.length && !(full[next].body === part.body
+                && Math.abs(full[next].x - part.x) < EPSILON && Math.abs(full[next].y - part.y) < EPSILON))
+                next++;
+            if (next === full.length)
+                throw new Error(`The ${model} small outline subpath at ${part.x}, ${part.y} is not in the full outline`);
+            next++;
+        }
+    }
+});
