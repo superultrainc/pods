@@ -87,9 +87,10 @@ own IPC verbs instead.
 # The mark
 
 The bar icon embeds the product outlines in QML as `PathSvg` paths. It uses the
-Qt Quick curve renderer and samples at twice the painted size to preserve
-thin details at bar size; at three times the linear filter skipped texels and
-the edges stepped at scale 1. The selected listening mode is marked with
-`nf-md-check` U+F012C, which was measured rendering correctly, unlike the
-earbuds codepoints. See
+Qt Quick curve renderer and samples at two texels per device pixel to preserve
+thin details at bar size; three stepped the edges at scale 1 and one was soft.
+An explicit `layer.textureSize` is not scaled by the display, so the mark
+multiplies it by the window's device pixel ratio itself. The selected
+listening mode is marked with `nf-md-check` U+F012C, which was measured
+rendering correctly, unlike the earbuds codepoints. See
 [nerd-font-glyph-coverage](nerd-font-glyph-coverage.md).

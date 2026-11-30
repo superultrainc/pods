@@ -41,10 +41,13 @@ Item {
     ]
     // The curve renderer is what keeps the stems smooth once the glyph is under a pixel wide.
     preferredRendererType: Shape.CurveRenderer
-    // Sampled down from twice the painted size: hairlines stay whole, and the linear filter reads every texel, which it does not at three times.
+    // Two texels per device pixel, measured: three stepped the edges and one was soft; textureSize is texels, so the window's scale is applied here.
     layer.enabled: true
     layer.smooth: true
-    layer.textureSize: Qt.size(width * root.fit * 2, height * root.fit * 2)
+    layer.textureSize: {
+      const texels = 2 * (Window.window ? Window.window.devicePixelRatio : 1)
+      return Qt.size(width * root.fit * texels, height * root.fit * texels)
+    }
 
     ShapePath {
       fillColor: root.color
