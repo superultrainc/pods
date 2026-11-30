@@ -972,6 +972,14 @@ PODS_SKIP_SERVICE=1 "$install" --binary "$fixture/pods-good"
 touch "$XDG_RUNTIME_DIR/pods.sock"
 PODS_SKIP_SERVICE=1 "$uninstall"
 [[ ! -e $unit && -e $XDG_RUNTIME_DIR/pods.sock ]]
+# Our own unit with no running daemon is disabled, and the socket it never held stays.
+"$install" --binary "$fixture/pods-good"
+remove_fixture_file "$XDG_RUNTIME_DIR/podsd.service.active"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$uninstall"
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+grep -Fqx 'systemctl --user disable --now podsd.service' <<< "$run_commands"
+[[ ! -e $unit && ! -f $XDG_RUNTIME_DIR/podsd.service.enabled && -e $XDG_RUNTIME_DIR/pods.sock ]]
 remove_fixture_file "$XDG_RUNTIME_DIR/pods.sock"
 
 printf '%s\n' 'Testing that a failed install puts the legacy widget back'
@@ -989,14 +997,13 @@ legacy_widget="$plugin/io.github.thisisgm.omapods"
 "$install" --binary "$fixture/pods-good"
 mkdir -- "$legacy_widget"
 printf 'legacy plugin\n' > "$legacy_widget/manifest.json"
-# An upgrade whose previous link cannot be published.
+# An upgrade whose previous link cannot be published fails before the legacy widget is touched.
 run_start=$(wc -l < "$TEST_COMMANDS")
 expect_error "rolling back $upgrade" env PATH="$fixture/fail-mv:$PATH" PODS_TEST_FAIL_MV="$app/previous" "$good/install.sh"
 run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -L $app/previous ]]
 grep -Fqx 'legacy plugin' "$legacy_widget/manifest.json"
-[[ $(grep -Fxc 'omarchy plugin disable io.github.thisisgm.omapods' <<< "$run_commands") == \
-    "$(grep -Fxc 'omarchy plugin enable io.github.thisisgm.omapods' <<< "$run_commands")" ]]
+if grep -Fq 'omarchy plugin disable io.github.thisisgm.omapods' <<< "$run_commands"; then exit 1; fi
 # A legacy widget that was disabled but could not be moved aside.
 run_start=$(wc -l < "$TEST_COMMANDS")
 expect_error "rolling back $version" env PATH="$fixture/fail-mv:$PATH" \
