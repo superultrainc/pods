@@ -89,14 +89,20 @@ impl Follower<'_> {
             } else {
                 Recording::default()
             };
-            // A source change can invalidate the indices that made this list look empty.
             if recording.microphone == Recorders::default()
                 && self.recording.microphone != Recorders::default()
-                && (stale.contains(SubscriptionMask::SOURCE)
-                    || self.state.borrow().mic_source() != capture.name)
             {
-                *stale |= SubscriptionMask::SOURCE;
-                return Ok(());
+                // A source change can invalidate the indices that made this list look empty.
+                if stale.contains(SubscriptionMask::SOURCE)
+                    || self.state.borrow().mic_source() != capture.name
+                {
+                    *stale |= SubscriptionMask::SOURCE;
+                    return Ok(());
+                }
+                // A recorder change seen during these reads can be newer than this empty list.
+                if stale.contains(SubscriptionMask::SOURCE_OUTPUT) {
+                    return Ok(());
+                }
             }
             if recording.active != self.recording.active {
                 self.tell(AudioFact::Recording(recording.active)).await;
