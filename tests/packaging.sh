@@ -1298,7 +1298,7 @@ printf '%s\n' 'Testing that a second interrupt does not end a restore step of th
 cp -- stubs/systemctl stubs/systemctl.orig
 cat > stubs/systemctl <<STUB
 #!/bin/sh
-# The rollback's restart of the old daemon gets TERM first, as every process in the group does on a second Ctrl-C.
+# The rollback's restart of the old daemon gets TERM, standing in for the INT a second Ctrl-C sends to the whole group.
 if [ "\$*" = '--user restart podsd.service' ] && [ "\$(readlink "\$XDG_DATA_HOME/pods/app/current")" = $version ]; then
     kill -TERM \$\$
     touch "\$XDG_RUNTIME_DIR/restart-survived"
