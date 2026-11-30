@@ -146,6 +146,7 @@ legacy_kind=
 legacy_target=
 legacy_backup=
 legacy_widget_disabled=0
+legacy_widget_disabling=0
 new_widget_attempted=0
 podsd_touched=0
 
@@ -211,6 +212,10 @@ restore_legacy_plugin() {
         else
             printf 'pods: could not re-enable legacy widget %s\n' "$legacy_plugin" >&2
         fi
+    elif ((legacy_widget_disabling)); then
+        # An interrupt during the disable leaves its outcome unknown, so nothing is said about the place.
+        enable_omarchy_plugin "$legacy_plugin" ||
+            printf 'pods: could not enable legacy widget %s\n' "$legacy_plugin" >&2
     fi
 }
 
@@ -355,11 +360,13 @@ fi
 if command -v omarchy >/dev/null && [[ -d $omarchy_dir ]]; then
     if exists "$legacy_link"; then
         if [[ -f $legacy_link/manifest.json ]]; then
+            legacy_widget_disabling=1
             if omarchy plugin disable "$legacy_plugin"; then
                 legacy_widget_disabled=1
             else
                 printf 'pods: could not disable legacy plugin %s; moving it aside\n' "$legacy_plugin" >&2
             fi
+            legacy_widget_disabling=0
         fi
         if [[ -L $legacy_link ]]; then
             legacy_target=$(readlink -- "$legacy_link")

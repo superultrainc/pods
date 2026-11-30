@@ -1044,7 +1044,7 @@ touch "$XDG_RUNTIME_DIR/podsd.service.enabled" "$XDG_RUNTIME_DIR/podsd.service.a
 mkdir -p -- "$XDG_STATE_HOME/pods"
 printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
 run_start=$(wc -l < "$TEST_COMMANDS")
-expect_error "refusing to purge Pods data while podsd.service runs from $foreign" "$uninstall" --purge
+expect_error "refusing to purge Pods data while podsd.service runs from $foreign, which is not the unit the installer writes" "$uninstall" --purge
 run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
 [[ -f $XDG_STATE_HOME/pods/keys.json && -f $shadow && -f $foreign && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
@@ -1067,7 +1067,7 @@ printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
 touch "$XDG_RUNTIME_DIR/podsd.service.enabled" "$XDG_RUNTIME_DIR/podsd.service.active"
 home_before=$(home_snapshot)
 run_start=$(wc -l < "$TEST_COMMANDS")
-expect_error "refusing to purge Pods data while podsd.service runs from $unit" "$uninstall" --purge
+expect_error "refusing to purge Pods data while podsd.service runs from $unit, which is not the unit the installer writes" "$uninstall" --purge
 run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
 [[ $(home_snapshot) == "$home_before" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
@@ -1167,6 +1167,7 @@ hold() {
 case "$1 $2 $3" in
     'plugin enable superwhisper.pods') hold wait; exit 1 ;;
     'plugin disable superwhisper.pods') hold rollback ;;
+    'plugin disable io.github.thisisgm.omapods') hold legacy ;;
 esac
 STUB
 chmod 0755 -- stubs/omarchy
@@ -1181,6 +1182,26 @@ wait_for_step() {
 }
 # The first install of this suite saved its legacy widget in a pods-legacy folder that stays.
 saved_widgets=$(compgen -G "$HOME/.config/omarchy/pods-legacy.*")
+# An interrupt while the legacy widget is being disabled enables it again and claims no move.
+mkdir -- "$legacy_widget"
+printf 'legacy plugin\n' > "$legacy_widget/manifest.json"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$install" --binary "$fixture/pods-good" > result.log 2>&1 &
+installer=$!
+wait_for_step legacy
+kill -TERM "$installer"
+touch "$XDG_RUNTIME_DIR/release-legacy"
+interrupt_status=0
+wait "$installer" || interrupt_status=$?
+[[ $interrupt_status == 143 ]]
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+grep -Fqx 'omarchy plugin enable io.github.thisisgm.omapods' <<< "$run_commands"
+if grep -Fq 'is back at its default place' result.log; then exit 1; fi
+grep -Fqx 'legacy plugin' "$legacy_widget/manifest.json"
+[[ $(compgen -G "$HOME/.config/omarchy/pods-legacy.*") == "$saved_widgets" ]]
+[[ ! -e $app/current && ! -e $plugin/superwhisper.pods && ! -e $unit && ! -L $HOME/.local/bin/pods ]]
+remove_fixture_tree "$legacy_widget"
+# The legacy step stays released, so the runs below pass it at once.
 for interrupts in 1 2; do
     mkdir -- "$legacy_widget"
     printf 'legacy plugin\n' > "$legacy_widget/manifest.json"
@@ -1205,7 +1226,40 @@ for interrupts in 1 2; do
     done
     remove_fixture_tree "$legacy_widget"
 done
+remove_fixture_file "$XDG_RUNTIME_DIR/held-legacy"
+remove_fixture_file "$XDG_RUNTIME_DIR/release-legacy"
 mv -f -- stubs/omarchy.orig stubs/omarchy
+
+printf '%s\n' 'Testing that a failure rolls back after the reader of its messages goes away'
+"$install" --binary "$fixture/pods-good"
+cp -- stubs/omarchy-shell stubs/omarchy-shell.orig
+cat > stubs/omarchy-shell <<'STUB'
+#!/bin/sh
+printf 'omarchy-shell %s\n' "$*" >> "$TEST_COMMANDS"
+printf 'omarchy-shell: no shell is running\n' >&2
+# Fails once the stderr reader has gone, so the installer's own failure message meets a closed pipe.
+tries=0
+until [ -f "$XDG_RUNTIME_DIR/reader-gone" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 100 ] || exit 2
+    sleep 0.1
+done
+exit 1
+STUB
+chmod 0755 -- stubs/omarchy-shell
+failure_status=0
+# Only a reader that saw the shell's error closes its end of the pipe and says so.
+"$good/install.sh" > result.log 2> >(grep -m 1 -q 'no shell is running' && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
+    failure_status=$?
+mv -f -- stubs/omarchy-shell.orig stubs/omarchy-shell
+[[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -L $app/previous ]]
+[[ $(readlink -- "$HOME/.local/bin/pods") == "$app/current/bin/pods" && -f $unit ]]
+# The failure came before the daemon step, so the old daemon was never stopped.
+[[ -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+# Bash runs the EXIT trap when SIGPIPE ends it and then reports the signal.
+[[ $failure_status == 141 && -f $XDG_RUNTIME_DIR/reader-gone ]]
+remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
+"$uninstall"
 
 printf '%s\n' 'Testing that a rollback finishes after the reader of its messages goes away'
 "$install" --binary "$fixture/pods-good"

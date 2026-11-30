@@ -37,7 +37,7 @@ if ((purge)); then
         for path in "$unit" "${shadow_units[@]}"; do
             if [[ ! -L $running && $path -ef $running ]] && web_unit "$path"; then ours=1; fi
         done
-        ((ours)) || fail "refusing to purge Pods data while podsd.service runs from ${running:-an unknown unit}, which another tool manages"
+        ((ours)) || fail "refusing to purge Pods data while podsd.service runs from ${running:-an unknown unit}, which is not the unit the installer writes"
     fi
     # Sample input: /home/user/.local/state/pods, returned by pods state-dir.
     if link_is "$bin_dir/pods" "$pods_link" && [[ -x $pods_link ]]; then

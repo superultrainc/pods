@@ -23,8 +23,8 @@ your changes back through the `pods` client.
 
 | Key | Action |
 | --- | --- |
-| `j`/`k` or the arrow keys | Move between rows |
-| Left and Right on Adaptive noise | Change the level in steps of 5 percent |
+| `j`/`k` or Up and Down | Move between rows |
+| `h`/`l` or Left and Right on Adaptive noise | Change the level in steps of 5 percent |
 | Enter or Space | Activate the row; on Ear detection, open its choices |
 | Esc | Close the panel |
 | Tab | Move to the neighbouring panel |
