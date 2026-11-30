@@ -432,12 +432,17 @@ mod tests {
     }
 
     #[test]
-    fn the_do_help_names_every_action() {
+    fn the_do_help_lists_exactly_the_supported_actions() {
         let summary = super::Command::Do.help().summary;
-        let words: Vec<&str> = summary.split(|c: char| !c.is_ascii_alphabetic()).collect();
-        for name in pods_core::settings::ACTIONS {
-            assert!(words.contains(&name), "{name}: {summary}");
-        }
+        // Sample input: `Ask for one action: connect, disconnect or forget`.
+        let names = summary
+            .strip_prefix("Ask for one action: ")
+            .expect("the do help has no action list");
+        let listed: Vec<_> = names
+            .split(", ")
+            .flat_map(|part| part.split(" or "))
+            .collect();
+        assert_eq!(listed.as_slice(), pods_core::settings::ACTIONS.as_slice());
     }
 
     #[test]
