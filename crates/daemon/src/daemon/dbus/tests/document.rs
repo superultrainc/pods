@@ -138,7 +138,7 @@ const MIC_CODES: [MicCode; 13] = [
     MicCode::LibraryError,
 ];
 
-/// A variant left out of `MIC_CODES` has no index to name here, so it does not build.
+/// A new variant needs an arm naming its own index, so `MIC_CODES` must grow before this builds.
 fn entry_in_mic_codes(code: MicCode) -> MicCode {
     match code {
         MicCode::Off => MIC_CODES[0],
