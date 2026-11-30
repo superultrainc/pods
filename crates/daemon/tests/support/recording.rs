@@ -281,9 +281,19 @@ const SAME_PLACE: Duration = Duration::from_millis(10);
 /// The rig miss when two recorders of the daemon's node heard its marks apart, which only a cycle one of them lost can do.
 pub(crate) fn recorders_disagree(capture: &[i16], witness: &[i16]) -> Option<String> {
     let [capture_on, witness_on] = [capture, witness].map(from_first_mark);
-    // The witness stops before the capture, so both are read over the span both recorded and a stop cuts both alike.
+    // The capture stops before the witness, so both are read over the span both recorded and its stop cuts both alike.
     let span = capture_on.len().min(witness_on.len());
-    let within = |samples: &[i16]| joined_marks(samples.get(..span).unwrap_or_default());
+    let within = |samples: &[i16]| {
+        let mut marks = joined_marks(samples.get(..span).unwrap_or_default());
+        // A mark that starts at the cut fills a whole analysis window on one file's grid only.
+        if marks
+            .last()
+            .is_some_and(|mark| span.saturating_sub(mark.start) <= frames(SAME_PLACE))
+        {
+            marks.pop();
+        }
+        marks
+    };
     let [heard, witnessed] = [capture_on, witness_on].map(within);
     let apart = |(ours, theirs): (&Range<usize>, &Range<usize>)| {
         ours.start.abs_diff(theirs.start) > frames(SAME_PLACE)

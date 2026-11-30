@@ -10,6 +10,7 @@ mod tests {
     mod dictation_held_list;
     mod dictation_late_uplink;
     mod dictation_opening;
+    mod recorders_agree;
 
     use std::fs;
     use std::time::{Duration, Instant};
@@ -108,8 +109,8 @@ mod tests {
         // A stalled graph hands the last word over late, so its window is also counted in frames each recorder got.
         recorder.wait_frames(played[0], HANG_LIMIT);
         witness.wait_frames(played[1], HANG_LIMIT);
-        let witnessed = witness.finish();
         let samples = recorder.finish();
+        let witnessed = witness.finish();
         fixture.stopped(1);
         assert_eq!(counts_after_leaving(&fixture.rig).underruns, 0);
         let timing = opening(&mut fixture);

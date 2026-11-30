@@ -201,8 +201,8 @@ fn late_anchor_rig_miss() -> Option<String> {
     // A stalled graph hands the last word over late, so its window is also counted in frames each recorder got.
     recorder.wait_frames(played[0], HANG_LIMIT);
     witness.wait_frames(played[1], HANG_LIMIT);
-    let witnessed = witness.finish();
     let samples = recorder.finish();
+    let witnessed = witness.finish();
     fixture.stopped(1);
     fixture.no_uplink();
     assert_eq!(opening(&mut fixture), (0, None), "opening catch-up ran");
