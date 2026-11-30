@@ -963,6 +963,10 @@ printf '%s\n' 'Testing that uninstall stops its own daemon beside a linked lower
 "$install" --binary "$fixture/pods-good"
 mkdir -p -- "${shadow%/*}"
 ln -s -- "$fixture/separately-managed.service" "$shadow"
+home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
+expect_error "refusing to purge Pods data while another tool manages podsd.service at $shadow" "$uninstall" --purge
+[[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
 touch "$XDG_RUNTIME_DIR/pods.sock"
 run_start=$(wc -l < "$TEST_COMMANDS")
 "$uninstall" > result.log 2>&1
