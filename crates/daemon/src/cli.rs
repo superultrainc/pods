@@ -434,8 +434,9 @@ mod tests {
     #[test]
     fn the_do_help_names_every_action() {
         let summary = super::Command::Do.help().summary;
+        let words: Vec<&str> = summary.split(|c: char| !c.is_ascii_alphabetic()).collect();
         for name in pods_core::settings::ACTIONS {
-            assert!(summary.contains(name), "{name}: {summary}");
+            assert!(words.contains(&name), "{name}: {summary}");
         }
     }
 
