@@ -1230,10 +1230,12 @@ remove_fixture_file "$XDG_RUNTIME_DIR/held-legacy"
 remove_fixture_file "$XDG_RUNTIME_DIR/release-legacy"
 mv -f -- stubs/omarchy.orig stubs/omarchy
 
-printf '%s\n' 'Testing that a failure rolls back after the reader of its messages goes away'
-"$install" --binary "$fixture/pods-good"
-cp -- stubs/omarchy-shell stubs/omarchy-shell.orig
-cat > stubs/omarchy-shell <<'STUB'
+# A parent may start the installer with SIGPIPE ignored, which Bash then cannot trap, so each case runs both ways.
+for disposition in default ignore; do
+    printf 'Testing that a failure rolls back after the reader of its messages goes away, SIGPIPE %s\n' "$disposition"
+    "$install" --binary "$fixture/pods-good"
+    cp -- stubs/omarchy-shell stubs/omarchy-shell.orig
+    cat > stubs/omarchy-shell <<'STUB'
 #!/bin/sh
 printf 'omarchy-shell %s\n' "$*" >> "$TEST_COMMANDS"
 printf 'omarchy-shell: no shell is running\n' >&2
@@ -1246,27 +1248,30 @@ until [ -f "$XDG_RUNTIME_DIR/reader-gone" ]; do
 done
 exit 1
 STUB
-chmod 0755 -- stubs/omarchy-shell
-failure_status=0
-# Only a reader that saw the shell's error closes its end of the pipe and says so.
-"$good/install.sh" > result.log 2> >(grep -m 1 -q 'no shell is running' && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
-    failure_status=$?
-mv -f -- stubs/omarchy-shell.orig stubs/omarchy-shell
-[[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -L $app/previous ]]
-[[ $(readlink -- "$HOME/.local/bin/pods") == "$app/current/bin/pods" && -f $unit ]]
-# The failure came before the daemon step, so the old daemon was never stopped.
-[[ -f $XDG_RUNTIME_DIR/podsd.service.active ]]
-# Bash runs the EXIT trap when SIGPIPE ends it and then reports the signal.
-[[ $failure_status == 141 && -f $XDG_RUNTIME_DIR/reader-gone ]]
-remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
-"$uninstall"
+    chmod 0755 -- stubs/omarchy-shell
+    failure_status=0
+    # Only a reader that saw the shell's error closes its end of the pipe and says so.
+    env "--$disposition-signal=PIPE" "$good/install.sh" > result.log 2> >(grep -m 1 -q 'no shell is running' && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
+        failure_status=$?
+    mv -f -- stubs/omarchy-shell.orig stubs/omarchy-shell
+    [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -L $app/previous ]]
+    [[ $(readlink -- "$HOME/.local/bin/pods") == "$app/current/bin/pods" && -f $unit ]]
+    # The failure came before the daemon step, so the old daemon was never stopped.
+    [[ -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+    # Bash runs the EXIT trap when SIGPIPE ends it and then reports the signal.
+    expected_status=141
+    # An ignored SIGPIPE turns the write into an error instead, and fail goes on to exit 1.
+    if [[ $disposition == ignore ]]; then expected_status=1; fi
+    [[ $failure_status == "$expected_status" && -f $XDG_RUNTIME_DIR/reader-gone ]]
+    remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
+    "$uninstall"
 
-printf '%s\n' 'Testing that a rollback finishes after the reader of its messages goes away'
-"$install" --binary "$fixture/pods-good"
-# The upgrade then links the widget itself, so its rollback disables the widget and reports a failure to.
-remove_fixture_file "$plugin/superwhisper.pods"
-cp -- stubs/omarchy stubs/omarchy.orig
-cat > stubs/omarchy <<'STUB'
+    printf 'Testing that a rollback finishes after the reader of its messages goes away, SIGPIPE %s\n' "$disposition"
+    "$install" --binary "$fixture/pods-good"
+    # The upgrade then links the widget itself, so its rollback disables the widget and reports a failure to.
+    remove_fixture_file "$plugin/superwhisper.pods"
+    cp -- stubs/omarchy stubs/omarchy.orig
+    cat > stubs/omarchy <<'STUB'
 #!/bin/sh
 printf 'omarchy %s\n' "$*" >> "$TEST_COMMANDS"
 if [ "$1 $2 $3" = 'plugin disable superwhisper.pods' ]; then
@@ -1280,23 +1285,23 @@ if [ "$1 $2 $3" = 'plugin disable superwhisper.pods' ]; then
     exit 1
 fi
 STUB
-chmod 0755 -- stubs/omarchy
-rollback_status=0
-# Only a reader that saw the rollback's first line closes its end of the pipe and says so.
-"$failed/install.sh" > result.log 2> >(grep -m 1 -q "rolling back $upgrade" && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
-    rollback_status=$?
-mv -f -- stubs/omarchy.orig stubs/omarchy
-[[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -e $plugin/superwhisper.pods ]]
-# The old daemon was running, so the rollback's last step restarted it on the old version.
-[[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
-[[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/reader-gone ]]
-remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
-"$uninstall"
+    chmod 0755 -- stubs/omarchy
+    rollback_status=0
+    # Only a reader that saw the rollback's first line closes its end of the pipe and says so.
+    env "--$disposition-signal=PIPE" "$failed/install.sh" > result.log 2> >(grep -m 1 -q "rolling back $upgrade" && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
+        rollback_status=$?
+    mv -f -- stubs/omarchy.orig stubs/omarchy
+    [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -e $plugin/superwhisper.pods ]]
+    # The old daemon was running, so the rollback's last step restarted it on the old version.
+    [[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+    [[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/reader-gone ]]
+    remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
+    "$uninstall"
 
-printf '%s\n' 'Testing that a second interrupt does not end a restore step of the rollback'
-"$install" --binary "$fixture/pods-good"
-cp -- stubs/systemctl stubs/systemctl.orig
-cat > stubs/systemctl <<STUB
+    printf 'Testing that a second interrupt does not end a restore step of the rollback, SIGPIPE %s\n' "$disposition"
+    "$install" --binary "$fixture/pods-good"
+    cp -- stubs/systemctl stubs/systemctl.orig
+    cat > stubs/systemctl <<STUB
 #!/bin/sh
 # The rollback's restart of the old daemon gets TERM, standing in for the INT a second Ctrl-C sends to the whole group.
 if [ "\$*" = '--user restart podsd.service' ] && [ "\$(readlink "\$XDG_DATA_HOME/pods/app/current")" = $version ]; then
@@ -1305,17 +1310,18 @@ if [ "\$*" = '--user restart podsd.service' ] && [ "\$(readlink "\$XDG_DATA_HOME
 fi
 exec "$fixture/stubs/systemctl.orig" "\$@"
 STUB
-chmod 0755 -- stubs/systemctl
-rollback_status=0
-"$failed/install.sh" > result.log 2>&1 || rollback_status=$?
-mv -f -- stubs/systemctl.orig stubs/systemctl
-grep -Fq 'failed health check' result.log
-[[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/restart-survived ]]
-# The restart ran to its end, so the old daemon is running again on the old version.
-[[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
-[[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade ]]
-remove_fixture_file "$XDG_RUNTIME_DIR/restart-survived"
-"$uninstall"
+    chmod 0755 -- stubs/systemctl
+    rollback_status=0
+    env "--$disposition-signal=PIPE" "$failed/install.sh" > result.log 2>&1 || rollback_status=$?
+    mv -f -- stubs/systemctl.orig stubs/systemctl
+    grep -Fq 'failed health check' result.log
+    [[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/restart-survived ]]
+    # The restart ran to its end, so the old daemon is running again on the old version.
+    [[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+    [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade ]]
+    remove_fixture_file "$XDG_RUNTIME_DIR/restart-survived"
+    "$uninstall"
+done
 
 printf '%s\n' 'Testing the BlueZ hint when BlueZ does not answer'
 cp -- stubs/busctl stubs/busctl.orig
