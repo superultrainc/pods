@@ -6,7 +6,7 @@ const EPSILON = 0.001;
 Deno.test('symbolic icons share the QML paths and sit centered in square boxes', () => {
     const qml = Deno.readTextFileSync(new URL('AirPodsIcon.qml', root));
     // Sample input: readonly property var ink: isPro ? [0.25, 26.25, 37.5, 25.75].
-    const ink = qml.split('readonly property var ink:')[1].split('readonly property real fit:')[0];
+    const ink = qml.split('readonly property var ink:')[1].split('\n\n')[0];
     const frames = [...ink.matchAll(/\[([\d., ]+)\]/g)];
     for (const [index, model] of ['pro', 'max', 'buds'].entries()) {
         const svg = Deno.readTextFileSync(new URL(`packaging/icons/pods-${model}-symbolic.svg`, root));

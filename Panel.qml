@@ -264,18 +264,45 @@ Panel {
     bar: root.bar
     // The percent label takes the mark's ink, so dim and low read the same on both.
     foreground: root.inkColor(root.markInk)
-    labelText: root.barPercent !== "" && !vertical ? root.barPercent : ""
-    slotSize: Style.bar.iconSlot * (labelText !== "" ? 2 : 1)
+    slotSize: Style.bar.iconSlot * (barMark.hasLabel ? 2 : 1)
     tooltipText: root.barTooltip
-    iconComponent: Component {
-      Item {
-        AirPodsIcon {
-          x: (parent.width - width) / 2
-          y: (parent.height - height) / 2
-          iconSize: button.iconSize
-          color: root.inkColor(root.markInk)
-          variant: root.podsVariant
-        }
+    // Drawn directly rather than via iconComponent: BarIconContent re-centers child bounds, which cancels device-pixel snapping.
+    iconComponent: Component { Item {} }
+
+    Item {
+      id: barMark
+      readonly property bool hasLabel: root.barPercent !== "" && !button.vertical
+      readonly property real labelGap: Style.space(4)
+      width: button.canvasSize + (hasLabel ? percentLabel.implicitWidth + labelGap : 0)
+      height: button.canvasSize
+      x: (button.width - width) / 2
+      y: (button.height - height) / 2
+      scale: button.pressScale
+
+      Text {
+        id: percentLabel
+        visible: barMark.hasLabel
+        textFormat: Text.PlainText
+        text: barMark.hasLabel ? root.barPercent : ""
+        font.family: button.fontFamily
+        font.pixelSize: button.fontSize
+        color: button.foreground
+        y: (parent.height - height) / 2
+          + (percentMetrics.descent - percentMetrics.ascent + percentMetrics.tightBoundingRect("0").height) / 2
+        renderType: Text.NativeRendering
+      }
+
+      FontMetrics {
+        id: percentMetrics
+        font: percentLabel.font
+      }
+
+      AirPodsIcon {
+        x: (barMark.hasLabel ? percentLabel.implicitWidth + barMark.labelGap : 0) + (button.canvasSize - width) / 2
+        y: (parent.height - height) / 2
+        iconSize: button.iconSize
+        color: button.foreground
+        variant: root.podsVariant
       }
     }
     onPressed: function (buttonCode) {
