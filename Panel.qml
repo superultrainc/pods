@@ -503,7 +503,6 @@ Panel {
             hasCursor: root.rowHasCursor(rowName)
             onPointed: function (row, mouse) { root.pointAt(row, mouse) }
             onCursorEntered: function (row) { root.scrollRowIntoView(row) }
-            busy: pods.busy
             visible: root.caVisible
             width: parent.width
             rowName: "ca"
@@ -518,7 +517,6 @@ Panel {
             hasCursor: root.rowHasCursor(rowName)
             onPointed: function (row, mouse) { root.pointAt(row, mouse) }
             onCursorEntered: function (row) { root.scrollRowIntoView(row) }
-            busy: pods.busy
             visible: root.oneBudVisible
             width: parent.width
             rowName: "onebud"

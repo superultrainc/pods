@@ -9,7 +9,6 @@ ControlRow {
   property string label: ""
   property string caption: ""
   property bool checked: false
-  required property bool busy
 
   signal toggled()
 
@@ -21,7 +20,7 @@ ControlRow {
     cursorShape: Qt.PointingHandCursor
     onPositionChanged: function (mouse) { toggleRow.pointed(toggleRow, mouse) }
     onPressed: toggleRow.pointed(toggleRow, null)
-    onClicked: if (!toggleRow.busy) toggleRow.toggled()
+    onClicked: toggleRow.toggled()
   }
 
   RowLayout {

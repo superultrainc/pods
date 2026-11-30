@@ -37,7 +37,6 @@ Item {
   property string lastError: ""
   property string actionStatus: ""
 
-  readonly property bool busy: commandProcess.running
   readonly property string micCue: hasAirPods ? Model.micCue(mic, micDictation) : ""
   readonly property bool lowBattery: daemonReachable && Model.anyLow(isHeadset, leftPod, rightPod, headsetBattery)
   readonly property int lowestLevel: daemonReachable

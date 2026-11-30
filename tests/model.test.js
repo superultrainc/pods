@@ -540,7 +540,8 @@ Deno.test("Omarchy plugin model and contrast", () => {
   check("a refused change lets go of its own hold only",
     Model.releaseHold(noiseAnswered.holds, "conversationalAwareness", [budOn]), { oneBudANC: true })
   check("a refused change keeps the hold of a newer change to the same control",
-    Model.releaseHold(noiseAnswered.holds, "conversationalAwareness", [caOff]), { conversationalAwareness: true, oneBudANC: true })
+    Model.releaseHold(Model.holdChange(noiseAnswered.holds, "conversationalAwareness", caOff.value), "conversationalAwareness", [caOff]),
+    { conversationalAwareness: false, oneBudANC: true })
   check("the last hold let go leaves none", Model.releaseHold({ oneBudANC: true }, "oneBudANC", []), null)
 
   if (failures > 0) {
