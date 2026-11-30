@@ -47,7 +47,6 @@ Item {
 
   property real snapX: 0
   property real snapY: 0
-  property var watchedAncestors: []
 
   function updateSnap() {
     const ratio = root.devicePixelRatio
@@ -62,41 +61,13 @@ Item {
     root.snapY = (Math.round(point.y * ratio) - point.y * ratio) / ratio
   }
 
-  function disconnectAncestors() {
-    for (let i = 0; i < watchedAncestors.length; i++) {
-      const ancestor = watchedAncestors[i]
-      if (!ancestor) continue
-      ancestor.xChanged.disconnect(updateSnap)
-      ancestor.yChanged.disconnect(updateSnap)
+  // Snapped again on each frame the window draws: a transform, a reparent or a scale change above the mark moves it with no signal to watch.
+  Connections {
+    target: root.Window.window
+    function onAfterAnimating() {
+      root.updateSnap()
     }
-    watchedAncestors = []
   }
-
-  function watchAncestors() {
-    disconnectAncestors()
-    const list = []
-    let node = root.parent
-    while (node) {
-      if (node.xChanged && node.yChanged) {
-        node.xChanged.connect(updateSnap)
-        node.yChanged.connect(updateSnap)
-        list.push(node)
-      }
-      node = node.parent
-    }
-    watchedAncestors = list
-    updateSnap()
-  }
-
-  onXChanged: updateSnap()
-  onYChanged: updateSnap()
-  onWidthChanged: updateSnap()
-  onHeightChanged: updateSnap()
-  onDevicePixelRatioChanged: updateSnap()
-  onParentChanged: watchAncestors()
-  Window.onWindowChanged: watchAncestors()
-  Component.onCompleted: watchAncestors()
-  Component.onDestruction: disconnectAncestors()
 
   // Rasterized at whole device pixels and snapped to the device grid; smooth stays on for pressScale animations.
   Image {
