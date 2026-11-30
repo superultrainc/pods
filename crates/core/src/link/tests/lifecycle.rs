@@ -10,7 +10,7 @@ use super::ladders::{PARKED_AT_MS, PARKED_WAIT_MS};
 use super::sim::{Answer, Input, NO_ACTIONS, Sim, addr, ms};
 use crate::command::tests::level;
 use crate::command::{Command, CommandError, NoiseTarget, Outcome};
-use crate::link::ladder::{Attempt, KNOWN_MAX};
+use crate::link::ladder::{Attempt, HANDSHAKE_STEP_TIMEOUT_MS, KNOWN_MAX};
 use crate::link::{Action, DeviceAction, Event, Machine, Phase};
 use crate::prefs::{MicModels, MicPref};
 use crate::state::{AdvertIntake, AudioServer, EarDetectionBehavior, LidState, Microphone, State};
@@ -297,6 +297,91 @@ fn bluez_lost_while_up_keeps_the_channel() {
     sim.feed(Input::BluezLost);
     assert_eq!(sim.last(), ["Sweep"]);
     assert_eq!(sim.machine.phase(), Phase::Idle);
+    sim.check();
+}
+
+#[test]
+fn the_device_leaving_mid_handshake_closes_and_ends_idle() {
+    let mut sim = Sim::answering(Answer::Hold);
+    sim.feed(Input::Up(0));
+    sim.feed(Input::Release(true));
+    assert!(matches!(
+        sim.machine.phase(),
+        Phase::AwaitHandshakeAck { .. }
+    ));
+    sim.feed(Input::Down(0));
+    assert_eq!(sim.step_of("Down(0)").actions, ["Close"]);
+    assert_eq!(sim.machine.phase(), Phase::Idle);
+    sim.check();
+
+    let mut sim = Sim::new();
+    sim.feed(Input::Up(0));
+    sim.feed(Input::Packet(pods_samples::handshake_ack()));
+    assert!(matches!(
+        sim.machine.phase(),
+        Phase::AwaitFeaturesAck { .. }
+    ));
+    sim.feed(Input::Gone(0));
+    assert_eq!(sim.step_of("Gone(0)").actions, ["Close", "Sweep"]);
+    assert_eq!(sim.machine.phase(), Phase::Idle);
+    assert_eq!(sim.machine.known, []);
+    sim.check();
+}
+
+#[test]
+fn bluez_lost_mid_handshake_lets_the_step_timeout_end_it() {
+    let mut sim = Sim::answering(Answer::Hold);
+    sim.feed(Input::Up(0));
+    sim.feed(Input::Release(true));
+    sim.feed(Input::BluezLost);
+    assert_eq!(sim.last(), NO_ACTIONS);
+    assert!(matches!(
+        sim.machine.phase(),
+        Phase::AwaitHandshakeAck { .. }
+    ));
+    sim.feed(Input::Wait(ms(HANDSHAKE_STEP_TIMEOUT_MS)));
+    assert_eq!(sim.machine.phase(), Phase::Idle);
+    sim.check();
+}
+
+#[test]
+fn bluez_lost_while_parked_resets_and_while_in_grace_waits_out_the_grace() {
+    let mut sim = Sim::answering(Answer::Refuse);
+    sim.feed(Input::Up(0));
+    sim.run_until(ms(PARKED_AT_MS));
+    assert!(matches!(sim.machine.phase(), Phase::Parked { .. }));
+    sim.feed(Input::BluezLost);
+    assert_eq!(sim.last(), ["Sweep"]);
+    assert_eq!(sim.machine.phase(), Phase::Idle);
+    sim.check();
+
+    let mut sim = Sim::new();
+    sim.bring_up(0);
+    sim.feed(Input::Down(0));
+    let grace = sim.machine.phase();
+    assert!(matches!(grace, Phase::Grace { .. }));
+    sim.feed(Input::BluezLost);
+    assert_eq!(sim.last(), NO_ACTIONS);
+    assert_eq!(sim.machine.phase(), grace);
+    sim.check();
+}
+
+#[test]
+fn a_device_back_while_its_removal_closes_is_opened_once_the_close_ends() {
+    let mut sim = Sim::answering(Answer::Hold);
+    sim.feed(Input::Up(0));
+    sim.feed(Input::Gone(0));
+    assert_eq!(sim.machine.phase(), Phase::Closing { attempt: None });
+    sim.feed(Input::Up(0));
+    assert_eq!(sim.last(), NO_ACTIONS);
+    sim.feed(Input::Release(true));
+    assert_eq!(sim.times_of("Open(0)").len(), 2);
+    assert_eq!(
+        sim.machine.phase(),
+        Phase::Opening {
+            attempt: Attempt::Held(1)
+        }
+    );
     sim.check();
 }
 
