@@ -20,7 +20,7 @@ use pods_proto::uplink::UplinkState;
 use crate::link::{SavedKeys, Signal};
 use crate::state::{AdvertIntake, State};
 use adverts::Adverts;
-pub use adverts::{MonitorFact, Sighting};
+pub use adverts::{MonitorFact, Sighting, WORN_NO_CONNECT_LINE};
 use audio::{AudioFact, AudioRequest, Card};
 use battery::Latches;
 use dictation::Dictation;
@@ -246,9 +246,12 @@ impl Policy {
                 self.ear.cut(era, state, now);
                 Vec::new()
             }
-            Fact::Advert(_) | Fact::Monitor(_) | Fact::Mic(_) | Fact::Dictation(_) | Fact::Exit => {
-                Vec::new()
-            }
+            Fact::Advert(_) => Vec::from_iter(
+                self.adverts
+                    .take_skipped()
+                    .map(|reason| Effect::Log(format!("{WORN_NO_CONNECT_LINE}: {reason}"))),
+            ),
+            Fact::Monitor(_) | Fact::Mic(_) | Fact::Dictation(_) | Fact::Exit => Vec::new(),
         };
         effects.extend(monitor);
         effects.extend(ducking);
