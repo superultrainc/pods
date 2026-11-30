@@ -13,12 +13,13 @@ PlasmoidItem {
 
     property bool daemonUp: false
     property var status: Model.defaultStatus()
-    // The change the popup already shows, held over polls until the daemon reports it.
+    // The changes the popup already shows, one per control, held over polls until the daemon reports them.
     property var pending: null
     property string errorText: ""
     property string runningCommand: ""
-    // Single slot: a newer change replaces the queued one, which is what a held key or a wheel produces.
-    property string queuedCommand: ""
+    property string runningField: ""
+    // A change to another control waits its turn; a newer change to a waiting control replaces it, as a wheel needs.
+    property var queued: []
 
     readonly property var battery: PodsModel.panelBattery(Model, status)
     readonly property string subtitle: PodsModel.subtitle(Model, daemonUp, status)
@@ -43,7 +44,7 @@ PlasmoidItem {
 
     toolTipTextFormat: Text.PlainText
     toolTipMainText: daemonUp ? PodsModel.displayName(Model, status) : Model.DEFAULT_NAME
-    toolTipSubText: battery.text === "" ? subtitle : subtitle + ", " + battery.text
+    toolTipSubText: PodsModel.toolTipSubText(errorText, subtitle, battery.text)
 
     switchWidth: Kirigami.Units.gridUnit * 12
     switchHeight: Kirigami.Units.gridUnit * 12
@@ -59,19 +60,22 @@ PlasmoidItem {
 
     function send(command, field, value) {
         if (command === "") return
-        pending = { field: field, value: value }
+        pending = Model.holdChange(pending, field, value)
         status = PodsModel.withField(status, field, value)
         settleTimer.restart()
         if (runningCommand !== "") {
-            queuedCommand = command
+            queued = Model.queueChange(queued, { field: field, command: command })
             return
         }
-        start(command)
+        start({ field: field, command: command })
     }
 
-    function start(command) {
-        runningCommand = command
-        runner.connectSource(command)
+    // The hold restarts with each command, so a change that waited is still shown when it goes out.
+    function start(entry) {
+        runningCommand = entry.command
+        runningField = entry.field
+        settleTimer.restart()
+        runner.connectSource(entry.command)
     }
 
     function setMode(mode) {
@@ -109,9 +113,9 @@ PlasmoidItem {
 
     function applyStatus(exitCode, stdout) {
         const read = PodsModel.readStatus(Model, exitCode, stdout)
-        const settled = PodsModel.settle(read.status, pending)
+        const settled = Model.settleHolds(read.status, pending)
         daemonUp = read.daemonUp
-        pending = settled.pending
+        pending = settled.holds
         if (pending === null) settleTimer.stop()
         status = settled.status
     }
@@ -119,18 +123,18 @@ PlasmoidItem {
     function commandFinished(exitCode, stderr) {
         runningCommand = ""
         if (exitCode !== 0) {
-            pending = null
-            queuedCommand = ""
-            settleTimer.stop()
+            // Only the refused control lets go; the poll here shows the daemon's value for it.
+            pending = Model.releaseHold(pending, runningField, queued)
+            if (pending === null) settleTimer.stop()
             errorText = PodsModel.commandFailureText(Model, exitCode, stderr)
             errorTimer.restart()
             refresh()
-            return
+        } else {
+            settlePoll.restart()
         }
-        settlePoll.restart()
-        if (queuedCommand !== "") {
-            const next = queuedCommand
-            queuedCommand = ""
+        if (queued.length > 0) {
+            const next = queued[0]
+            queued = queued.slice(1)
             start(next)
         }
     }

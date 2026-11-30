@@ -116,6 +116,12 @@ function subtitle(core, daemonUp, status) {
   return core.CONNECTED_TEXT
 }
 
+// A middle click or the wheel changes the mode with the popup shut, so a refusal leads while its message lasts.
+function toolTipSubText(errorText, subtitle, batteryText) {
+  if (errorText !== "") return errorText
+  return batteryText === "" ? subtitle : subtitle + ", " + batteryText
+}
+
 // Passive lets the system tray fold the widget away while there is nothing to show.
 function plasmoidStatus(core, daemonUp, status) {
   if (!daemonUp || !status.ok) return STATUS_ACTIVE
@@ -153,13 +159,6 @@ function withField(status, field, value) {
   for (var key in status) copy[key] = status[key]
   copy[field] = value
   return copy
-}
-
-// Holds a pending value over polls that still report the old one; cleared once the daemon agrees.
-function settle(status, pending) {
-  if (!pending || !status.ok || !(pending.field in status)) return { status: status, pending: null }
-  if (status[pending.field] === pending.value) return { status: status, pending: null }
-  return { status: withField(status, pending.field, pending.value), pending: pending }
 }
 
 function commandFailureText(core, exitCode, stderr) {

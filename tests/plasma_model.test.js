@@ -191,14 +191,39 @@ Deno.test("optimistic values hold until the daemon agrees", () => {
   const status = Core.parseStatus(statusLine())
   const shown = Plasma.withField(status, "noiseMode", Core.NOISE_TRANSPARENCY)
   assertEq([shown.noiseMode, status.noiseMode], [2, 1], "copy leaves the source alone")
-  const pending = { field: "noiseMode", value: Core.NOISE_TRANSPARENCY }
-  const held = Plasma.settle(status, pending)
-  assertEq([held.status.noiseMode, held.pending], [2, pending], "old poll is held over")
-  const agreed = Plasma.settle(Core.parseStatus(statusLine({ noise_mode: 2 })), pending)
-  assertEq([agreed.status.noiseMode, agreed.pending], [2, null], "agreement clears")
-  assertEq(Plasma.settle(status, null).pending, null, "nothing pending")
-  assertEq(Plasma.settle(Core.parseStatus("{"), pending).status.noiseMode, -1, "bad line is not overridden")
-  assertEq(Plasma.settle(status, { field: "bogus", value: 1 }).status.bogus, undefined, "unknown field ignored")
+  const pending = Core.holdChange(null, "noiseMode", Core.NOISE_TRANSPARENCY)
+  const held = Core.settleHolds(status, pending)
+  assertEq([held.status.noiseMode, held.holds], [2, pending], "old poll is held over")
+  const agreed = Core.settleHolds(Core.parseStatus(statusLine({ noise_mode: 2 })), pending)
+  assertEq([agreed.status.noiseMode, agreed.holds], [2, null], "agreement clears")
+  assertEq(Core.settleHolds(status, null).holds, null, "nothing pending")
+  assertEq(Core.settleHolds(Core.parseStatus("{"), pending).status.noiseMode, -1, "bad line is not overridden")
+  assertEq(Core.settleHolds(status, { bogus: 1 }).status.bogus, undefined, "unknown field ignored")
+})
+
+Deno.test("a change to one control is never lost to a change to another", () => {
+  // A middle click, then the two switches in the popup, while the first command still runs.
+  const mode = { field: "noiseMode", command: Plasma.modeCommand(Core, Core.NOISE_TRANSPARENCY) }
+  const caOn = { field: "conversationalAwareness", command: Plasma.switchCommand(Core, "conversational_awareness", true) }
+  const caOff = { field: "conversationalAwareness", command: Plasma.switchCommand(Core, "conversational_awareness", false) }
+  const budOn = { field: "oneBudANC", command: Plasma.switchCommand(Core, "one_bud_anc", true) }
+  const queued = Core.queueChange(Core.queueChange([], caOn), budOn)
+  assertEq([mode].concat(queued).map((entry) => entry.command), [
+    'PATH="$HOME/.local/bin:$PATH" pods set noise transparency',
+    'PATH="$HOME/.local/bin:$PATH" pods set conversational_awareness true',
+    'PATH="$HOME/.local/bin:$PATH" pods set one_bud_anc true',
+  ], "three changes go out in order")
+  assertEq(Core.queueChange([caOn], caOff).map((entry) => entry.command),
+    ['PATH="$HOME/.local/bin:$PATH" pods set conversational_awareness false'], "two changes to one control send the last")
+  let pending = Core.holdChange(null, "noiseMode", Core.NOISE_TRANSPARENCY)
+  pending = Core.holdChange(Core.holdChange(pending, "conversationalAwareness", true), "oneBudANC", true)
+  const read = Plasma.readStatus(Core, 0, statusLine({ noise_mode: 2 }))
+  const settled = Core.settleHolds(read.status, pending)
+  assertEq(
+    [settled.status.noiseMode, settled.status.conversationalAwareness, settled.status.oneBudANC, settled.holds],
+    [2, true, true, { conversationalAwareness: true, oneBudANC: true }],
+    "the waiting changes stay shown after the first one answers",
+  )
 })
 
 Deno.test("errors delegate to Model.js and inline messages escape markup", () => {
@@ -210,4 +235,11 @@ Deno.test("errors delegate to Model.js and inline messages escape markup", () =>
   )
   assertEq(Plasma.inlineMessageText(""), "", "empty")
   assertEq(Plasma.inlineMessageText('<b>x</b> & "y"'), "<p>&lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;</p>", "escaped")
+})
+
+Deno.test("the tooltip leads with a refused change while its message lasts", () => {
+  // The middle click and the wheel change the mode with the popup shut, so the refusal shows where the pointer is.
+  assertEq(Plasma.toolTipSubText("The AirPods are not in an ear.", "Adaptive", "18%"), "The AirPods are not in an ear.", "refusal")
+  assertEq(Plasma.toolTipSubText("", "Adaptive", "18%"), "Adaptive, 18%", "no refusal")
+  assertEq(Plasma.toolTipSubText("", "Not connected", ""), "Not connected", "no battery")
 })

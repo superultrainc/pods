@@ -31,6 +31,8 @@ export class PodsQuickToggle {
         this._signals = [];
         this._state = null;
         this._lastMode = null;
+        this._subtitle = null;
+        this._refusal = '';
         this._lowTextStyle = null;
         this._meterFillStyle = null;
         // No _addIndicator(), so the tile adds no second mark to the top bar.
@@ -196,7 +198,9 @@ export class PodsQuickToggle {
         this.toggle.gicon = gicon;
         // Keep the tile title short so it never ellipsizes; the menu header shows the full model name.
         this.toggle.title = DEFAULT_NAME;
-        this.toggle.subtitle = subtitle;
+        this._subtitle = subtitle;
+        // A press on the tile changes the mode with its menu shut, so a refusal leads the subtitle while it lasts.
+        this.toggle.subtitle = this._refusal || subtitle;
         this.toggle.checked = checked;
         this.toggle.menu.setHeader(gicon, headerTitle, subtitle);
     }
@@ -216,10 +220,16 @@ export class PodsQuickToggle {
         this._errorLabel.text = text;
         this._errorLabel.style = this._lowTextStyle;
         this._errorItem.show();
+        this._refusal = text;
+        this.toggle.subtitle = text;
     }
 
     clearError() {
         this._errorItem.hide();
+        if (!this._refusal)
+            return;
+        this._refusal = '';
+        this.toggle.subtitle = this._subtitle;
     }
 
     hide() {
