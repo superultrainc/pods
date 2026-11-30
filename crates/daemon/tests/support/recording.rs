@@ -275,6 +275,35 @@ fn power_at(samples: &[i16], hz: f64) -> f64 {
     last * last + before * before - coefficient * last * before
 }
 
+/// How far apart two recordings of one node may place a mark: two 2.5 ms analysis windows fit, one lost 20 ms graph cycle does not.
+const SAME_PLACE: Duration = Duration::from_millis(10);
+
+/// The rig miss when two recorders of the daemon's node heard its marks apart, which only a cycle one of them lost can do.
+pub(crate) fn recorders_disagree(capture: &[i16], witness: &[i16]) -> Option<String> {
+    let [heard, witnessed] =
+        [capture, witness].map(|samples| after_first(&dictation_marks(samples)));
+    let apart = |(ours, theirs): (&Range<usize>, &Range<usize>)| {
+        ours.start.abs_diff(theirs.start) > frames(SAME_PLACE)
+            || ours.end.abs_diff(theirs.end) > frames(SAME_PLACE)
+    };
+    if heard.len() == witnessed.len() && !heard.iter().zip(&witnessed).any(apart) {
+        return None;
+    }
+    Some(format!(
+        "the rig missed its timing, so this run cannot judge the daemon: after the first mark the capture heard marks at {heard:?} and the witness at {witnessed:?}"
+    ))
+}
+
+/// The marks as samples after the start of the first, where two recorders that began apart agree.
+fn after_first(marks: &[Range<usize>]) -> Vec<Range<usize>> {
+    let first = marks.first().map_or(0, |mark| mark.start);
+    let shift = |at: usize| at.saturating_sub(first);
+    marks
+        .iter()
+        .map(|mark| shift(mark.start)..shift(mark.end))
+        .collect()
+}
+
 /// The span `samples` of a range hold at the recorder's rate.
 pub(crate) fn span_of(samples: usize) -> Duration {
     span_at(u64::try_from(samples).unwrap(), RECORDER_RATE)

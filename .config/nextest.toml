@@ -40,6 +40,7 @@ filter = '''
 (binary_id(=pods::dictation_slow) & test(=tests::history_recorder_stays_click_free_across_opening_catchup_exit)) |
 (binary_id(=pods::dictation) & test(=tests::dictation_opening::dictation_regression::late_anchor_keeps_the_last_word_at_the_tail_deadline)) |
 (binary_id(=pods::dictation) & test(=tests::dictation_opening::dictation_regression::stalled_reader_keeps_the_quiet_opening_word)) |
+(binary_id(=pods::dictation) & test(=tests::short_dictation_with_leading_silence_keeps_first_and_last_word)) |
 (binary_id(=pods-pw::source) & test(ratio_is_followed))
 '''
 success-output = 'final'

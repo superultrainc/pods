@@ -56,8 +56,24 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::print_stderr,
+        reason = "nextest captures the evidence for the retry"
+    )]
     fn short_dictation_with_leading_silence_keeps_first_and_last_word() {
-        use super::support::recording::counts_after_leaving;
+        const MAX_ATTEMPTS: usize = 2;
+        for attempt in 1..=MAX_ATTEMPTS {
+            let Some(detail) = short_dictation_rig_miss() else {
+                return;
+            };
+            assert!(attempt < MAX_ATTEMPTS, "attempt {attempt}: {detail}");
+            eprintln!("attempt {attempt}: {detail}; retrying on a fresh fixture");
+        }
+    }
+
+    /// Runs the case once, and gives the rig miss instead of a verdict when its two recorders heard the words apart.
+    fn short_dictation_rig_miss() -> Option<String> {
+        use super::support::recording::{counts_after_leaving, frames, recorders_disagree};
 
         const SILENT_FRAMES: u32 = 10;
         const SPOKEN_FRAMES: u32 = 25;
@@ -69,8 +85,10 @@ mod tests {
         doap.hold_start(true);
         doap.silent(SILENT_FRAMES);
         doap.mark(MARK_FRAMES);
-        fixture.list(CAPTURE);
+        // Both recorders link before the list, so no link lands inside the steps timed from the mode.
+        let witness = fixture.witness();
         let recorder = fixture.capture();
+        fixture.list(CAPTURE);
         wait_for("dictation mode set", || doap.mode_seen().then_some(()));
         let mode = Instant::now();
         fixture.start(1);
@@ -80,20 +98,34 @@ mod tests {
 
         let last_mark = FRAME.saturating_mul(SILENT_FRAMES + SPOKEN_FRAMES - MARK_FRAMES);
         pause(last_mark.saturating_sub(mode.elapsed()));
+        let played = [&recorder, &witness].map(|heard| {
+            usize::try_from(heard.frames_on_disk())
+                .unwrap()
+                .saturating_add(frames(MARK_LENGTH.saturating_add(MAX_TAIL)))
+        });
         doap.mark(MARK_FRAMES);
         pause(MARK_LENGTH.saturating_add(MAX_TAIL));
+        // A stalled graph hands the last word over late, so its window is also counted in frames each recorder got.
+        recorder.wait_frames(played[0], HANG_LIMIT);
+        witness.wait_frames(played[1], HANG_LIMIT);
+        let witnessed = witness.finish();
         let samples = recorder.finish();
         fixture.stopped(1);
         assert_eq!(counts_after_leaving(&fixture.rig).underruns, 0);
         let timing = opening(&mut fixture);
-        assert_marks(&samples, 2, MARK_LENGTH, timing);
         let (behind, _) = timing;
         assert!(
             Duration::from_millis(u64::from(behind)) <= TRIMMED_OPENING_LIMIT,
             "{behind} ms"
         );
         fixture.no_uplink();
+        if let Some(detail) = recorders_disagree(&samples, &witnessed) {
+            fixture.finish();
+            return Some(detail);
+        }
+        assert_marks(&samples, 2, MARK_LENGTH, timing);
         fixture.finish();
+        None
     }
 
     #[test]
@@ -471,14 +503,17 @@ mod tests {
         let listed = fixture.list(CAPTURE);
         let recorder = fixture.capture();
         fixture.streaming(1);
+        let doap = fixture.device.pods.doap();
+        let started = doap.starts();
         fixture.list(Listed::Program);
         let call = fixture.call();
         ready_to_read(&call, Duration::from_millis(100));
         fixture.audio.remove_recorder(listed);
         drop(recorder.finish());
         ready_to_read(&call, Duration::from_millis(300));
-        assert_eq!(fixture.device.pods.doap().stops(), [0_u8; 0]);
+        assert_eq!(doap.stops(), [0_u8; 0]);
         fixture.streaming(1);
+        assert_eq!(doap.starts(), started, "a START while the call joined");
         drop(call.finish());
         fixture.stopped(1);
         fixture

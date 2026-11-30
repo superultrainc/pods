@@ -3,9 +3,10 @@
 use std::io::{self, Write};
 
 use pods_proto::doap::doap_mode_on;
-use pods_pwrig::Recorder;
 
-use super::super::super::support::recording::{dictation_marks, frames, rms_dbfs, span_of};
+use super::super::super::support::recording::{
+    dictation_marks, frames, recorders_disagree, rms_dbfs, span_of,
+};
 use super::*;
 
 fn mode_set_at(fixture: &Fixture) -> Instant {
@@ -29,44 +30,6 @@ fn pause_until(mode: Instant, at: Duration) {
         late <= SCHEDULE_SLACK,
         "test thread reached its {at:?} step {late:?} late, so the case did not run"
     );
-}
-
-/// Bounds the minimum file lag in a window, accounting for the time between file-length observations; no upper bound when no read finished inside it.
-fn least_lag(
-    recorder: &Recorder<'_>,
-    from: (Instant, u64),
-    mode: Instant,
-    window: std::ops::Range<Duration>,
-) -> (Duration, Option<Duration>) {
-    const POLL: Duration = Duration::from_millis(1);
-    let mut lower = Duration::MAX;
-    let mut upper: Option<Duration> = None;
-    let mut previous = window
-        .start
-        .saturating_sub(from.0.saturating_duration_since(mode));
-    loop {
-        let started = Instant::now();
-        let written = recorder.frames_on_disk().saturating_sub(from.1);
-        let finished = Instant::now();
-        let audio = span_of(usize::try_from(written).unwrap());
-        // The extra 20 ms offsets a write just after `from` and cancels in differences between unclipped bounds.
-        lower = lower.min(previous.saturating_add(FRAME).saturating_sub(audio));
-        let at = finished.saturating_duration_since(mode);
-        if at <= window.end {
-            let wall = finished
-                .saturating_duration_since(from.0)
-                .saturating_add(FRAME);
-            let lag = wall.saturating_sub(audio);
-            upper = Some(upper.map_or(lag, |least| least.min(lag)));
-        }
-        if started.saturating_duration_since(mode) >= window.end {
-            return (lower, upper);
-        }
-        previous = started.saturating_duration_since(from.0);
-        if at < window.end {
-            pause(POLL);
-        }
-    }
 }
 
 #[test]
@@ -187,8 +150,7 @@ fn stalled_reader_rig_miss() -> Option<String> {
     reason = "nextest captures the evidence for the retry"
 )]
 fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
-    // A 4 vCPU runner missed the rig twice in a row, 62 ms and then 14 ms behind.
-    const MAX_ATTEMPTS: usize = 3;
+    const MAX_ATTEMPTS: usize = 2;
     for attempt in 1..=MAX_ATTEMPTS {
         let Some(detail) = late_anchor_rig_miss() else {
             return;
@@ -198,7 +160,7 @@ fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
     }
 }
 
-/// Runs the case once, and gives the rig miss instead of a verdict when the recorder fell behind between the words.
+/// Runs the case once, and gives the rig miss instead of a verdict when its two recorders heard the words apart.
 fn late_anchor_rig_miss() -> Option<String> {
     const BURST: u32 = 3;
     const PER_NOTIFICATION: u32 = 2;
@@ -211,10 +173,6 @@ fn late_anchor_rig_miss() -> Option<String> {
     const TAIL_DEADLINE: Duration = Duration::from_millis(1_277);
     // Ruling A closes at most 43 ms in 1 s at 1.045, so the 1,300 ms input keeps 1,252 ms after 5 ms of analysis slack.
     const TAIL_FLOOR: Duration = Duration::from_millis(1_252);
-    // Watch three recorder cycles to sample near a write.
-    const LAG_WINDOW: Duration = FRAME.saturating_mul(3);
-    // Allow 5 ms of measured lag growth between the windows.
-    const RECORDER_SLACK: Duration = Duration::from_millis(5);
 
     let mut fixture = Fixture::with_recorder_quantum();
     let doap = fixture.device.pods.doap();
@@ -224,45 +182,33 @@ fn late_anchor_rig_miss() -> Option<String> {
     doap.mark(FIRST_WORD);
     // The 2+1 burst sets the initial anchor late and fits inside the reader's normal latency.
     doap.stall(STALL);
-    fixture.list(CAPTURE);
+    // Both recorders link before the list, so no link lands inside the steps timed from the mode.
+    let witness = fixture.witness();
     let recorder = fixture.capture();
+    fixture.list(CAPTURE);
     let mode = mode_set_at(&fixture);
     fixture.start(1);
     pause_until(mode, RELEASE);
     doap.release_start();
-    let from = (Instant::now(), recorder.frames_on_disk());
-    let before = least_lag(
-        &recorder,
-        from,
-        mode,
-        RELEASE..RELEASE.saturating_add(LAG_WINDOW),
-    );
     pause_until(mode, MARK_AT);
+    let played = [&recorder, &witness].map(|heard| {
+        usize::try_from(heard.frames_on_disk())
+            .unwrap()
+            .saturating_add(frames(PLAY_WORD))
+    });
     doap.mark(MARK_FRAMES);
-    let after_end = MARK_AT.saturating_add(PLAY_WORD);
-    let after_start = after_end.saturating_sub(LAG_WINDOW);
-    pause(after_start.saturating_sub(mode.elapsed()));
-    let after = least_lag(&recorder, from, mode, after_start..after_end);
-    let fell = before.1.map(|most| after.0.saturating_sub(most));
+    pause(PLAY_WORD);
+    // A stalled graph hands the last word over late, so its window is also counted in frames each recorder got.
+    recorder.wait_frames(played[0], HANG_LIMIT);
+    witness.wait_frames(played[1], HANG_LIMIT);
+    let witnessed = witness.finish();
     let samples = recorder.finish();
     fixture.stopped(1);
     fixture.no_uplink();
     assert_eq!(opening(&mut fixture), (0, None), "opening catch-up ran");
-    if let Some(fell) = fell.filter(|fell| *fell > RECORDER_SLACK) {
+    if let Some(detail) = recorders_disagree(&samples, &witnessed) {
         fixture.finish();
-        return Some(format!(
-            "the rig missed its timing, so this run cannot judge the daemon: the recorder fell {fell:?} behind the wall clock between the words"
-        ));
-    }
-    let unsure = before
-        .1
-        .and(after.1)
-        .map(|most| most.saturating_sub(before.0));
-    if unsure.is_none_or(|unsure| unsure > RECORDER_SLACK) {
-        fixture.finish();
-        panic!(
-            "the test thread could not resolve recorder lag within {RECORDER_SLACK:?}, so the case did not run"
-        );
+        return Some(detail);
     }
     let marks = dictation_marks(&samples);
     assert_eq!(marks.len(), 2, "{marks:?}");

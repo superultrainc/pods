@@ -13,6 +13,8 @@ use crate::{Process, Server, read_at_most, wait_until};
 
 /// The node and the rate of Superwhisper's recorder.
 const CAPTURE: (&str, u32) = ("superwhisper-capture", 16_000);
+/// A second recorder at Superwhisper's format under its own node name, so links by name stay unique.
+const WITNESS: (&str, u32) = ("superwhisper-witness", CAPTURE.1);
 /// The node and the rate of the copy Superwhisper records when it keeps recordings.
 const HISTORY: (&str, u32) = ("superwhisper-history", 48_000);
 
@@ -36,6 +38,11 @@ impl<'server> Recorder<'server> {
     /// Superwhisper's recorder, 16 kHz mono 16 bit into `file`.
     pub fn superwhisper(server: &'server Server, target: &str, file: &Path) -> Self {
         Self::start(server, target, file, CAPTURE)
+    }
+
+    /// Superwhisper's recorder again under its own node name, 16 kHz mono 16 bit into `file`.
+    pub fn witness(server: &'server Server, target: &str, file: &Path) -> Self {
+        Self::start(server, target, file, WITNESS)
     }
 
     /// Superwhisper's second recorder, 48 kHz mono 16 bit into `file`.
