@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pods_fake::{Fault, Profile};
 use pods_samples::advert::{Advert, HEADER_LEN};
@@ -28,6 +28,8 @@ const IN_CASE_HEADER: [u8; HEADER_LEN] = [
 const CONNECTION_AT: usize = 10;
 /// The daemon's 30 s `CALL_TIMEOUT_MS`, past which a call BlueZ never answers fails.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// Core's 10 s `MANUAL_HOLD_CLEAR_MS`, past which out-of-ear time alone clears a disconnect hold.
+const HOLD_CLEAR: Duration = Duration::from_secs(10);
 
 #[test]
 fn a_wear_edge_connects_the_paired_device_through_bluez() {
@@ -309,9 +311,16 @@ fn a_case_advert_during_the_handshake_releases_the_disconnect_hold() {
     rig.wait_status("the out-of-ear advert", |status| status["lid_state"] != 1);
     device.pods.send(&features_ack());
     rig.wait_logged("link: features to up");
+    let dropped = Instant::now();
     rig.link_down(&device);
     rig.wait_entered("idle", 1);
     let _advertiser = out_then_worn(&rig);
+    // Out of ear for the whole hold timeout, the worn read would clear a hold restored at the link up.
+    let worn = dropped.elapsed();
+    assert!(
+        worn < HOLD_CLEAR,
+        "the drop to the worn advert took {worn:?}"
+    );
     wait_for("the wear edge after the case released the hold", || {
         wear_call(&rig)
     });
@@ -346,9 +355,16 @@ fn ten_seconds_out_before_the_link_comes_back_release_the_disconnect_hold() {
     let output = rig.client(&["do", "connect"]);
     assert!(output.status.success(), "do connect: {output:?}");
     rig.wait_filled();
+    let dropped = Instant::now();
     rig.link_down(&device);
     rig.wait_entered("idle", 1);
     let _advertiser = out_then_worn(&rig);
+    // Out of ear for the whole hold timeout, the worn read would clear a hold restored at the link up.
+    let worn = dropped.elapsed();
+    assert!(
+        worn < HOLD_CLEAR,
+        "the drop to the worn advert took {worn:?}"
+    );
     wait_for("the wear edge after ten seconds out", || wear_call(&rig));
     rig.finish();
 }

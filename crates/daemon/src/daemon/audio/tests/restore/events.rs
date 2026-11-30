@@ -505,8 +505,24 @@ fn an_emptied_list_answered_again_after_a_recorder_event_is_not_told() {
 
 #[test]
 fn a_list_still_empty_after_a_recorder_event_is_told_once_it_is_read_again() {
-    let (told, answered) =
-        after_a_recorder_event_before_the_second_answer(SubscriptionEventType::Changed, Vec::new());
+    let (before, told, answered) = on_paused_clock(async {
+        let mut server = with_a_recorder().await;
+        server.empty().await;
+        let (seq, command) = server.list_asked().await;
+        let event = recorder_event(SubscriptionEventType::Changed);
+        server.stream.write_all(&event).await.unwrap();
+        server.answer(seq, &command).await;
+        let (seq, command) = server.list_asked().await;
+        server.answer(seq, &command).await;
+        // The fourth read is held, so nothing told before its answer comes from the third.
+        let (seq, command) = server.list_asked().await;
+        sleep(QUIET).await;
+        let before = server.told();
+        server.answer(seq, &command).await;
+        server.answer_until_quiet().await;
+        (before, server.told(), server.finish().await)
+    });
+    assert_eq!(before, []);
     assert_eq!(told, ENDED);
     assert_eq!(answered, [LIST; 4]);
 }

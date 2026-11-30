@@ -145,6 +145,8 @@ fn burst_only_short_dictation_plays_the_burst_when_flushed_at_stop() {
 
 #[test]
 fn two_dictations_keep_their_pre_roll_while_the_source_stays_running() {
+    use super::super::support::recording::frames_at;
+
     const PLAYBACK_SPAN: Duration = Duration::from_secs(30);
     const SILENT_FRAMES: u32 = 10;
     const HELD_START: Duration = FRAME.saturating_mul(SILENT_FRAMES + 1);
@@ -170,7 +172,10 @@ fn two_dictations_keep_their_pre_roll_while_the_source_stays_running() {
         pause(HELD_START.saturating_sub(mode.elapsed()));
         doap.release_start();
         fixture.streaming(count);
-        pause(PLAY_OPENING);
+        // The opening is counted in frames the recorder got, as a stalled graph hands them over late.
+        let streamed = usize::try_from(recorder.frames_on_disk()).unwrap();
+        let opening_frames = frames_at(PLAY_OPENING, recorder.rate());
+        recorder.wait_frames(streamed.saturating_add(opening_frames), HANG_LIMIT);
         let samples = recorder.finish();
         assert_eq!(wait_node(&fixture.server)["info"]["state"], "running");
         fixture.audio.remove_recorder(listed);

@@ -16,6 +16,7 @@ const GRAPH_RUNNING: Duration = Duration::from_millis(100);
 const DICTATION_LISTED: &str = "mic: recorders (dictation 1, other 0)";
 const CALL_LISTED: &str = "mic: recorders (dictation 0, other 1)";
 const SERVER_DOWN: &str = "audio: the audio server is down";
+const FIRST_TRY: &str = "dictation: start sent (try 1)";
 
 /// How many lines of the daemon's log start with `start`.
 fn logged(log: &Path, start: &str) -> usize {
@@ -189,7 +190,13 @@ fn a_late_list_on_a_reopened_source_does_not_stop_the_next_dictation() {
     wait_for("the list read on the new index", || {
         (list_reads(&fixture) > reads.saturating_add(2)).then_some(())
     });
-    fixture.rig.wait_queued_inputs_applied();
+    // The sink list is read after the reply to that list, so the driver has applied what it told.
+    fixture.rig.wait_sink_told();
+    let refreshed_log = fs::read_to_string(&log).unwrap();
+    assert!(
+        !refreshed_log.contains(SERVER_DOWN),
+        "the audio server was lost before the source refresh"
+    );
     assert_eq!(logged(&log, LEFT), 1, "the late list stopped the dictation");
     assert_eq!(logged(&log, NO_RECORDER), 0, "the late list was told");
     assert_eq!(fixture.device.pods.doap().stops(), [HOST_STOP]);
@@ -197,7 +204,8 @@ fn a_late_list_on_a_reopened_source_does_not_stop_the_next_dictation() {
 
     drop(recorder.finish());
     fixture.stopped(2);
-    assert_eq!(fixture.device.pods.doap().starts(), 2);
+    // A START the pods refuse is tried again inside its span, so the spans are counted by their first try.
+    assert_eq!(logged(&log, FIRST_TRY), 2);
     assert_eq!(logged(&log, DICTATION_LISTED), 1);
     fixture.no_uplink();
     fixture.finish();

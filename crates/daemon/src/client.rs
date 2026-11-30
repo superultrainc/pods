@@ -257,7 +257,14 @@ mod tests {
     /// Replies around the size bound with no newline, half behind the error prefix, so only the bound can end them.
     fn long_reply() -> impl Strategy<Value = Vec<u8>> {
         let length = MAX_REPLY_BYTES - BOUND_MARGIN_BYTES..=MAX_REPLY_BYTES + BOUND_MARGIN_BYTES;
-        let byte = any::<u8>().prop_filter("no newline", |&byte| byte != NEWLINE);
+        // Each of the 255 other values once, by a map so no case is rejected.
+        let byte = (0..u8::MAX).prop_map(|byte| {
+            if byte < NEWLINE {
+                byte
+            } else {
+                byte.saturating_add(1)
+            }
+        });
         let body =
             length.prop_flat_map(move |length| proptest::collection::vec(byte.clone(), length));
         (any::<bool>(), body).prop_map(|(refusal, mut reply)| {

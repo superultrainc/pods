@@ -197,6 +197,7 @@ mod tests {
     fn a_call_after_an_unsolicited_uplink_marker_starts_on_try_one() {
         const STALL: Duration = Duration::from_millis(UPLINK_STALL_MS);
         const CAPTURE_SPAN: Duration = Duration::from_millis(300);
+        const LINKED: &str = "mic: recorder linked";
 
         let (mut rig, device, audio) = rig_with_audio("auto", &[MODEL_NUMBER], SinkState::Running);
         let pipewire = start(&rig);
@@ -219,14 +220,14 @@ mod tests {
             "START before the recorder linked"
         );
 
-        let linked = Instant::now();
         pipewire.link(&source, recorder.node());
-        let first = &wait_starts(&device, 1)[0];
-        assert_gap(
-            "uplink START after the recorder linked",
-            linked,
-            first.at,
-            &(Duration::ZERO..=REAL_TIME_SLACK),
+        rig.wait_logged(LINKED);
+        rig.wait_queued_inputs_applied();
+        // The START goes out in the step that saw the recorder link, so no timer stands between them.
+        assert_eq!(
+            logged(&mut rig, &start_sent_line(1)),
+            1,
+            "no START in the step that saw the recorder link"
         );
         wait_packets(&device.pods.uplink(), 1);
         let capture_frames = frames_at(CAPTURE_SPAN, recorder.rate());
