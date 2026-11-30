@@ -1,6 +1,9 @@
 //! The kept case on the driver: kept from each reading, forgotten once ruled out, shown on a blank case.
 
+use std::time::Duration;
+
 use pods_core::case_memory;
+use pods_core::policy::Sighting;
 use pods_core::state::State;
 use pods_proto::addr::BdAddr;
 
@@ -42,5 +45,18 @@ impl Driver {
         });
         // A link that came up while the buds are worn reads no case.
         self.restore_case(next, device, now);
+    }
+
+    /// Reads an advert over the kept case, so the blank case after a restart does not take the coarse nibble instead.
+    pub(super) fn advert(&mut self, next: &mut State, sighting: &Sighting, now: Duration) -> Option<BdAddr> {
+        let active = self.machine.active_device();
+        let ours = active.or(next.advert_device).or(self.policy.keyed_device());
+        let filled = self.restore_case(next, ours, (self.unix_now)());
+        let connect = self.policy.advert(next, sighting, active, now);
+        // An advert that did not resolve to the kept device leaves the case blank, as it found it.
+        if filled && active.or(next.advert_device) != ours {
+            next.batteries.case = None;
+        }
+        connect
     }
 }

@@ -1,5 +1,6 @@
 //! Runs the link machine: events, SDUs, commands and the clock in; state and actions out.
 
+mod audio_ask;
 mod case;
 mod reader;
 mod reports;
@@ -62,9 +63,6 @@ const EXIT_BEFORE_RESTORE_LINE: &str = "mic: exit before restore";
 const EXIT_UPLINK_RUNNING_LINE: &str = "mic: exit with the uplink running, the sink is playing";
 const DECODER_RESET_LINE: &str = "mic: decoder reset";
 const RECORDER_LINKED_LINE: &str = "mic: recorder linked";
-
-/// Read by the daemon tests, as `link: connect when worn` is.
-const AUDIO_ASK_LINE: &str = "link: connect for audio";
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum DeviceEvent {
@@ -543,30 +541,6 @@ impl Driver {
             self.call(device, call, false, true);
         }
         self.route_effects(effects);
-    }
-
-    /// The machine's connect for a worn device whose card stayed missing, once the policy finds it due; none while the daemon stops.
-    fn audio_ask(&mut self, next: &mut State) -> Option<(BdAddr, Call)> {
-        if self.exit.is_some() || !self.policy.audio_ask_due(next) {
-            return None;
-        }
-        let ask = self.machine.connect_for_audio(next)?;
-        self.policy.audio_asked();
-        log(AUDIO_ASK_LINE);
-        Some(ask)
-    }
-
-    /// Reads an advert over the kept case, so the blank case after a restart does not take the coarse nibble instead.
-    fn advert(&mut self, next: &mut State, sighting: &Sighting, now: Duration) -> Option<BdAddr> {
-        let active = self.machine.active_device();
-        let ours = active.or(next.advert_device).or(self.policy.keyed_device());
-        let filled = self.restore_case(next, ours, (self.unix_now)());
-        let connect = self.policy.advert(next, sighting, active, now);
-        // An advert that did not resolve to the kept device leaves the case blank, as it found it.
-        if filled && active.or(next.advert_device) != ours {
-            next.batteries.case = None;
-        }
-        connect
     }
 
     /// Publishes preferences and state only when each changes.
