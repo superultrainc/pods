@@ -277,8 +277,9 @@ toolchain, or `./setup --binary /path/to/pods` to use a matching build.
 
 Run `./uninstall.sh` from a bundle or `./setup --uninstall` from the checkout.
 Pairing keys, state and settings are kept by default. Add `--purge` to delete
-the state directory and the settings folder `~/.config/pods` when each is a real
-folder inside your home, not a link.
+the state directory and the settings folder, `~/.config/pods` by default, when
+each is a real folder inside your home. A state directory that is a link stops
+the whole purge before anything is removed.
 
 </details>
 

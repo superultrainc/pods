@@ -106,6 +106,18 @@ case "$2" in
         esac
         ;;
     daemon-reload) ;;
+    show)
+        # Answers show -p FragmentPath --value UNIT with the first unit file on the user search path.
+        [ "$3 $4 $5" = '-p FragmentPath --value' ] || exit 4
+        for fragment in "$XDG_CONFIG_HOME/systemd/user/$6" "$XDG_RUNTIME_DIR/systemd/user/$6" \
+            "$XDG_DATA_HOME/systemd/user/$6" "$HOME/.local/share/systemd/user/$6"; do
+            if [ -e "$fragment" ] || [ -L "$fragment" ]; then
+                printf '%s\n' "$fragment"
+                exit 0
+            fi
+        done
+        printf '\n'
+        ;;
     *) exit 4 ;;
 esac
 STUB
@@ -488,7 +500,11 @@ expect_error 'refusing to purge state outside HOME' env PODS_TEST_STATE_DIR="$fi
 printf 'custom PATH file\n' >> "$XDG_CONFIG_HOME/fish/conf.d/pods.fish"
 touch "$XDG_RUNTIME_DIR/pods.sock"
 printf 'custom icon\n' > "$status_icons/pods-max-symbolic.svg"
+run_start=$(wc -l < "$TEST_COMMANDS")
 "$root/setup" --uninstall
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+grep -Fqx 'systemctl --user disable --now podsd.service' <<< "$run_commands"
+[[ ! -f $XDG_RUNTIME_DIR/podsd.service.active && ! -f $XDG_RUNTIME_DIR/podsd.service.enabled ]]
 [[ -f $XDG_STATE_HOME/pods/keys.json && ! -e $unit && ! -e $app && ! -e $XDG_RUNTIME_DIR/pods.sock ]]
 [[ -f $XDG_CONFIG_HOME/pods/prefs.json && -d $XDG_DATA_HOME/pods ]]
 [[ ! -L $HOME/.local/bin/pods && ! -L $HOME/.local/bin/pods-ctl && ! -L $plugin/superwhisper.pods ]]
@@ -519,6 +535,12 @@ printf 'unrelated file\n' > "$HOME/keep/sentinel"
 ln -s -- "$HOME/keep" "$XDG_STATE_HOME/pods"
 expect_error 'refusing to purge through a state link' "$uninstall" --purge
 [[ -L $XDG_STATE_HOME/pods && $(< "$HOME/keep/sentinel") == 'unrelated file' ]]
+remove_fixture_file "$XDG_STATE_HOME/pods"
+
+printf '%s\n' 'Testing purge with a plain file at the state path'
+printf 'not a folder\n' > "$XDG_STATE_HOME/pods"
+expect_error 'refusing to purge a state path that is not a directory' "$uninstall" --purge
+[[ $(< "$XDG_STATE_HOME/pods") == 'not a folder' ]]
 remove_fixture_file "$XDG_STATE_HOME/pods"
 
 printf '%s\n' 'Testing purge with a settings link and with settings outside HOME'
@@ -637,15 +659,14 @@ if [ "$1 $2 $3" = 'plugin enable io.github.thisisgm.omapods' ]; then
 fi
 STUB
 chmod 0755 -- stubs/omarchy
+run_start=$(wc -l < "$TEST_COMMANDS")
 expect_error 'Omarchy could not enable superwhisper.pods' "$install" --binary "$fixture/pods-good"
 [[ ! -e $app/current && ! -e $unit && ! -L $HOME/.local/bin/pods ]]
 [[ ! -f $XDG_RUNTIME_DIR/podsd.service.active && ! -f $XDG_RUNTIME_DIR/podsd.service.enabled ]]
 [[ ! -e $plugin/superwhisper.pods && -f $plugin/io.github.thisisgm.omapods/manifest.json ]]
-# The daemon chose no tray while the widget link was there, so it must stop or restart once the link is gone.
-# Sample input: 412:omarchy plugin enable superwhisper.pods, a line number and a logged command from grep -n.
-last_enable=$(grep -nFx 'omarchy plugin enable superwhisper.pods' "$TEST_COMMANDS" | tail -n 1 | cut -d : -f 1)
-last_service=$(grep -nEx 'systemctl --user (restart|stop) podsd.service' "$TEST_COMMANDS" | tail -n 1 | cut -d : -f 1)
-((last_service > last_enable))
+# The widget steps come before the daemon starts, so a daemon that never ran wrote nothing.
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+if grep -Eq '^systemctl --user (enable|disable|start|restart|stop) podsd\.service$' <<< "$run_commands"; then exit 1; fi
 grep -Fqx 'keep me on failure' "$plugin/io.github.thisisgm.omapods/manifest.json"
 [[ $(grep -Fxc 'omarchy plugin enable io.github.thisisgm.omapods' "$TEST_COMMANDS") == 2 ]]
 remove_fixture_tree "$plugin/io.github.thisisgm.omapods"
@@ -884,6 +905,18 @@ expect_error 'pods: the pods package owns Pods on this machine, so update it wit
     env LC_ALL=C.UTF-8 PATH="$handover/pacman:$PATH" PODS_TEST_INSTALLED=1 PODS_TEST_OWNER='pods 1.0.0-1' "$install" --binary "$fixture/pods-good"
 [[ $(< result.log) == 'pods: the pods package owns Pods on this machine, so update it with omarchy update and remove it with omarchy pkg drop pods' ]]
 [[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
+# A purge would delete the package's setup marker, so the next login would enable a daemon the user disabled.
+mkdir -p -- "$XDG_CONFIG_HOME/pods" "$XDG_STATE_HOME/pods"
+touch -- "$XDG_CONFIG_HOME/pods/package-setup.done"
+printf 'prefs\n' > "$XDG_CONFIG_HOME/pods/prefs.json"
+printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
+home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
+expect_error 'Remove it with omarchy pkg drop pods' \
+    env LC_ALL=C.UTF-8 PATH="$handover/pacman:$PATH" PODS_TEST_INSTALLED=1 PODS_TEST_OWNER='pods 1.0.0-1' "$uninstall" --purge
+[[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
+remove_fixture_tree "$XDG_CONFIG_HOME/pods"
+remove_fixture_tree "$XDG_STATE_HOME/pods"
 "$uninstall"
 for owner in '' 'pods-extra 1.0-1' 'other 2.0-1'; do
     env LC_ALL=C.UTF-8 PATH="$handover/pacman:$PATH" PODS_TEST_INSTALLED=1 PODS_TEST_OWNER="$owner" "$install" --binary "$fixture/pods-good"
@@ -918,6 +951,64 @@ grep -Fq "leaving $unit and podsd.service alone" result.log
 remove_fixture_file "$unit"
 remove_fixture_file "$XDG_RUNTIME_DIR/pods.sock"
 
+printf '%s\n' 'Testing that uninstall leaves a daemon from a higher priority unit running'
+foreign="$XDG_RUNTIME_DIR/systemd/user/podsd.service"
+mkdir -p -- "${foreign%/*}" "${shadow%/*}"
+printf '[Service]\nExecStart=/usr/bin/true\n' > "$foreign"
+cp -- "$root/packaging/systemd/podsd.service" "$shadow"
+touch "$XDG_RUNTIME_DIR/podsd.service.enabled" "$XDG_RUNTIME_DIR/podsd.service.active" "$XDG_RUNTIME_DIR/pods.sock"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$uninstall"
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
+[[ ! -e $shadow && -f $foreign && -e $XDG_RUNTIME_DIR/pods.sock ]]
+[[ -f $XDG_RUNTIME_DIR/podsd.service.enabled && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+for path in "$foreign" "$XDG_RUNTIME_DIR"/{podsd.service.enabled,podsd.service.active,pods.sock}; do
+    remove_fixture_file "$path"
+done
+
+printf '%s\n' 'Testing that uninstall removes the socket only after it stopped its own daemon'
+PODS_SKIP_SERVICE=1 "$install" --binary "$fixture/pods-good"
+touch "$XDG_RUNTIME_DIR/pods.sock"
+PODS_SKIP_SERVICE=1 "$uninstall"
+[[ ! -e $unit && -e $XDG_RUNTIME_DIR/pods.sock ]]
+remove_fixture_file "$XDG_RUNTIME_DIR/pods.sock"
+
+printf '%s\n' 'Testing that a failed install puts the legacy widget back'
+real_mv=$(command -v mv)
+mkdir -- fail-mv
+cat > fail-mv/mv <<STUB
+#!/bin/sh
+# Fails the one move whose destination matches PODS_TEST_FAIL_MV and runs every other move.
+for destination; do :; done
+case \$destination in \$PODS_TEST_FAIL_MV) exit 1 ;; esac
+exec $real_mv "\$@"
+STUB
+chmod 0755 -- fail-mv/mv
+legacy_widget="$plugin/io.github.thisisgm.omapods"
+"$install" --binary "$fixture/pods-good"
+mkdir -- "$legacy_widget"
+printf 'legacy plugin\n' > "$legacy_widget/manifest.json"
+# An upgrade whose previous link cannot be published.
+run_start=$(wc -l < "$TEST_COMMANDS")
+expect_error "rolling back $upgrade" env PATH="$fixture/fail-mv:$PATH" PODS_TEST_FAIL_MV="$app/previous" "$good/install.sh"
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+[[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -L $app/previous ]]
+grep -Fqx 'legacy plugin' "$legacy_widget/manifest.json"
+[[ $(grep -Fxc 'omarchy plugin disable io.github.thisisgm.omapods' <<< "$run_commands") == \
+    "$(grep -Fxc 'omarchy plugin enable io.github.thisisgm.omapods' <<< "$run_commands")" ]]
+# A legacy widget that was disabled but could not be moved aside.
+run_start=$(wc -l < "$TEST_COMMANDS")
+expect_error "rolling back $version" env PATH="$fixture/fail-mv:$PATH" \
+    PODS_TEST_FAIL_MV="$HOME/.config/omarchy/pods-legacy.*/io.github.thisisgm.omapods" "$install" --binary "$fixture/pods-good"
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+[[ $(readlink -- "$app/current") == "$version" ]]
+grep -Fqx 'legacy plugin' "$legacy_widget/manifest.json"
+grep -Fqx 'omarchy plugin disable io.github.thisisgm.omapods' <<< "$run_commands"
+grep -Fqx 'omarchy plugin enable io.github.thisisgm.omapods' <<< "$run_commands"
+"$uninstall"
+remove_fixture_tree "$legacy_widget"
+
 printf '%s\n' 'Testing the BlueZ hint when BlueZ does not answer'
 cp -- stubs/busctl stubs/busctl.orig
 printf '#!/bin/sh\nexit 1\n' > stubs/busctl
@@ -925,8 +1016,29 @@ chmod 0755 -- stubs/busctl
 "$install" --binary "$fixture/pods-good" > result.log 2>&1
 mv -f -- stubs/busctl.orig stubs/busctl
 if grep -Fq 'BlueZ experimental monitoring is off' result.log; then exit 1; fi
-grep -Fq 'no Bluetooth adapter' result.log
+grep -Fq 'Pods could not ask BlueZ about hci0' result.log
 "$uninstall"
+
+printf '%s\n' 'Testing that the librepods binary goes only when its unit runs it from the home'
+legacy_unit="$XDG_CONFIG_HOME/systemd/user/librepods.service"
+mkdir -p -- "${legacy_unit%/*}"
+printf '[Service]\n#ExecStart=%%h/.local/bin/librepods daemon\nExecStart=/usr/bin/librepods\n' > "$legacy_unit"
+printf 'other binary\n' > "$HOME/.local/bin/librepods"
+"$install" --binary "$fixture/pods-good"
+[[ ! -e $legacy_unit && $(< "$HOME/.local/bin/librepods") == 'other binary' ]]
+"$uninstall"
+remove_fixture_file "$HOME/.local/bin/librepods"
+# A local bin folder linked out of the home holds nothing the installer may delete.
+mv -T -- "$HOME/.local/bin" "$fixture/bin-aside"
+mkdir -- "$fixture/outside-bin"
+ln -s -- "$fixture/outside-bin" "$HOME/.local/bin"
+printf '[Service]\nExecStart=%%h/.local/bin/librepods daemon\n' > "$legacy_unit"
+printf 'old binary\n' > "$fixture/outside-bin/librepods"
+"$install" --binary "$fixture/pods-good"
+[[ ! -e $legacy_unit && $(< "$fixture/outside-bin/librepods") == 'old binary' ]]
+"$uninstall"
+remove_fixture_file "$HOME/.local/bin"
+mv -T -- "$fixture/bin-aside" "$HOME/.local/bin"
 
 printf '%s\n' 'Testing that only Omarchy hears about the Omarchy package'
 # An omarchy on the host must not answer here, so this run sees every host program except omarchy.

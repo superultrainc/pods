@@ -419,7 +419,7 @@ new_home old-unit
 old_unit="$XDG_CONFIG_HOME/systemd/user/librepods.service"
 mkdir -p -- "${old_unit%/*}" "$XDG_CONFIG_HOME/librepods" "$XDG_STATE_HOME/librepods" "$omarchy_dir/plugins" "$units" \
     "$HOME/.local/bin"
-printf '[Service]\nExecStart=/usr/bin/librepods\n' > "$old_unit"
+printf '[Service]\n#ExecStart=%%h/.local/bin/librepods daemon\nExecStart=/usr/bin/librepods\n' > "$old_unit"
 printf 'other binary\n' > "$HOME/.local/bin/librepods"
 printf 'prefs\n' > "$XDG_CONFIG_HOME/librepods/prefs.json"
 printf 'keys\n' > "$XDG_STATE_HOME/librepods/keys.json"
@@ -447,6 +447,18 @@ run_setup
 [[ ! -e $old_unit && ! -e $HOME/.local/bin/librepods ]]
 [[ ! -f $units/librepods.service.enabled && ! -f $units/librepods.service.active ]]
 second_run_changes_nothing
+
+printf '%s\n' 'Case: the Rust daemon unit with a local bin folder linked out of the home'
+new_home old-binary-linked-bin
+old_unit="$XDG_DATA_HOME/systemd/user/librepods.service"
+outside_bin="$case_dir/outside-bin"
+mkdir -p -- "${old_unit%/*}" "$HOME/.local" "$outside_bin" "$units"
+"$real_ln" -s -- "$outside_bin" "$HOME/.local/bin"
+printf '[Service]\nExecStart=%%h/.local/bin/librepods daemon\n' > "$old_unit"
+printf 'old binary\n' > "$outside_bin/librepods"
+touch -- "$units/librepods.service.enabled" "$units/librepods.service.active"
+run_setup
+[[ ! -e $old_unit && $(< "$outside_bin/librepods") == 'old binary' ]]
 
 printf '%s\n' 'Case: the C++ daemon unit whose stop fails'
 new_home old-unit-stop-fails
@@ -783,7 +795,7 @@ printf '%s\n' 'Case: BlueZ does not answer'
 new_home no-bluez
 export PODS_TEST_NO_BLUEZ=1
 run_setup
-grep -Fq 'no Bluetooth adapter' "$fixture/result.log"
+grep -Fq 'Pods could not ask BlueZ about hci0' "$fixture/result.log"
 if grep -Fq 'BlueZ experimental monitoring' "$fixture/result.log"; then exit 1; fi
 
 printf '%s\n' 'Case: run as root'

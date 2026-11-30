@@ -17,8 +17,13 @@ esac
 
 setup_paths
 state="$state_home/pods"
-# Sample input: /home/user/.local/state/pods, returned by pods state-dir.
 if ((purge)); then
+    # Sample input: /usr/bin/pods is owned by pods 1.0.0-1
+    if LC_ALL=C pacman -Q pods >/dev/null 2>&1 &&
+        [[ $(LC_ALL=C pacman -Qo /usr/bin/pods 2>/dev/null) == '/usr/bin/pods is owned by pods '* ]]; then
+        fail 'the pods package owns Pods on this machine. Remove it with omarchy pkg drop pods before purging its data'
+    fi
+    # Sample input: /home/user/.local/state/pods, returned by pods state-dir.
     if link_is "$bin_dir/pods" "$pods_link" && [[ -x $pods_link ]]; then
         state=$(timeout --kill-after=2s 2s "$bin_dir/pods" state-dir) || fail 'pods state-dir failed'
     fi
@@ -31,6 +36,7 @@ if ((purge)); then
             fail "refusing to remove state link outside HOME: $state"
         fail "refusing to purge through a state link: $state"
     fi
+    [[ ! -e $state || -d $state ]] || fail "refusing to purge a state path that is not a directory: $state"
 fi
 
 # The installers write plain unit files, so a linked unit (Home Manager makes one) belongs to another tool.
@@ -47,10 +53,20 @@ stopped=0
 if [[ -n $linked_unit ]]; then
     printf 'pods: leaving %s and podsd.service alone, as the unit is a link another tool manages\n' "$linked_unit" >&2
 elif ((${#installed_units[@]})); then
-    units disable --now podsd.service
+    if [[ ${PODS_SKIP_SERVICE:-0} != 1 ]]; then
+        # Sample input: /home/user/.config/systemd/user/podsd.service
+        fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
+        # Only a unit of ours that systemd actually uses is stopped, so a unit the user made above it keeps running.
+        for path in "${installed_units[@]}"; do
+            if [[ ! -L $fragment && $path -ef $fragment ]]; then
+                if systemctl --user is-active --quiet podsd.service; then stopped=1; fi
+                systemctl --user disable --now podsd.service
+                break
+            fi
+        done
+    fi
     rm -f -- "${installed_units[@]}"
     units daemon-reload
-    stopped=1
 fi
 if link_is "$bin_dir/pods" "$pods_link"; then rm -- "$bin_dir/pods"; fi
 if link_is "$bin_dir/pods-ctl" pods; then rm -- "$bin_dir/pods-ctl"; fi
@@ -99,7 +115,7 @@ if ((removed_icons)); then refresh_icon_cache; fi
 rm -rf -- "$app"
 if ((stopped)); then rm -f -- "$runtime_real/pods.sock"; fi
 if ((purge)); then
-    rm -rf -- "$resolved"
+    if [[ -d $resolved && ! -L $resolved ]]; then rm -rf -- "$resolved"; fi
     settings="$config_home/pods"
     # The settings folder takes the state folder's guard: a real folder inside HOME, never a link.
     if [[ -d $settings && ! -L $settings && $settings == "$home_real"/?* ]]; then

@@ -115,7 +115,10 @@ done
 # Sample input: ExecStart=%h/.local/bin/librepods daemon, or --headless in the C++ releases.
 legacy_binary=0
 for candidate in "${legacy_units[@]}"; do
-    if grep -Fq 'ExecStart=%h/.local/bin/librepods ' "$candidate" 2>/dev/null; then legacy_binary=1; fi
+    if [[ -f $candidate && ! -L $candidate ]] &&
+        grep -Eq '^ExecStart=%h/\.local/bin/librepods([[:blank:]]|$)' -- "$candidate"; then
+        legacy_binary=1
+    fi
 done
 
 mkdir -p -- "$app" "$bin_dir" "$(dirname -- "$unit")"
@@ -133,6 +136,14 @@ prior_enabled=0
 first_plugin=0
 first_gnome=0
 first_plasma=0
+legacy_plugin=io.github.thisisgm.omapods
+legacy_link="$omarchy_dir/plugins/$legacy_plugin"
+legacy_kind=
+legacy_target=
+legacy_backup=
+legacy_widget_disabled=0
+new_widget_attempted=0
+podsd_touched=0
 
 atomic_link() {
     local link_tmp
@@ -154,15 +165,59 @@ restore_link() {
     fi
 }
 
+enable_omarchy_plugin() {
+    local plugin=$1
+    # The shell returns from rescanPlugins before the asynchronous manifest scan completes.
+    local -r plugin_wait_s=5
+    local deadline=$((SECONDS + plugin_wait_s))
+    until omarchy plugin enable "$plugin" > "$scratch/enable.log" 2>&1; do
+        ((SECONDS < deadline)) || return 1
+        sleep 1
+    done
+}
+
+# Safe to call when nothing was moved: each step acts only on what this run recorded.
+restore_legacy_plugin() {
+    case "$legacy_kind" in
+        symlink)
+            if ! exists "$legacy_link"; then
+                ln -sT -- "$legacy_target" "$legacy_link" ||
+                    printf 'pods: could not restore legacy widget %s\n' "$legacy_link" >&2
+            fi
+            ;;
+        dir)
+            if [[ -n $legacy_backup ]]; then
+                if exists "$legacy_backup/$legacy_plugin"; then
+                    mv -nT -- "$legacy_backup/$legacy_plugin" "$legacy_link"
+                    if exists "$legacy_backup/$legacy_plugin"; then
+                        printf 'pods: legacy widget remains in %s\n' "$legacy_backup" >&2
+                    fi
+                fi
+                rmdir -- "$legacy_backup" 2>/dev/null || true
+            fi
+            ;;
+    esac
+    if ((first_plugin)) || [[ -n $legacy_kind ]]; then
+        omarchy-shell -q shell rescanPlugins || true
+    fi
+    if ((legacy_widget_disabled)) && ! enable_omarchy_plugin "$legacy_plugin"; then
+        printf 'pods: could not re-enable legacy widget %s\n' "$legacy_plugin" >&2
+    fi
+}
+
 rollback() {
     printf 'pods: rolling back %s\n' "$version" >&2
-    if ((prior_active == 0)); then units stop podsd.service; fi
-    if ((prior_enabled == 0)); then units disable podsd.service; fi
+    if ((podsd_touched)); then
+        if ((prior_active == 0)); then units stop podsd.service; fi
+        if ((prior_enabled == 0)); then units disable podsd.service; fi
+    fi
+    if ((new_widget_attempted)); then omarchy plugin disable superwhisper.pods >/dev/null 2>&1 || true; fi
     if ((first_plugin)) && link_is "$plugin_link" "$app/current/plugin"; then rm -- "$plugin_link"; fi
     if ((first_gnome)) && link_is "$gnome_link" "$gnome_target"; then rm -- "$gnome_link"; fi
     if ((first_plasma)) && link_is "$plasma_link" "$plasma_target"; then rm -- "$plasma_link"; fi
     restore_link "$old_version" "$app/current"
     restore_link "$old_previous" "$app/previous"
+    restore_legacy_plugin
     for index in "${!paths[@]}"; do
         rm -f -- "${paths[index]}"
         if exists "$scratch/prior-$index"; then
@@ -172,8 +227,10 @@ rollback() {
     for dir in "${migrated[@]}"; do
         mv -nT -- "$dir/pods" "$dir/librepods"
     done
-    units daemon-reload
-    if ((prior_active)); then units restart podsd.service; fi
+    if ((podsd_touched)); then
+        units daemon-reload
+        if ((prior_active)); then units restart podsd.service; fi
+    fi
     if ((legacy_disabled && legacy_enabled)); then units enable librepods.service; fi
     if ((legacy_disabled && legacy_active)); then units start librepods.service; fi
     if ((published)); then rm -rf -- "$version_dir"; fi
@@ -278,6 +335,39 @@ if [[ ${XDG_CURRENT_DESKTOP:-} == *KDE* ]] || command -v plasmashell >/dev/null;
         printf 'pods: keeping existing Plasma widget at %s\n' "$plasma_link" >&2
     fi
 fi
+if [[ -n $old_version && $old_version != "$version" ]]; then
+    atomic_link "$old_version" "$app/previous"
+fi
+# The widget steps run before the daemon starts, so a failed step rolls back an install that never ran.
+if command -v omarchy >/dev/null && [[ -d $omarchy_dir ]]; then
+    if exists "$legacy_link"; then
+        if [[ -f $legacy_link/manifest.json ]]; then
+            if omarchy plugin disable "$legacy_plugin"; then
+                legacy_widget_disabled=1
+            else
+                printf 'pods: could not disable legacy plugin %s; moving it aside\n' "$legacy_plugin" >&2
+            fi
+        fi
+        if [[ -L $legacy_link ]]; then
+            legacy_target=$(readlink -- "$legacy_link")
+            legacy_kind=symlink
+            rm -- "$legacy_link"
+        else
+            legacy_kind=dir
+            legacy_backup=$(mktemp -d "$omarchy_dir/pods-legacy.XXXXXX")
+            mv -T -- "$legacy_link" "$legacy_backup/$legacy_plugin"
+        fi
+    fi
+    omarchy-shell -q shell rescanPlugins || fail 'Omarchy shell could not rescan its plugins'
+    if ((first_plugin)); then
+        new_widget_attempted=1
+        if ! enable_omarchy_plugin superwhisper.pods; then
+            cat -- "$scratch/enable.log" >&2 || true
+            fail 'Omarchy could not enable superwhisper.pods'
+        fi
+    fi
+fi
+podsd_touched=1
 units daemon-reload
 units enable podsd.service
 units restart podsd.service
@@ -297,82 +387,10 @@ if [[ ${PODS_SKIP_SERVICE:-0} != 1 ]]; then
         sleep 1
     done
 fi
-
-enable_omarchy_plugin() {
-    local plugin=$1
-    # The shell returns from rescanPlugins before the asynchronous manifest scan completes.
-    local -r plugin_wait_s=5
-    local deadline=$((SECONDS + plugin_wait_s))
-    until omarchy plugin enable "$plugin" > "$scratch/enable.log" 2>&1; do
-        ((SECONDS < deadline)) || return 1
-        sleep 1
-    done
-}
-
-restore_legacy_plugin() {
-    case "${legacy_kind:-}" in
-        symlink) ln -s -- "$legacy_target" "$legacy_link" || true ;;
-        dir)
-            if [[ -e $legacy_backup/$legacy_plugin ]] && mv -T -- "$legacy_backup/$legacy_plugin" "$legacy_link"; then
-                rmdir -- "$legacy_backup" || true
-            fi
-            ;;
-    esac
-    if [[ -n ${legacy_kind:-} ]]; then
-        omarchy-shell -q shell rescanPlugins || true
-    fi
-    if ((legacy_widget_disabled)); then
-        if ! enable_omarchy_plugin "$legacy_plugin"; then
-            printf 'pods: could not re-enable legacy widget %s\n' "$legacy_plugin" >&2
-        fi
-    fi
-}
-
-# The widget steps run before the commit point, so a failure rolls the whole install back.
-if command -v omarchy >/dev/null && [[ -d $omarchy_dir ]]; then
-    legacy_plugin=io.github.thisisgm.omapods
-    legacy_link="$omarchy_dir/plugins/$legacy_plugin"
-    legacy_kind=
-    legacy_target=
-    legacy_backup=
-    legacy_widget_disabled=0
-    if exists "$legacy_link"; then
-        if [[ -f $legacy_link/manifest.json ]]; then
-            if omarchy plugin disable "$legacy_plugin"; then
-                legacy_widget_disabled=1
-            else
-                printf 'pods: could not disable legacy plugin %s; moving it aside\n' "$legacy_plugin" >&2
-            fi
-        fi
-        if [[ -L $legacy_link ]]; then
-            legacy_kind=symlink
-            legacy_target=$(readlink -- "$legacy_link")
-            rm -- "$legacy_link"
-        else
-            legacy_kind=dir
-            legacy_backup=$(mktemp -d "$omarchy_dir/pods-legacy.XXXXXX")
-            mv -T -- "$legacy_link" "$legacy_backup/$legacy_plugin"
-        fi
-    fi
-    if ! omarchy-shell -q shell rescanPlugins; then
-        if ((first_plugin)); then rm -f -- "$plugin_link"; fi
-        restore_legacy_plugin
-        fail 'Omarchy shell could not rescan its plugins'
-    fi
-    if ((first_plugin)) && ! enable_omarchy_plugin superwhisper.pods; then
-        rm -f -- "$plugin_link"
-        cat -- "$scratch/enable.log" >&2
-        restore_legacy_plugin
-        fail 'Omarchy could not enable superwhisper.pods'
-    fi
-    if [[ $legacy_kind == dir ]]; then
-        printf 'pods: previous plugin saved in %s\n' "$legacy_backup"
-    fi
-fi
-if [[ -n $old_version && $old_version != "$version" ]]; then
-    atomic_link "$old_version" "$app/previous"
-fi
 changed=0
+if [[ $legacy_kind == dir ]]; then
+    printf 'pods: previous plugin saved in %s\n' "$legacy_backup"
+fi
 
 install_icons() {
     local source path icon
@@ -411,8 +429,10 @@ fi
 if link_is "$bin_dir/librepods-ctl" librepods; then
     rm -f -- "$bin_dir/librepods-ctl"
 fi
-if ((legacy_binary)) && [[ -f $bin_dir/librepods && ! -L $bin_dir/librepods ]]; then
-    rm -f -- "$bin_dir/librepods"
+# A local bin folder linked out of the home is not the home's, so nothing in it is removed.
+legacy_bin=$(realpath -m -- "$bin_dir")
+if ((legacy_binary)) && [[ $legacy_bin == "$home_real"/?* && -f $legacy_bin/librepods && ! -L $legacy_bin/librepods ]]; then
+    rm -f -- "$legacy_bin/librepods"
 fi
 
 # Sample input: sha256sum reports a 64-hex digest followed by two spaces and a hyphen.
@@ -446,7 +466,7 @@ fi
 
 # Sample input: b true for Powered, then as 1 "or_patterns".
 if ! busctl --system --timeout=2 get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered >/dev/null 2>&1; then
-    printf 'Pods found no Bluetooth adapter at hci0. Check that bluetooth.service is running.\n'
+    printf 'Pods could not ask BlueZ about hci0. Check that bluetooth.service is running.\n'
 elif ! monitor=$(busctl --system --timeout=2 get-property org.bluez /org/bluez/hci0 \
     org.bluez.AdvertisementMonitorManager1 SupportedMonitorTypes 2>/dev/null) || [[ $monitor != *or_patterns* ]]; then
     printf 'BlueZ experimental monitoring is off. Enable it for case, lid and ear state while AirPods are away.\n'
