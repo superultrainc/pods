@@ -389,6 +389,16 @@ impl State {
         );
     }
 
+    pub(super) fn reopen_source(&mut self, name: &str) {
+        let index = self.capture.remove_source(name);
+        self.announce(
+            SubscriptionEventFacility::Source,
+            SubscriptionEventType::Removed,
+            Some(index),
+        );
+        self.add_source(name);
+    }
+
     pub(super) fn add_recorder(&mut self, target: &str, kind: Recorder) -> RecorderId {
         let id = self.capture.add(target, kind);
         self.announce(

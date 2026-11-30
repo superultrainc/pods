@@ -43,8 +43,8 @@ fn hold_the_empty_list(fixture: &Fixture, listed: RecorderId) -> usize {
 }
 
 /// Delivers the held list, then returns once the daemon read the list again and applied what it was told.
-fn deliver_the_late_list(fixture: &Fixture, log: &Path, reads: usize) {
-    let log = fs::read_to_string(log).unwrap();
+fn deliver_the_late_list(fixture: &Fixture, log_path: &Path, reads: usize) {
+    let log = fs::read_to_string(log_path).unwrap();
     // A read held past the call timeout loses the server, and the list is then never delivered.
     assert!(!log.contains(SERVER_DOWN), "the list was held too long");
     fixture.audio.hold_replies(false);
@@ -52,6 +52,9 @@ fn deliver_the_late_list(fixture: &Fixture, log: &Path, reads: usize) {
         (list_reads(fixture) > reads.saturating_add(1)).then_some(())
     });
     fixture.rig.wait_queued_inputs_applied();
+    // A server lost after the first check is logged before a new connection reads the list.
+    let log = fs::read_to_string(log_path).unwrap();
+    assert!(!log.contains(SERVER_DOWN), "the list was held too long");
 }
 
 #[test]
@@ -149,6 +152,44 @@ fn a_late_empty_list_does_not_stop_the_next_dictation() {
     fixture.streaming(2);
     assert_eq!(logged(&log, ROUTE), 2);
     deliver_the_late_list(&fixture, &log, reads);
+    assert_eq!(logged(&log, LEFT), 1, "the late list stopped the dictation");
+    assert_eq!(logged(&log, NO_RECORDER), 0, "the late list was told");
+    assert_eq!(fixture.device.pods.doap().stops(), [HOST_STOP]);
+    status(&fixture.rig, "streaming");
+
+    drop(recorder.finish());
+    fixture.stopped(2);
+    assert_eq!(fixture.device.pods.doap().starts(), 2);
+    assert_eq!(logged(&log, DICTATION_LISTED), 1);
+    fixture.no_uplink();
+    fixture.finish();
+}
+
+#[test]
+fn a_late_list_on_a_reopened_source_does_not_stop_the_next_dictation() {
+    const ROUTE: &str = "mic: route dictation (1 recorders)";
+    let mut fixture = Fixture::new();
+    let log = fixture.rig.daemon().log.clone();
+    let listed = fixture.list(CAPTURE);
+    fixture.rig.wait_logged(DICTATION_LISTED);
+    let recorder = fixture.capture();
+    fixture.streaming(1);
+    drop(recorder.finish());
+    fixture.stopped(1);
+
+    // The source gets a new index behind the held list, so the list read next has the recorder on that index.
+    let reads = hold_the_empty_list(&fixture, listed);
+    fixture.audio.reopen_source(&node_name());
+    fixture.list(CAPTURE);
+    let recorder = fixture.capture();
+    fixture.streaming(2);
+    assert_eq!(logged(&log, ROUTE), 2);
+    deliver_the_late_list(&fixture, &log, reads);
+    // The read after the source list is the first one counted on the new index.
+    wait_for("the list read on the new index", || {
+        (list_reads(&fixture) > reads.saturating_add(2)).then_some(())
+    });
+    fixture.rig.wait_queued_inputs_applied();
     assert_eq!(logged(&log, LEFT), 1, "the late list stopped the dictation");
     assert_eq!(logged(&log, NO_RECORDER), 0, "the late list was told");
     assert_eq!(fixture.device.pods.doap().stops(), [HOST_STOP]);

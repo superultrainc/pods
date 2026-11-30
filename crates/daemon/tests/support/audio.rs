@@ -290,6 +290,11 @@ impl FakeAudio {
         self.change(|state| state.add_source(name));
     }
 
+    /// Removes the source `name` and adds it again, so it is listed under a new index with the recorders on it.
+    pub(crate) fn reopen_source(&self, name: &str) {
+        self.change(|state| state.reopen_source(name));
+    }
+
     /// A record stream on `target`: a sink for `Recorder::Monitor`, a source for every other kind, linked to none when absent.
     pub(crate) fn add_recorder(&self, target: &str, kind: Recorder) -> RecorderId {
         self.change(|state| state.add_recorder(target, kind))

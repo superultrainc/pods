@@ -62,6 +62,16 @@ impl Capture {
         self.push_source(name.to_owned(), None)
     }
 
+    /// The removed source's index.
+    pub(super) fn remove_source(&mut self, name: &str) -> u32 {
+        let position = self
+            .sources
+            .iter()
+            .position(|source| source.name == name)
+            .unwrap_or_else(|| panic!("no source {name}"));
+        self.sources.remove(position).index
+    }
+
     /// The index of the monitor source opened with the sink `sink` at `index`.
     pub(super) fn add_monitor(&mut self, sink: &str, index: u32) -> u32 {
         self.push_source(monitor_name(sink), Some((index, sink.to_owned())))

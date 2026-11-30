@@ -663,6 +663,39 @@ mod tests {
     }
 
     #[test]
+    fn a_reopened_source_is_listed_under_a_new_index_with_its_recorder() {
+        let session = Session::new();
+        let (audio, _) = one_sink(&session);
+        audio.add_source(MICROPHONE);
+        audio.add_recorder(MICROPHONE, Recorder::Program);
+        let mut watcher = Client::open(audio.socket());
+        watcher.subscribe(SubscriptionMask::SOURCE);
+        let microphone = |watcher: &mut Client| {
+            let sources: Vec<SourceInfo> = watcher.ask(&Command::GetSourceInfoList);
+            let named = |source: &&SourceInfo| source.name == c_name(MICROPHONE);
+            sources.iter().find(named).unwrap().index
+        };
+        let closed = microphone(&mut watcher);
+
+        audio.reopen_source(MICROPHONE);
+        let removed = SubscriptionEvent {
+            event_type: SubscriptionEventType::Removed,
+            ..event(SubscriptionEventFacility::Source, Some(closed))
+        };
+        assert_eq!(watcher.event(), removed);
+        let added = watcher.event();
+        let opened = microphone(&mut watcher);
+        assert_ne!(opened, closed);
+        let announced = SubscriptionEvent {
+            event_type: SubscriptionEventType::New,
+            ..event(SubscriptionEventFacility::Source, Some(opened))
+        };
+        assert_eq!(added, announced);
+        let recorders: Vec<SourceOutputInfo> = watcher.ask(&Command::GetSourceOutputInfoList);
+        assert_eq!(recorders[0].source_index, opened);
+    }
+
+    #[test]
     fn a_running_sink_reads_running_and_is_announced() {
         let session = Session::new();
         let (audio, name) = one_sink(&session);
