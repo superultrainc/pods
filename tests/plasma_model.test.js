@@ -197,7 +197,8 @@ Deno.test("optimistic values hold until the daemon agrees", () => {
   const agreed = Core.settleHolds(Core.parseStatus(statusLine({ noise_mode: 2 })), pending)
   assertEq([agreed.status.noiseMode, agreed.holds], [2, null], "agreement clears")
   assertEq(Core.settleHolds(status, null).holds, null, "nothing pending")
-  assertEq(Core.settleHolds(Core.parseStatus("{"), pending).status.noiseMode, -1, "bad line is not overridden")
+  const unread = Core.settleHolds(Core.parseStatus("{"), pending)
+  assertEq([unread.status.noiseMode, unread.holds], [-1, pending], "bad line is not overridden and keeps the hold")
   assertEq(Core.settleHolds(status, { bogus: 1 }).status.bogus, undefined, "unknown field ignored")
 })
 
