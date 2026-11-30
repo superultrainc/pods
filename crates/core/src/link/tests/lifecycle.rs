@@ -378,8 +378,10 @@ fn a_device_back_while_its_removal_closes_is_opened_once_the_close_ends() {
     sim.feed(Input::Up(0));
     sim.feed(Input::Gone(0));
     assert_eq!(sim.machine.phase(), Phase::Closing { attempt: None });
+    assert_eq!(sim.machine.known, []);
     sim.feed(Input::Up(0));
     assert_eq!(sim.last(), NO_ACTIONS);
+    assert_eq!(sim.machine.known, [addr(0)]);
     sim.feed(Input::Release(true));
     assert_eq!(sim.times_of("Open(0)").len(), 2);
     assert_eq!(
