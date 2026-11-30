@@ -274,8 +274,10 @@ fn the_protocol_document_names_every_key_value_and_action() {
                 .trim_start()
                 .strip_prefix('`')
                 .and_then(|bullet| bullet.split_once('`'))
-                .map(|(name, _)| name)
-                .expect("the action bullet must start with an inline code name")
+                .unwrap_or_else(|| {
+                    panic!("docs/protocol-1.md action bullet has no inline code name: {bullet}")
+                })
+                .0
         })
         .collect();
     assert_eq!(described.as_slice(), ACTIONS.as_slice());
