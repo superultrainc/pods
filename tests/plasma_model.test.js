@@ -260,11 +260,12 @@ Deno.test("a change to one control is never lost to a change to another", () => 
   assertEq([root.status.conversationalAwareness, root.pending.conversationalAwareness], [false, false],
     "a change that waited is held again as it goes out")
   assertEq([root.queued, root.settlePoll.restarts], [[], 1], "the queue drains")
-  // The switch flips back while its last change runs, then that change is refused.
+  // Ear detection goes out first, so the newer switch change still waits after the refusal.
+  widget.setEarDetection(Core.EAR_DISABLED)
   widget.setConversationAwareness(true)
   widget.commandFinished(1, "The AirPods are not in an ear.")
-  assertEq([root.pending, started.at(-1)],
-    [{ oneBudANC: true, conversationalAwareness: true }, prefix + "set conversational_awareness true"],
+  assertEq([root.pending.conversationalAwareness, root.queued.map(entry => entry.field), started.at(-1)],
+    [true, ["conversationalAwareness"], prefix + "set ear_detection off"],
     "a refusal keeps the hold of a newer change to the same control")
 })
 
