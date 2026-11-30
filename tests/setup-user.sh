@@ -458,9 +458,11 @@ mkdir -p -- "${old_unit%/*}" "$HOME/.local" "$outside_bin" "$units"
 "$real_ln" -s -- "$outside_bin" "$HOME/.local/bin"
 printf '[Service]\nExecStart=%%h/.local/bin/librepods daemon\n' > "$old_unit"
 printf 'old binary\n' > "$outside_bin/librepods"
+"$real_ln" -s -- librepods "$outside_bin/librepods-ctl"
 touch -- "$units/librepods.service.enabled" "$units/librepods.service.active"
 run_setup
 [[ ! -e $old_unit && $(< "$outside_bin/librepods") == 'old binary' ]]
+[[ $(readlink -- "$outside_bin/librepods-ctl") == librepods ]]
 
 printf '%s\n' 'Case: the librepods-ctl link the Rust daemon installer made'
 new_home old-ctl-link
