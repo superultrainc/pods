@@ -682,12 +682,14 @@ fn a_follow_of_the_device_already_followed_keeps_its_restore() {
         let told = told_through(&mut following.facts, is_restored).await;
         (told, taken(&mut following.server.suspends))
     });
-    // The driver forgets the server and the sink at every link up, so both are told again ahead of the answer.
+    // The driver forgets the server, the card and the sink at every link up, so each is told again ahead of the answer.
     let [
         AudioFact::Up,
+        AudioFact::Card(false),
         AudioFact::Sink(Some(first)),
         AudioFact::Headset(false),
         AudioFact::Up,
+        AudioFact::Card(false),
         AudioFact::Sink(Some(second)),
         AudioFact::Headset(false),
         AudioFact::Restored(answered),
@@ -740,9 +742,11 @@ fn a_follow_of_another_device_ends_the_follow_of_the_one_before() {
     // The other device has no sink here, so a sink told for it would be the first device's, still followed.
     let [
         AudioFact::Up,
+        AudioFact::Card(false),
         AudioFact::Sink(Some(_)),
         AudioFact::Headset(false),
         AudioFact::Up,
+        AudioFact::Card(false),
         AudioFact::Sink(None),
     ] = told[..]
     else {

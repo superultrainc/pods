@@ -50,7 +50,7 @@ install -m 0644 -- "$here/common.sh" "$tree"
 install -m 0644 -- "$here/systemd/podsd.service" "$tree/systemd"
 install -m 0644 -- "$here"/package/{podsd.service,pods-setup.service} "$tree/package"
 install -m 0755 -- "$here/package/setup-user" "$tree/package"
-install -m 0644 -- "$root"/{manifest.json,*.qml,*.js,preview.png} "$tree/plugin"
+install -m 0644 -- "$root"/{manifest.json,*.qml,*.js,preview.png} "$here/plugin/README.md" "$tree/plugin"
 stage_desktop_assets "$here" "$tree"
 printf '%s\n' "$version" > "$tree/VERSION"
 (

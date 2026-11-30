@@ -146,6 +146,7 @@ legacy_kind=
 legacy_target=
 legacy_backup=
 legacy_widget_disabled=0
+legacy_widget_disabling=0
 new_widget_attempted=0
 podsd_touched=0
 
@@ -211,6 +212,10 @@ restore_legacy_plugin() {
         else
             printf 'pods: could not re-enable legacy widget %s\n' "$legacy_plugin" >&2
         fi
+    elif ((legacy_widget_disabling)); then
+        # An interrupt during the disable leaves its outcome unknown, so nothing is said about the place.
+        enable_omarchy_plugin "$legacy_plugin" ||
+            printf 'pods: could not enable legacy widget %s\n' "$legacy_plugin" >&2
     fi
 }
 
@@ -249,6 +254,10 @@ rollback() {
 
 cleanup() {
     local result=$?
+    # Ignored rather than trapped, so a second Ctrl-C to the whole group cannot end a restore command either.
+    trap '' INT TERM
+    # A message to a reader that went away must not end the rollback half way.
+    trap : PIPE
     set +e
     if ((changed)); then rollback; fi
     if [[ $scratch == "$app"/.install.* ]]; then rm -rf -- "$scratch"; fi
@@ -260,7 +269,7 @@ trap 'exit 143' TERM
 
 install -d -m 0755 "$scratch/version" "$scratch/version/bin" "$scratch/version/plugin"
 install -m 0755 -- "$binary" "$scratch/version/bin/pods"
-install -m 0644 -- "$plugin_source"/{manifest.json,*.qml,*.js,preview.png} "$scratch/version/plugin"
+install -m 0644 -- "$plugin_source"/{manifest.json,*.qml,*.js,preview.png} "$here/plugin/README.md" "$scratch/version/plugin"
 stage_desktop_assets "$here" "$scratch/version"
 install -d -m 0755 -- "$scratch/version/licenses"
 if [[ $mode == auto ]]; then
@@ -353,11 +362,13 @@ fi
 if command -v omarchy >/dev/null && [[ -d $omarchy_dir ]]; then
     if exists "$legacy_link"; then
         if [[ -f $legacy_link/manifest.json ]]; then
+            legacy_widget_disabling=1
             if omarchy plugin disable "$legacy_plugin"; then
                 legacy_widget_disabled=1
             else
                 printf 'pods: could not disable legacy plugin %s; moving it aside\n' "$legacy_plugin" >&2
             fi
+            legacy_widget_disabling=0
         fi
         if [[ -L $legacy_link ]]; then
             legacy_target=$(readlink -- "$legacy_link")
@@ -422,6 +433,21 @@ install_icons() {
     refresh_icon_cache
 }
 install_icons || printf 'pods: could not install status icons in %s\n' "$status_icons" >&2
+
+# Removes only the folder previous named before this run, once no link names it; a failed guard leaves it.
+remove_superseded_version() {
+    local name=$old_previous stale current previous
+    [[ -n $name ]] || return 0
+    stale="$app/$name"
+    current=$(readlink -- "$app/current") || return 0
+    previous=$(readlink -- "$app/previous") || return 0
+    [[ $stale == /?* && $(realpath -e -- "${stale%/*}") == "$app" ]] || return 0
+    valid_version "$name" || return 0
+    [[ -d $stale && ! -L $stale ]] || return 0
+    [[ $name != "$version" && $name != "$current" && $name != "$previous" ]] || return 0
+    rm -rf -- "$stale" || printf 'pods: could not remove the old version folder %s\n' "$stale" >&2
+}
+remove_superseded_version
 
 if ((first_gnome)); then
     if ! command -v gnome-extensions >/dev/null || ! gnome-extensions enable "$gnome_uuid" > "$scratch/gnome-enable.log" 2>&1; then

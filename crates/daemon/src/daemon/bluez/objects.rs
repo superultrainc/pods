@@ -197,7 +197,7 @@ impl Candidates {
     }
 
     /// `None` when no path of `device` is kept, else whether any of them is connected.
-    fn presence(&self, device: BdAddr) -> Option<bool> {
+    pub(super) fn presence(&self, device: BdAddr) -> Option<bool> {
         let mut paths = self
             .paths
             .values()

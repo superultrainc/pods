@@ -20,8 +20,8 @@ use pods_proto::uplink::UplinkState;
 use crate::link::{SavedKeys, Signal};
 use crate::state::{AdvertIntake, State};
 use adverts::Adverts;
-pub use adverts::{MonitorFact, Sighting};
-use audio::{AudioFact, AudioRequest};
+pub use adverts::{MonitorFact, Sighting, WORN_NO_CONNECT_LINE};
+use audio::{AudioFact, AudioRequest, Card};
 use battery::Latches;
 use dictation::Dictation;
 pub use dictation::{DictationFact, DictationRequest};
@@ -91,6 +91,7 @@ pub struct Policy {
     mic: Mic,
     dictation: Dictation,
     edge: Edge,
+    card: Card,
 }
 
 impl Policy {
@@ -146,6 +147,20 @@ impl Policy {
         self.adverts.connect_attempted(now);
     }
 
+    /// Whether BlueZ is due to be asked for the linked device's audio: its card stayed missing for the grace, a bud is worn, and no manual disconnect holds.
+    #[must_use]
+    pub fn audio_ask_due(&self, state: &State) -> bool {
+        self.card == Card::Overdue
+            && state.connected
+            && state.ear.any_in_ear()
+            && !self.adverts.manual_disconnect_held()
+    }
+
+    /// The ask went out, so none follows in this link session.
+    pub fn audio_asked(&mut self) {
+        self.card = Card::Asked;
+    }
+
     /// Folds monitor state and model confirmations into `state` before `step` sees them.
     pub fn apply(&self, state: &mut State, fact: &Fact) {
         match fact {
@@ -187,6 +202,7 @@ impl Policy {
     /// `state` is the state after the step the fact comes from; `now` is on the link machine's clock.
     #[must_use]
     pub fn step(&mut self, state: &State, fact: Fact, now: Duration) -> Vec<Effect> {
+        self.card.step(&fact, now);
         let mic = self.step_mic(state, &fact, now);
         let ducking = self.ducking.step_at(state, &fact, now);
         let monitor = if let Fact::Link(signal) = &fact {
@@ -230,9 +246,12 @@ impl Policy {
                 self.ear.cut(era, state, now);
                 Vec::new()
             }
-            Fact::Advert(_) | Fact::Monitor(_) | Fact::Mic(_) | Fact::Dictation(_) | Fact::Exit => {
-                Vec::new()
-            }
+            Fact::Advert(_) => Vec::from_iter(
+                self.adverts
+                    .take_skipped()
+                    .map(|reason| Effect::Log(format!("{WORN_NO_CONNECT_LINE}: {reason}"))),
+            ),
+            Fact::Monitor(_) | Fact::Mic(_) | Fact::Dictation(_) | Fact::Exit => Vec::new(),
         };
         effects.extend(monitor);
         effects.extend(ducking);
@@ -323,6 +342,7 @@ impl Policy {
             .chain(self.dictation.deadline())
             .chain(self.edge.deadline())
             .chain(self.ducking.deadline())
+            .chain(self.card.deadline())
             .min()
     }
 

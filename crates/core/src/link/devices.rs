@@ -56,15 +56,27 @@ impl Machine {
         lost
     }
 
-    /// Connects only if the tracked device supplied the keys that resolved the advert.
+    /// Connects the device whose keys resolved the advert: the tracked one, or from idle any device BlueZ knows.
     #[must_use]
     pub fn connect_when_worn(&self, state: &mut State, device: BdAddr) -> Option<(BdAddr, Call)> {
         if self.held || matches!(self.phase, Phase::Up { .. } | Phase::Stopped) {
             return None;
         }
-        if self.target() != Some(device) {
+        let eligible = self.target() == Some(device)
+            || (matches!(self.phase, Phase::Idle) && self.known.contains(&device));
+        if !eligible {
             return None;
         }
+        Some((device, self.device_call(state, DeviceAction::Connect)))
+    }
+
+    /// Connects the linked device again so BlueZ sets up the audio it lacks; only with the link up and no user disconnect pending.
+    #[must_use]
+    pub fn connect_for_audio(&self, state: &mut State) -> Option<(BdAddr, Call)> {
+        if !matches!(self.phase, Phase::Up { .. }) || self.user_disconnect_pending() {
+            return None;
+        }
+        let device = self.active?;
         Some((device, self.device_call(state, DeviceAction::Connect)))
     }
 

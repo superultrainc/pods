@@ -306,6 +306,8 @@ struct Follower<'a> {
     recording: streams::Recording,
     hint: bool,
     headset: Option<bool>,
+    /// Whether the device's card was in the last list read on this connection.
+    listed: Option<bool>,
 }
 
 impl<'a> Follower<'a> {
@@ -336,6 +338,7 @@ impl<'a> Follower<'a> {
             recording: streams::Recording::default(),
             hint: false,
             headset: None,
+            listed: None,
         }
     }
 
@@ -409,6 +412,7 @@ impl<'a> Follower<'a> {
     ) -> Result<Infallible, Ended> {
         let mut connection = self.requests.watched(Connection::open(socket)).await?;
         self.headset = None;
+        self.listed = None;
         let mut stale = EVENTS;
         let mut read = false;
         let mut default_sink = None;
@@ -530,6 +534,10 @@ impl<'a> Follower<'a> {
             });
             let cards = self.requests.watched(listed).await?;
             self.publish_card_id(cards.device_id);
+            if self.listed != Some(cards.listed) {
+                self.listed = Some(cards.listed);
+                self.tell(AudioFact::Card(cards.listed)).await;
+            }
             cards.headset
         } else {
             self.headset.unwrap_or_default()

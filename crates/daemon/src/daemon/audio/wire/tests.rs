@@ -551,6 +551,10 @@ fn the_headset_reader_walks_ports_and_matches_only_the_named_cards_active_profil
     assert_eq!(headset(b"headphones"), Ok(true));
     assert_eq!(headset(b"speakers"), Ok(false));
     assert_eq!(headset(b"head"), Ok(false));
+    let found = |name: &[u8]| cards(bytes, name, device).map(|cards| cards.listed);
+    assert_eq!(found(b"headphones"), Ok(true));
+    assert_eq!(found(b"speakers"), Ok(true));
+    assert_eq!(found(b"head"), Ok(false));
     assert_eq!(
         cards(&bytes[..bytes.len().saturating_sub(1)], b"speakers", device),
         Err(Malformed::Field(TagError::Cut))

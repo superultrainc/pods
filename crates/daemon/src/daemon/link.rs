@@ -1,7 +1,9 @@
 //! Runs the link machine: events, SDUs, commands and the clock in; state and actions out.
 
+mod audio_ask;
 mod case;
 mod reader;
+mod reports;
 
 use std::collections::{HashMap, VecDeque};
 use std::future::{self, poll_fn};
@@ -22,14 +24,13 @@ use pods_core::policy::audio::{AudioFact, AudioRequest, server_after};
 use pods_core::policy::notices::Notice;
 use pods_core::policy::{
     DictationFact, DictationRequest, Effect, Era, Fact, MicFact, MonitorFact, PlayerOwner, Policy,
-    Sighting, SleepEdge, UplinkRequest,
+    Sighting, SleepEdge, UplinkRequest, WORN_NO_CONNECT_LINE,
 };
 use pods_core::prefs::Prefs;
 use pods_core::state::{MicCounts, MicSpan, State};
 use pods_mic::{Counters, Resync};
 use pods_proto::addr::BdAddr;
 use pods_proto::doap::{doap_mode_off, doap_mode_on};
-use pods_proto::model::Model;
 use pods_proto::uplink::UplinkPacket;
 use pods_sys::l2cap::{Channel, ChannelError};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -104,6 +105,8 @@ pub(super) enum Request {
         device: BdAddr,
         call: Call,
         when_worn: bool,
+        /// Made only while BlueZ still reports the device connected.
+        for_audio: bool,
     },
 }
 
@@ -448,6 +451,7 @@ impl Driver {
         let mut next = last.clone();
         let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
+        reports::log_asked_again(before, &actions, &next);
         if external_disconnect
             || actions.iter().any(|action| {
                 matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
@@ -488,11 +492,15 @@ impl Driver {
         {
             self.policy.manual_disconnect();
         }
+        let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, event == Event::Tick);
         self.publish(next);
         for action in actions {
             self.execute(action);
+        }
+        if let Some((device, call)) = audio_ask {
+            self.call(device, call, false, true);
         }
         self.route_effects(effects);
     }
@@ -509,34 +517,30 @@ impl Driver {
             self.policy.apply(&mut next, &fact);
             None
         };
-        let worn_call = connect
-            .filter(|_| self.exit.is_none())
-            .and_then(|device| self.machine.connect_when_worn(&mut next, device));
+        let connect = connect.filter(|_| self.exit.is_none());
+        let worn_call =
+            connect.and_then(|device| self.machine.connect_when_worn(&mut next, device));
+        if connect.is_some() && worn_call.is_none() {
+            log(&format!(
+                "{WORN_NO_CONNECT_LINE}: the link is busy or BlueZ does not know the device"
+            ));
+        }
         let mut effects = self.policy.step(&next, fact, now);
         if next != last {
             effects.extend(self.policy.step(&next, Fact::Changed, now));
         }
+        let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, false);
         self.publish(next);
         if let Some((device, call)) = worn_call {
             self.policy.connect_attempted(now);
-            self.call(device, call, true);
+            self.call(device, call, true, false);
+        }
+        if let Some((device, call)) = audio_ask {
+            self.call(device, call, false, true);
         }
         self.route_effects(effects);
-    }
-
-    /// Reads an advert over the kept case, so the blank case after a restart does not take the coarse nibble instead.
-    fn advert(&mut self, next: &mut State, sighting: &Sighting, now: Duration) -> Option<BdAddr> {
-        let active = self.machine.active_device();
-        let ours = active.or(next.advert_device).or(self.policy.keyed_device());
-        let filled = self.restore_case(next, ours, (self.unix_now)());
-        let connect = self.policy.advert(next, sighting, active, now);
-        // An advert that did not resolve to the kept device leaves the case blank, as it found it.
-        if filled && active.or(next.advert_device) != ours {
-            next.batteries.case = None;
-        }
-        connect
     }
 
     /// Publishes preferences and state only when each changes.
@@ -616,7 +620,7 @@ impl Driver {
                 // Dropped when the queue is full: nothing waits on a sweep's answer.
                 self.requests.try_send(Request::Sweep).ok();
             }
-            Action::Call { device, call } => self.call(device, call, false),
+            Action::Call { device, call } => self.call(device, call, false, false),
             Action::Resolve { ticket, outcome } => {
                 if let Some(reply) = self.replies.remove(&ticket) {
                     // A client that left no longer waits for its answer.
@@ -628,16 +632,21 @@ impl Driver {
         }
     }
 
-    fn call(&mut self, device: BdAddr, call: Call, when_worn: bool) {
+    fn call(&mut self, device: BdAddr, call: Call, when_worn: bool, for_audio: bool) {
         if self
             .requests
             .try_send(Request::Call {
                 device,
                 call,
                 when_worn,
+                for_audio,
             })
             .is_err()
         {
+            log(&format!(
+                "link: {:?} not sent: the BlueZ request queue is unavailable",
+                call.action
+            ));
             let failed = DeviceEvent::CallFailed(call);
             self.fed_back.push_back(Input::Device(failed));
         }
@@ -691,7 +700,7 @@ impl Driver {
             log(&phase_change_line(before, after));
             self.announced = false;
         }
-        if matches!(after, Phase::Up { .. }) && !self.announced && populated(state) {
+        if matches!(after, Phase::Up { .. }) && !self.announced && reports::populated(state) {
             log(STATE_POPULATED_LINE);
             self.announced = true;
         }
@@ -776,20 +785,6 @@ fn log_recorder_left(start: MicCounts, end: MicCounts, span: MicSpan) {
         "mic: recorder left (this span: underruns {underruns}, concealed {concealed}, limited {limited}, accepted SDUs {}, run restarts {}, Gone frames {}, decoded peak {peak})",
         span.sdus, span.restarts, span.gone_frames
     ));
-}
-
-/// A name, a model and one battery reading: what the bar shows first.
-fn populated(state: &State) -> bool {
-    let batteries = state.batteries;
-    let any_battery = [
-        batteries.left,
-        batteries.right,
-        batteries.case,
-        batteries.headset,
-    ]
-    .iter()
-    .any(Option::is_some);
-    !state.device_name.is_empty() && state.model != Model::Unknown && any_battery
 }
 
 #[cfg(test)]

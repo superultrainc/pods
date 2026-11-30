@@ -215,6 +215,9 @@ tar --zstd -xf "fixture-dist/$archive" -C extracted
 (cd -- "extracted/$name" && sha256sum -c --strict MANIFEST.sha256 && [[ -x bin/pods ]])
 bundle="extracted/$name"
 cmp -- "$root/README.md" "$bundle/README.md"
+# The plugin folder carries its own README beside Panel.qml, as the stock Omarchy plugins do.
+cmp -- "$root/packaging/plugin/README.md" "$bundle/plugin/README.md"
+grep -Fqx -- "$(cd -- "$bundle" && sha256sum -- plugin/README.md)" "$bundle/MANIFEST.sha256"
 cmp -- "$root/LICENSE" "$bundle/licenses/LICENSE"
 cmp -- "$root/packaging/third-party-licenses.txt" "$bundle/licenses/third-party-licenses.txt"
 for file in README.md licenses/LICENSE licenses/third-party-licenses.txt; do
@@ -451,6 +454,7 @@ chmod 0444 -- "$HOME/.zshrc"
 [[ $(readlink -- "$plugin/superwhisper.pods") == "$app/current/plugin" ]]
 [[ ! -e $XDG_CONFIG_HOME/omarchy/plugins/superwhisper.pods ]]
 [[ -f $plugin/superwhisper.pods/Panel.qml && ! -e $plugin/io.github.thisisgm.omapods ]]
+cmp -- "$root/packaging/plugin/README.md" "$plugin/superwhisper.pods/README.md"
 [[ $(readlink -- "$gnome_link") == "$app/current/gnome-extension/$gnome_uuid" ]]
 [[ -f $gnome_link/extension.js && -f $gnome_link/quickSettings.js && -f $gnome_link/shared.js && -f $gnome_link/metadata.json && -f $gnome_link/stylesheet.css ]]
 [[ $(readlink -- "$plasma_link") == "$app/current/plasma-widget/$plasma_id" ]]
@@ -490,6 +494,39 @@ expect_error 'failed health check' "$failed/install.sh"
 good=$("$pack" --version "$upgrade" --binary "$fixture/pods-upgrade" --output "$fixture/upgrade-dist" --tree-only)
 "$good/install.sh"
 [[ $(readlink -- "$app/current") == "$upgrade" && $(readlink -- "$app/previous") == "$version" ]]
+cmp -- "$root/packaging/plugin/README.md" "$plugin/superwhisper.pods/README.md"
+
+printf '%s\n' 'Testing that a third version removes only the version folder it superseded'
+third=1.2.0
+write_binary "$fixture/pods-third" "$third" "$status"
+write_binary "$fixture/pods-third-bad" "$third" 'schema_version but no JSON'
+third_failed=$("$pack" --version "$third" --binary "$fixture/pods-third-bad" --output "$fixture/third-failed-dist" --tree-only)
+expect_error 'failed health check' "$third_failed/install.sh"
+# The rollback restores both links, so neither earlier version folder goes.
+[[ $(readlink -- "$app/current") == "$upgrade" && $(readlink -- "$app/previous") == "$version" ]]
+[[ -d $app/$version && -d $app/$upgrade && ! -e $app/$third ]]
+third_good=$("$pack" --version "$third" --binary "$fixture/pods-third" --output "$fixture/third-dist" --tree-only)
+# A previous link out of the app folder stops the install before it changes anything.
+mkdir -- "$fixture/outside-version"
+printf 'keep\n' > "$fixture/outside-version/sentinel"
+ln -sfn -- "$fixture/outside-version" "$app/previous"
+expect_error 'unexpected version symlink' "$third_good/install.sh"
+[[ $(< "$fixture/outside-version/sentinel") == keep && -d $app/$version && -d $app/$upgrade ]]
+[[ $(readlink -- "$app/current") == "$upgrade" && ! -e $app/$third ]]
+ln -sfn -- "$version" "$app/previous"
+# A folder staged by hand beside the versions is no folder this run superseded.
+mkdir -- "$app/$version-test"
+"$third_good/install.sh"
+[[ $(readlink -- "$app/current") == "$third" && $(readlink -- "$app/previous") == "$upgrade" ]]
+[[ ! -e $app/$version && -d $app/$upgrade && -d $app/$third && -d $app/$version-test ]]
+remove_fixture_tree "$app/$version-test"
+# The same version again moves no link, so the folder previous names stays.
+"$third_good/install.sh"
+[[ $(readlink -- "$app/previous") == "$upgrade" && -d $app/$upgrade && -d $app/$third ]]
+# A downgrade makes the folder previous named the new current, so it stays.
+"$good/install.sh"
+[[ $(readlink -- "$app/current") == "$upgrade" && $(readlink -- "$app/previous") == "$third" ]]
+[[ -d $app/$upgrade && -d $app/$third ]]
 
 printf '%s\n' 'Testing uninstall ownership, state retention, and purge boundaries'
 mkdir -p -- outside
@@ -731,6 +768,10 @@ tar --zstd --transform="s|^benign$|$name/package/.setup-user|" -cf "web/$archive
 (cd -- web && sha256sum -- "$archive" > "$sha_name")
 expect_error 'unsafe archive path' sh "$web_install" --version "$version"
 remove_fixture_file "$fixture/web/$archive"
+tar --zstd --transform="s|^benign$|$name/plugin/NOTES.md|" -cf "web/$archive" -C unsafe benign
+(cd -- web && sha256sum -- "$archive" > "$sha_name")
+expect_error 'unsafe archive path' sh "$web_install" --version "$version"
+remove_fixture_file "$fixture/web/$archive"
 tampered="$fixture/package-tampered"
 mkdir -- "$tampered"
 cp -a -- "$bundle" "$tampered/$name"
@@ -752,6 +793,7 @@ script -qe -c "$terminal_cmd" /dev/null < /dev/null
 [[ $("$HOME/.local/bin/pods" --version) == "pods $version" ]]
 cmp -- "$root/LICENSE" "$app/current/licenses/LICENSE"
 cmp -- "$root/packaging/third-party-licenses.txt" "$app/current/licenses/third-party-licenses.txt"
+cmp -- "$root/packaging/plugin/README.md" "$app/current/plugin/README.md"
 [[ ! -e $app/current/README.md ]]
 [[ -f outside/keys.json && $(< outside/keys.json) == outside ]]
 "$root/setup" --uninstall --keep-keys
@@ -1002,7 +1044,7 @@ touch "$XDG_RUNTIME_DIR/podsd.service.enabled" "$XDG_RUNTIME_DIR/podsd.service.a
 mkdir -p -- "$XDG_STATE_HOME/pods"
 printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
 run_start=$(wc -l < "$TEST_COMMANDS")
-expect_error "refusing to purge Pods data while podsd.service runs from $foreign" "$uninstall" --purge
+expect_error "refusing to purge Pods data while podsd.service runs from $foreign, which is not the unit the installer writes" "$uninstall" --purge
 run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
 [[ -f $XDG_STATE_HOME/pods/keys.json && -f $shadow && -f $foreign && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
@@ -1016,6 +1058,27 @@ if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1
 for path in "$foreign" "$XDG_RUNTIME_DIR"/{podsd.service.enabled,podsd.service.active,pods.sock}; do
     remove_fixture_file "$path"
 done
+
+printf '%s\n' 'Testing that purge stops for a running unit the installer did not write'
+# A plain unit at the installer's own path that runs another program is still not the installer's.
+mkdir -p -- "${unit%/*}" "$XDG_STATE_HOME/pods"
+printf '[Service]\nExecStart=/usr/bin/true\n' > "$unit"
+printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
+touch "$XDG_RUNTIME_DIR/podsd.service.enabled" "$XDG_RUNTIME_DIR/podsd.service.active"
+home_before=$(home_snapshot)
+run_start=$(wc -l < "$TEST_COMMANDS")
+expect_error "refusing to purge Pods data while podsd.service runs from $unit, which is not the unit the installer writes" "$uninstall" --purge
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
+[[ $(home_snapshot) == "$home_before" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+for path in "$unit" "$XDG_RUNTIME_DIR"/{podsd.service.enabled,podsd.service.active}; do
+    remove_fixture_file "$path"
+done
+# The installer's own unit, running, still purges.
+"$install" --binary "$fixture/pods-good"
+[[ -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+"$uninstall" --purge
+[[ ! -e $XDG_STATE_HOME/pods && ! -e $unit && ! -f $XDG_RUNTIME_DIR/podsd.service.active ]]
 
 printf '%s\n' 'Testing that uninstall removes the socket only after it stopped its own daemon'
 PODS_SKIP_SERVICE=1 "$install" --binary "$fixture/pods-good"
@@ -1031,6 +1094,25 @@ run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 grep -Fqx 'systemctl --user disable --now podsd.service' <<< "$run_commands"
 [[ ! -e $unit && ! -f $XDG_RUNTIME_DIR/podsd.service.enabled && -e $XDG_RUNTIME_DIR/pods.sock ]]
 remove_fixture_file "$XDG_RUNTIME_DIR/pods.sock"
+
+printf '%s\n' 'Testing that uninstall removes the units setup-user moved aside'
+"$install" --binary "$fixture/pods-good"
+retired='before-package.1764500000123456789'
+mkdir -p -- "${shadow%/*}" "${default_shadow%/*}"
+cp -- "$root/packaging/systemd/podsd.service" "$unit.$retired"
+cp -- "$root/packaging/systemd/podsd.service" "$default_shadow.$retired"
+# setup-user writes none of these: a nearby name, an edited unit and a link.
+cp -- "$root/packaging/systemd/podsd.service" "$unit.$retired.bak"
+cp -- "$root/packaging/systemd/podsd.service" "$unit.before-package."
+printf '[Service]\nExecStart=/opt/pods/pods daemon\n' > "$shadow.$retired"
+ln -s -- "$unit.$retired.bak" "$default_shadow.before-package.1764500000123456790"
+"$uninstall"
+[[ ! -e $unit && ! -e $unit.$retired && ! -e $default_shadow.$retired ]]
+[[ -f $unit.$retired.bak && -f $unit.before-package. && -f $shadow.$retired ]]
+[[ -L $default_shadow.before-package.1764500000123456790 ]]
+for path in "$unit".before-package.* "$shadow.$retired" "$default_shadow".before-package.*; do
+    remove_fixture_file "$path"
+done
 
 printf '%s\n' 'Testing that a failed install puts the legacy widget back'
 real_mv=$(command -v mv)
@@ -1066,6 +1148,180 @@ grep -Fqx 'omarchy plugin enable io.github.thisisgm.omapods' <<< "$run_commands"
 grep -Fq 'legacy widget io.github.thisisgm.omapods is back at its default place in the bar' result.log
 "$uninstall"
 remove_fixture_tree "$legacy_widget"
+
+printf '%s\n' 'Testing that an interrupt during the widget wait puts the legacy widget back'
+cp -- stubs/omarchy stubs/omarchy.orig
+cat > stubs/omarchy <<'STUB'
+#!/bin/sh
+printf 'omarchy %s\n' "$*" >> "$TEST_COMMANDS"
+# Holds one step until the test releases it, as a slow shell would, then answers as the step names.
+hold() {
+    touch "$XDG_RUNTIME_DIR/held-$1"
+    tries=0
+    until [ -f "$XDG_RUNTIME_DIR/release-$1" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 100 ] || exit 2
+        sleep 0.1
+    done
+}
+case "$1 $2 $3" in
+    'plugin enable superwhisper.pods') hold wait; exit 1 ;;
+    'plugin disable superwhisper.pods') hold rollback ;;
+    'plugin disable io.github.thisisgm.omapods') hold legacy ;;
+esac
+STUB
+chmod 0755 -- stubs/omarchy
+# Prints nothing and fails when the stub never reaches the named step.
+wait_for_step() {
+    local tries
+    for ((tries = 0; tries < 100; tries++)); do
+        if [[ -f $XDG_RUNTIME_DIR/held-$1 ]]; then return 0; fi
+        sleep 0.1
+    done
+    return 1
+}
+# The first install of this suite saved its legacy widget in a pods-legacy folder that stays.
+saved_widgets=$(compgen -G "$HOME/.config/omarchy/pods-legacy.*")
+# An interrupt while the legacy widget is being disabled enables it again and claims no move.
+mkdir -- "$legacy_widget"
+printf 'legacy plugin\n' > "$legacy_widget/manifest.json"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$install" --binary "$fixture/pods-good" > result.log 2>&1 &
+installer=$!
+wait_for_step legacy
+kill -TERM "$installer"
+touch "$XDG_RUNTIME_DIR/release-legacy"
+interrupt_status=0
+wait "$installer" || interrupt_status=$?
+[[ $interrupt_status == 143 ]]
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+grep -Fqx 'omarchy plugin enable io.github.thisisgm.omapods' <<< "$run_commands"
+if grep -Fq 'is back at its default place' result.log; then exit 1; fi
+grep -Fqx 'legacy plugin' "$legacy_widget/manifest.json"
+[[ $(compgen -G "$HOME/.config/omarchy/pods-legacy.*") == "$saved_widgets" ]]
+[[ ! -e $app/current && ! -e $plugin/superwhisper.pods && ! -e $unit && ! -L $HOME/.local/bin/pods ]]
+remove_fixture_tree "$legacy_widget"
+# The legacy step stays released, so the runs below pass it at once.
+for interrupts in 1 2; do
+    mkdir -- "$legacy_widget"
+    printf 'legacy plugin\n' > "$legacy_widget/manifest.json"
+    "$install" --binary "$fixture/pods-good" > result.log 2>&1 &
+    installer=$!
+    wait_for_step wait
+    kill -TERM "$installer"
+    touch "$XDG_RUNTIME_DIR/release-wait"
+    wait_for_step rollback
+    # The second run also interrupts the rollback while it disables the new widget.
+    if ((interrupts == 2)); then kill -TERM "$installer"; fi
+    touch "$XDG_RUNTIME_DIR/release-rollback"
+    interrupt_status=0
+    wait "$installer" || interrupt_status=$?
+    [[ $interrupt_status == 143 ]]
+    grep -Fqx 'legacy plugin' "$legacy_widget/manifest.json"
+    [[ $(compgen -G "$HOME/.config/omarchy/pods-legacy.*") == "$saved_widgets" ]]
+    [[ ! -e $app/current && ! -e $plugin/superwhisper.pods && ! -e $unit && ! -L $HOME/.local/bin/pods ]]
+    for step in wait rollback; do
+        remove_fixture_file "$XDG_RUNTIME_DIR/held-$step"
+        remove_fixture_file "$XDG_RUNTIME_DIR/release-$step"
+    done
+    remove_fixture_tree "$legacy_widget"
+done
+remove_fixture_file "$XDG_RUNTIME_DIR/held-legacy"
+remove_fixture_file "$XDG_RUNTIME_DIR/release-legacy"
+mv -f -- stubs/omarchy.orig stubs/omarchy
+
+# A parent may start the installer with SIGPIPE ignored, which Bash then cannot trap, so each case runs both ways.
+for disposition in default ignore; do
+    printf 'Testing that a failure rolls back after the reader of its messages goes away, SIGPIPE %s\n' "$disposition"
+    "$install" --binary "$fixture/pods-good"
+    cp -- stubs/omarchy-shell stubs/omarchy-shell.orig
+    cat > stubs/omarchy-shell <<'STUB'
+#!/bin/sh
+printf 'omarchy-shell %s\n' "$*" >> "$TEST_COMMANDS"
+printf 'omarchy-shell: no shell is running\n' >&2
+# Fails once the stderr reader has gone, so the installer's own failure message meets a closed pipe.
+tries=0
+until [ -f "$XDG_RUNTIME_DIR/reader-gone" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 100 ] || exit 2
+    sleep 0.1
+done
+exit 1
+STUB
+    chmod 0755 -- stubs/omarchy-shell
+    failure_status=0
+    # Only a reader that saw the shell's error closes its end of the pipe and says so.
+    env "--$disposition-signal=PIPE" "$good/install.sh" > result.log 2> >(grep -m 1 -q 'no shell is running' && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
+        failure_status=$?
+    mv -f -- stubs/omarchy-shell.orig stubs/omarchy-shell
+    [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -L $app/previous ]]
+    [[ $(readlink -- "$HOME/.local/bin/pods") == "$app/current/bin/pods" && -f $unit ]]
+    # The failure came before the daemon step, so the old daemon was never stopped.
+    [[ -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+    # Bash runs the EXIT trap when SIGPIPE ends it and then reports the signal.
+    expected_status=141
+    # With SIGPIPE ignored the write fails instead, errexit starts the cleanup and the status is 1.
+    if [[ $disposition == ignore ]]; then expected_status=1; fi
+    [[ $failure_status == "$expected_status" && -f $XDG_RUNTIME_DIR/reader-gone ]]
+    remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
+    "$uninstall"
+
+    printf 'Testing that a rollback finishes after the reader of its messages goes away, SIGPIPE %s\n' "$disposition"
+    "$install" --binary "$fixture/pods-good"
+    # The upgrade then links the widget itself, so its rollback disables the widget and reports a failure to.
+    remove_fixture_file "$plugin/superwhisper.pods"
+    cp -- stubs/omarchy stubs/omarchy.orig
+    cat > stubs/omarchy <<'STUB'
+#!/bin/sh
+printf 'omarchy %s\n' "$*" >> "$TEST_COMMANDS"
+if [ "$1 $2 $3" = 'plugin disable superwhisper.pods' ]; then
+    # Fails once the stderr reader has gone, so the rollback's next message meets a closed pipe.
+    tries=0
+    until [ -f "$XDG_RUNTIME_DIR/reader-gone" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 100 ] || exit 2
+        sleep 0.1
+    done
+    exit 1
+fi
+STUB
+    chmod 0755 -- stubs/omarchy
+    rollback_status=0
+    # Only a reader that saw the rollback's first line closes its end of the pipe and says so.
+    env "--$disposition-signal=PIPE" "$failed/install.sh" > result.log 2> >(grep -m 1 -q "rolling back $upgrade" && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
+        rollback_status=$?
+    mv -f -- stubs/omarchy.orig stubs/omarchy
+    [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -e $plugin/superwhisper.pods ]]
+    # The old daemon was running, so the rollback's last step restarted it on the old version.
+    [[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+    [[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/reader-gone ]]
+    remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
+    "$uninstall"
+
+    printf 'Testing that a second interrupt does not end a restore step of the rollback, SIGPIPE %s\n' "$disposition"
+    "$install" --binary "$fixture/pods-good"
+    cp -- stubs/systemctl stubs/systemctl.orig
+    cat > stubs/systemctl <<STUB
+#!/bin/sh
+# The rollback's restart of the old daemon gets TERM, standing in for the INT a second Ctrl-C sends to the whole group.
+if [ "\$*" = '--user restart podsd.service' ] && [ "\$(readlink "\$XDG_DATA_HOME/pods/app/current")" = $version ]; then
+    kill -TERM \$\$
+    touch "\$XDG_RUNTIME_DIR/restart-survived"
+fi
+exec "$fixture/stubs/systemctl.orig" "\$@"
+STUB
+    chmod 0755 -- stubs/systemctl
+    rollback_status=0
+    env "--$disposition-signal=PIPE" "$failed/install.sh" > result.log 2>&1 || rollback_status=$?
+    mv -f -- stubs/systemctl.orig stubs/systemctl
+    grep -Fq 'failed health check' result.log
+    [[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/restart-survived ]]
+    # The restart ran to its end, so the old daemon is running again on the old version.
+    [[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+    [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade ]]
+    remove_fixture_file "$XDG_RUNTIME_DIR/restart-survived"
+    "$uninstall"
+done
 
 printf '%s\n' 'Testing the BlueZ hint when BlueZ does not answer'
 cp -- stubs/busctl stubs/busctl.orig

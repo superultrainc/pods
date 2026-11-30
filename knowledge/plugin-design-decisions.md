@@ -86,8 +86,11 @@ own IPC verbs instead.
 
 # The mark
 
-The bar icon is drawn from primitives rather than shipped as an SVG, because a
-two-stem earbud silhouette loses its stems to rasterisation at bar size. The
-selected listening mode is marked with `nf-md-check` U+F012C, which was measured
-rendering correctly, unlike the earbuds codepoints. See
+The bar icon embeds the product outlines in QML and rasterizes an inline SVG at
+the window's physical device-pixel size (`Window.window.devicePixelRatio`),
+snapped to the device pixel grid. Below 28 physical pixels, the buds and Pro
+variants omit their sub-pixel speaker-mesh cutouts so bar marks stay clean while
+the panel hero keeps the full outlines. The selected listening mode is marked
+with `nf-md-check` U+F012C, which was measured rendering correctly, unlike the
+earbuds codepoints. See
 [nerd-font-glyph-coverage](nerd-font-glyph-coverage.md).

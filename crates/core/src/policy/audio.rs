@@ -1,5 +1,7 @@
 //! The desktop's audio server: which device's sink the adapter follows, what it reports, and what `audio_server` reads.
 
+use std::time::Duration;
+
 use pods_proto::addr::BdAddr;
 
 use super::Fact;
@@ -35,6 +37,9 @@ pub const AUDIO_CALL_TIMEOUT_MS: u64 = 2000;
 
 /// The measured form of the pause between a sink's suspend and its resume.
 pub const RESTORE_HOLD_MS: u64 = 300;
+
+/// A judgment over a normal link's card at about 3 s and its transport at about 4 s: a card missing this long does not come by itself.
+pub const AUDIO_ASK_GRACE_MS: u64 = 8000;
 
 /// A volume as the desktop shows it, 0 to 100.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +85,8 @@ pub enum AudioFact {
     Hint(bool),
     /// The followed card has an active headset profile.
     Headset(bool),
+    /// The followed device has a card, told at each connection's first card read and when it changes.
+    Card(bool),
 }
 
 /// The record streams on the microphone's source: Superwhisper's, and every other program's.
@@ -138,6 +145,50 @@ pub(super) fn follow(signal: &Signal) -> Option<AudioRequest> {
         Signal::Lost { .. } => Some(AudioRequest::Follow(None)),
         Signal::Down | Signal::Keys(_) | Signal::Uplink(_) | Signal::Awareness(_) => None,
     }
+}
+
+/// The linked device's card, as far as asking BlueZ for its audio goes: missing for the whole grace, then asked once a link session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Card {
+    /// Not read since the link came up or the server was last lost.
+    #[default]
+    Unknown,
+    Listed,
+    /// Missing without a break since `since`.
+    Missing {
+        since: Duration,
+    },
+    /// Missing for the whole grace, so asked for once a bud is worn.
+    Overdue,
+    /// Asked for in this link session, which nothing but the next link up undoes.
+    Asked,
+}
+
+impl Card {
+    pub(super) fn step(&mut self, fact: &Fact, now: Duration) {
+        *self = match (*self, fact) {
+            (_, Fact::Link(Signal::Up { .. })) => Self::Unknown,
+            (Self::Asked, _) => Self::Asked,
+            (_, Fact::Audio(AudioFact::Down)) => Self::Unknown,
+            (_, Fact::Audio(AudioFact::Card(true))) => Self::Listed,
+            (Self::Unknown | Self::Listed, Fact::Audio(AudioFact::Card(false))) => {
+                Self::Missing { since: now }
+            }
+            (Self::Missing { since }, _) if now >= grace_end(since) => Self::Overdue,
+            (card, _) => card,
+        };
+    }
+
+    pub(super) fn deadline(self) -> Option<Duration> {
+        match self {
+            Self::Missing { since } => Some(grace_end(since)),
+            Self::Unknown | Self::Listed | Self::Overdue | Self::Asked => None,
+        }
+    }
+}
+
+fn grace_end(since: Duration) -> Duration {
+    since.saturating_add(Duration::from_millis(AUDIO_ASK_GRACE_MS))
 }
 
 /// `down` from the link's up until the adapter reports the server, `idle` from its loss, when a late report is dropped.

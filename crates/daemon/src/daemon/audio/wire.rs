@@ -247,6 +247,8 @@ pub(super) fn wants_fast_capture(body: &[u8]) -> Result<bool, Malformed> {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Cards {
     pub(super) headset: bool,
+    /// The named card is in the list, whatever its profile.
+    pub(super) listed: bool,
     pub(super) device_id: Option<u32>,
 }
 
@@ -257,6 +259,7 @@ pub(super) fn cards(body: &[u8], card: &[u8], device: BdAddr) -> Result<Cards, M
     while !tags.is_empty() {
         let found = read_card(&mut tags, card, device)?;
         cards.headset |= found.headset;
+        cards.listed |= found.listed;
         cards.device_id = found.device_id.or(cards.device_id);
     }
     Ok(cards)
@@ -298,9 +301,10 @@ fn read_card(tags: &mut Tags<'_>, card: &[u8], device: BdAddr) -> Result<Cards, 
         }
         tags.skip_n(AFTER_PORT_PROFILES)?;
     }
+    let listed = name.map(CStr::to_bytes) == Some(card);
     Ok(Cards {
-        headset: name.map(CStr::to_bytes) == Some(card)
-            && profile.is_some_and(|name| name.to_bytes().starts_with(HEADSET_PREFIX)),
+        headset: listed && profile.is_some_and(|name| name.to_bytes().starts_with(HEADSET_PREFIX)),
+        listed,
         device_id: if address == Some(device) {
             device_id
         } else {
