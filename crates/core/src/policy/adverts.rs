@@ -109,7 +109,7 @@ impl Adverts {
             now.saturating_sub(last) >= Duration::from_millis(CONNECT_COOLDOWN_MS)
         });
         let skipped = if connection != ConnectionState::Disconnected {
-            Some("the pods are connected elsewhere")
+            Some("the advert shows a connection")
         } else if self.manual_hold {
             Some("held after a disconnect")
         } else if !cooled {
