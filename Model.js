@@ -310,6 +310,48 @@ function commandFor(daemonCurrent, ctlPath, change) {
   return [String(ctlPath || "pods-ctl"), change.verb]
 }
 
+// One waiting change per control, sent in order, as [{ field: "oneBudANC", change }]; a newer one for a waiting control goes to the back.
+function queueChange(queue, entry) {
+  var next = queue.filter(function (waiting) { return waiting.field !== entry.field })
+  next.push(entry)
+  return next
+}
+
+// Sample holds: { noiseMode: 1, conversationalAwareness: true }, the values shown until a read reports them.
+function holdChange(holds, field, value) {
+  var next = {}
+  for (var key in holds) next[key] = holds[key]
+  next[field] = value
+  return next
+}
+
+// A read shows every held value it does not report yet, and lets go of each one it does; null when none is left.
+function settleHolds(status, holds) {
+  if (!holds || !status.ok) return { status: status, holds: null }
+  var shown = {}
+  for (var key in status) shown[key] = status[key]
+  var left = null
+  for (var field in holds) {
+    if (!(field in status) || status[field] === holds[field]) continue
+    shown[field] = holds[field]
+    if (left === null) left = {}
+    left[field] = holds[field]
+  }
+  return { status: shown, holds: left }
+}
+
+// A refused change lets go of its own hold, unless a newer change to the same control still waits.
+function releaseHold(holds, field, queue) {
+  if (!holds || queue.some(function (waiting) { return waiting.field === field })) return holds
+  var left = null
+  for (var key in holds) {
+    if (key === field) continue
+    if (left === null) left = {}
+    left[key] = holds[key]
+  }
+  return left
+}
+
 // Only the current daemon writes advert_intake, so an older daemon's document never shows the hint.
 function advertHint(status) {
   return !status.connected && status.advertIntake === ADVERT_UNAVAILABLE
@@ -369,6 +411,8 @@ function micCue(mic, micDictation) {
 
 // Sample output: "AirPods Pro 2 · L 65% R 82% · Adaptive", "Not connected" or "Pods is not running".
 function barTooltip(info) {
+  // A right click changes the mode with the panel shut, so its refusal leads here while it lasts.
+  if (info.actionStatus) return info.actionStatus
   if (!info.daemonReachable) return DAEMON_DOWN_TEXT
   if (!info.connected && !info.hasBattery) return NOT_CONNECTED_TEXT
   var parts = [info.name || "AirPods"]

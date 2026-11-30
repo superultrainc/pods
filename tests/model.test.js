@@ -4,7 +4,7 @@
 Deno.test("Omarchy plugin model and contrast", () => {
   const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
   const Model = new Function(
-    source + "; return { parseStatus, podFrom, defaultPod, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, earChoices, earChoiceIndex, earDetectionName, nextEarBehavior, isLow, lowestLevel, anyLow, micCue, barTooltip, noiseModeName, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
+    source + "; return { parseStatus, podFrom, defaultPod, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, earChoices, earChoiceIndex, earDetectionName, nextEarBehavior, isLow, lowestLevel, anyLow, micCue, barTooltip, noiseModeName, queueChange, holdChange, settleHolds, releaseHold, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
   )()
   const contrastSource = Deno.readTextFileSync(new URL("../Contrast.js", import.meta.url))
   const Contrast = new Function(contrastSource + "; return { inkAlpha, grayInk, compositeInk, contrastRatio, contrastGrounds, worstContrast, liftInk, huedInk, panelInks, barContrastGrounds, barInks, mixInk, QML_ROUNDING_MARGIN, SEPARATOR_ALPHA }")()
@@ -506,6 +506,42 @@ Deno.test("Omarchy plugin model and contrast", () => {
     "AirPods Max · 88% · Noise Cancellation")
   check("tooltip plain buds", tip({ name: "", hasNoiseControl: false }), "AirPods · L 65% R 82%")
   check("tooltip before a battery packet", tip({ left: unknown, right: unknown, noiseMode: Model.NOISE_UNKNOWN }), "AirPods Pro 2")
+  // A right click on the mark is refused while the panel is shut, so the tooltip leads with the refusal while it lasts.
+  check("tooltip leads with a refusal while it lasts", tip({ actionStatus: "The AirPods are not in an ear." }), "The AirPods are not in an ear.")
+  check("tooltip without a refusal", tip({ actionStatus: "" }), "AirPods Pro 2 · L 65% R 82% · Adaptive")
+
+  // n, then c and b while n is still running: no change waits on another control's change.
+  const caOn = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", true) }
+  const caOff = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", false) }
+  const budOn = { field: "oneBudANC", change: Model.switchChange("one_bud_anc", true) }
+  const waiting = Model.queueChange(Model.queueChange([], caOn), budOn)
+  check("three changes to three controls all go out in order",
+    ["noiseMode"].concat(waiting.map(entry => entry.field)), ["noiseMode", "conversationalAwareness", "oneBudANC"])
+  check("two changes to one control send the last",
+    Model.queueChange([caOn], caOff).map(entry => [entry.field, entry.change.value]), [["conversationalAwareness", "false"]])
+  check("a newer change to a waiting control replaces it and keeps the other",
+    Model.queueChange(waiting, caOff).map(entry => [entry.field, entry.change.value]),
+    [["oneBudANC", "true"], ["conversationalAwareness", "false"]])
+
+  // Each waiting change stays shown over reads until its own command answers.
+  const holds = Model.holdChange(Model.holdChange(Model.holdChange(null, "noiseMode", Model.NOISE_ANC),
+    "conversationalAwareness", true), "oneBudANC", true)
+  const shownValues = settled => [settled.status.noiseMode, settled.status.conversationalAwareness, settled.status.oneBudANC]
+  const stale = Model.settleHolds(Model.parseStatus(
+    '{"schema_version":1,"connected":true,"noise_mode":2,"conversational_awareness":false,"one_bud_anc_mode":false}'), holds)
+  check("every waiting change stays shown over an older read", shownValues(stale), [Model.NOISE_ANC, true, true])
+  const noiseAnswered = Model.settleHolds(Model.parseStatus(
+    '{"schema_version":1,"connected":true,"noise_mode":1,"conversational_awareness":false,"one_bud_anc_mode":false}'), stale.holds)
+  check("the answered change lets go and the waiting ones hold",
+    [shownValues(noiseAnswered), noiseAnswered.holds], [[Model.NOISE_ANC, true, true], { conversationalAwareness: true, oneBudANC: true }])
+  const allAnswered = Model.settleHolds(Model.parseStatus(
+    '{"schema_version":1,"connected":true,"noise_mode":1,"conversational_awareness":true,"one_bud_anc_mode":true}'), noiseAnswered.holds)
+  check("nothing is held once every change is answered", allAnswered.holds, null)
+  check("a refused change lets go of its own hold only",
+    Model.releaseHold(noiseAnswered.holds, "conversationalAwareness", [budOn]), { oneBudANC: true })
+  check("a refused change keeps the hold of a newer change to the same control",
+    Model.releaseHold(noiseAnswered.holds, "conversationalAwareness", [caOff]), { conversationalAwareness: true, oneBudANC: true })
+  check("the last hold let go leaves none", Model.releaseHold({ oneBudANC: true }, "oneBudANC", []), null)
 
   if (failures > 0) {
     console.log(failures + " failed")
