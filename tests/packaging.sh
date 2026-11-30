@@ -651,6 +651,7 @@ cat > stubs/omarchy <<'STUB'
 #!/bin/sh
 printf 'omarchy %s\n' "$*" >> "$TEST_COMMANDS"
 if [ "$1 $2 $3" = 'plugin enable superwhisper.pods' ]; then exit 1; fi
+if [ "$1 $2 $3" = 'plugin disable superwhisper.pods' ] && [ -f "$XDG_RUNTIME_DIR/widget-disable-fails" ]; then exit 1; fi
 if [ "$1 $2 $3" = 'plugin enable io.github.thisisgm.omapods' ]; then
     if [ ! -f "$XDG_RUNTIME_DIR/legacy-enable-attempt" ]; then
         touch "$XDG_RUNTIME_DIR/legacy-enable-attempt"
@@ -668,6 +669,7 @@ expect_error 'Omarchy could not enable superwhisper.pods' "$install" --binary "$
 run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 if grep -Eq '^systemctl --user (enable|disable|start|restart|stop) podsd\.service$' <<< "$run_commands"; then exit 1; fi
 grep -Fqx 'keep me on failure' "$plugin/io.github.thisisgm.omapods/manifest.json"
+if grep -Fq 'could not disable widget superwhisper.pods' result.log; then exit 1; fi
 [[ $(grep -Fxc 'omarchy plugin enable io.github.thisisgm.omapods' "$TEST_COMMANDS") == 2 ]]
 remove_fixture_tree "$plugin/io.github.thisisgm.omapods"
 # Without a legacy widget, the same failure must still bring back the librepods unit it stopped.
@@ -675,8 +677,12 @@ legacy_unit="$(dirname -- "$shadow")/librepods.service"
 printf 'ExecStart=%%h/.local/bin/librepods daemon\n' > "$legacy_unit"
 printf 'old binary\n' > "$HOME/.local/bin/librepods"
 touch "$XDG_RUNTIME_DIR/librepods.service.enabled" "$XDG_RUNTIME_DIR/librepods.service.active"
+# A rollback whose widget disable fails says so and still restores everything else.
+touch "$XDG_RUNTIME_DIR/widget-disable-fails"
 run_start=$(wc -l < "$TEST_COMMANDS")
 expect_error 'Omarchy could not enable superwhisper.pods' "$install" --binary "$fixture/pods-good"
+grep -Fq 'pods: could not disable widget superwhisper.pods' result.log
+remove_fixture_file "$XDG_RUNTIME_DIR/widget-disable-fails"
 # This failed install must have stopped librepods itself and then started it again.
 run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 grep -Fqx 'systemctl --user disable --now librepods.service' <<< "$run_commands"

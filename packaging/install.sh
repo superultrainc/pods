@@ -220,7 +220,9 @@ rollback() {
         if ((prior_active == 0)); then units stop podsd.service; fi
         if ((prior_enabled == 0)); then units disable podsd.service; fi
     fi
-    if ((new_widget_attempted)); then omarchy plugin disable superwhisper.pods >/dev/null 2>&1 || true; fi
+    if ((new_widget_attempted)) && ! omarchy plugin disable superwhisper.pods >/dev/null 2>&1; then
+        printf 'pods: could not disable widget superwhisper.pods\n' >&2
+    fi
     if ((first_plugin)) && link_is "$plugin_link" "$app/current/plugin"; then rm -- "$plugin_link"; fi
     if ((first_gnome)) && link_is "$gnome_link" "$gnome_target"; then rm -- "$gnome_link"; fi
     if ((first_plasma)) && link_is "$plasma_link" "$plasma_target"; then rm -- "$plasma_link"; fi
