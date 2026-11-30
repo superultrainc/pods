@@ -29,17 +29,28 @@ if ((purge)); then
         state_parent=$(realpath -m -- "$(dirname -- "$state")")
         [[ $state_parent == "$home_real" || $state_parent == "$home_real"/?* ]] ||
             fail "refusing to remove state link outside HOME: $state"
+        fail "refusing to purge through a state link: $state"
     fi
 fi
 
+# The installers write plain unit files, so a linked unit (Home Manager makes one) belongs to another tool.
 installed_units=()
+linked_unit=
 for path in "$unit" "${shadow_units[@]}"; do
-    if exists "$path"; then installed_units+=("$path"); fi
+    if [[ -L $path ]]; then
+        linked_unit=$path
+    elif exists "$path"; then
+        installed_units+=("$path")
+    fi
 done
-if ((${#installed_units[@]})); then
+stopped=0
+if [[ -n $linked_unit ]]; then
+    printf 'pods: leaving %s and podsd.service alone, as the unit is a link another tool manages\n' "$linked_unit" >&2
+elif ((${#installed_units[@]})); then
     units disable --now podsd.service
     rm -f -- "${installed_units[@]}"
     units daemon-reload
+    stopped=1
 fi
 if link_is "$bin_dir/pods" "$pods_link"; then rm -- "$bin_dir/pods"; fi
 if link_is "$bin_dir/pods-ctl" pods; then rm -- "$bin_dir/pods-ctl"; fi
@@ -86,10 +97,17 @@ if ((removed_icons)); then refresh_icon_cache; fi
 
 [[ $app == "$data_home"/pods/app && $data_home == /?* ]] || fail "invalid app directory: $app"
 rm -rf -- "$app"
-rm -f -- "$runtime_real/pods.sock"
+if ((stopped)); then rm -f -- "$runtime_real/pods.sock"; fi
 if ((purge)); then
     rm -rf -- "$resolved"
-    if [[ -L $state ]]; then rm -- "$state"; fi
+    settings="$config_home/pods"
+    # The settings folder takes the state folder's guard: a real folder inside HOME, never a link.
+    if [[ -d $settings && ! -L $settings && $settings == "$home_real"/?* ]]; then
+        rm -rf -- "$settings"
+    elif exists "$settings"; then
+        printf 'pods: kept settings in %s, as it is a link or outside HOME\n' "$settings" >&2
+    fi
+    rmdir -- "$data_home/pods" 2>/dev/null || true
     printf 'Removed Pods and purged %s\n' "$resolved"
 else
     printf 'Removed Pods. Kept state and pairing keys in %s\n' "$state"

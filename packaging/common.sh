@@ -56,7 +56,8 @@ setup_paths() {
             shadow_units+=("$candidate")
         fi
     done
-    omarchy_dir="$config_home/omarchy"
+    # The Omarchy shell reads plugins from this fixed path, whatever XDG_CONFIG_HOME says.
+    omarchy_dir="$HOME/.config/omarchy"
     plugin_link="$omarchy_dir/plugins/superwhisper.pods"
     pods_link="$app/current/bin/pods"
     gnome_link="$data_home/gnome-shell/extensions/$gnome_uuid"

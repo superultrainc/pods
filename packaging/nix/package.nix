@@ -32,6 +32,7 @@ rustPlatform.buildRustPackage {
     install -m644 packaging/plasma-widget/com.superwhisper.pods/contents/ui/{*.qml,*.js} "$plasmoid/contents/ui"
     install -m644 Model.js "$plasmoid/contents/ui/Model.js"
     install -m644 packaging/plasma-widget/com.superwhisper.pods/contents/config/{main.xml,config.qml} "$plasmoid/contents/config"
+    install -Dm644 -t "$out/share/licenses/pods" LICENSE packaging/third-party-licenses.txt
     install -Dm644 packaging/systemd/podsd.service "$out/share/systemd/user/podsd.service"
     substituteInPlace "$out/share/systemd/user/podsd.service" \
       --replace-fail '%h/.local/bin/pods' "$out/bin/pods"
@@ -53,6 +54,8 @@ rustPlatform.buildRustPackage {
       cmp "$out/share/icons/hicolor/scalable/status/pods-$variant-symbolic.svg" \
         "$out/share/gnome-shell/extensions/pods@superwhisper.com/pods-$variant-symbolic.svg"
     done
+    cmp LICENSE "$out/share/licenses/pods/LICENSE"
+    cmp packaging/third-party-licenses.txt "$out/share/licenses/pods/third-party-licenses.txt"
     runHook postInstallCheck
   '';
 

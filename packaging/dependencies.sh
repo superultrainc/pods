@@ -28,7 +28,7 @@ pods_dependencies() {
             ;;
         zypper)
             if ! command -v zypper >/dev/null; then
-                printf 'pods: no supported package manager found. On NixOS, use the Pods flake.\n' >&2
+                printf 'pods: no supported package manager found. Install pipewire, its PulseAudio layer and bluez, then run the installer again with PODS_SKIP_PACKAGES=1. On NixOS, use the Pods flake.\n' >&2
                 return 1
             fi
             packages=(pipewire pipewire-pulseaudio bluez)

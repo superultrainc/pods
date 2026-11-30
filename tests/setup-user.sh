@@ -127,6 +127,7 @@ fi
 STUB
 cat > stubs/busctl <<'STUB'
 #!/bin/sh
+[ -z "${PODS_TEST_NO_BLUEZ:-}" ] || exit 1
 if [ -n "${PODS_TEST_MONITOR:-}" ]; then printf 'as 1 "or_patterns"\n'; else printf 'as 0\n'; fi
 STUB
 cat > stubs/gtk-update-icon-cache <<'STUB'
@@ -164,7 +165,7 @@ new_home() {
     export TEST_COMMANDS="$case_dir/commands.log"
     : > "$TEST_COMMANDS"
     unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL PODS_TEST_STOP_FAIL \
-        PODS_TEST_STOP_AFTER_LINK PODS_TEST_LOCK_FAIL
+        PODS_TEST_STOP_AFTER_LINK PODS_TEST_LOCK_FAIL PODS_TEST_NO_BLUEZ
     units="$XDG_RUNTIME_DIR/units"
     omarchy_dir="$HOME/.config/omarchy"
     plugin_link="$omarchy_dir/plugins/superwhisper.pods"
@@ -416,8 +417,10 @@ if grep -q '^omarchy' "$TEST_COMMANDS"; then exit 1; fi
 printf '%s\n' 'Case: the C++ daemon unit, its state and a linked legacy plugin'
 new_home old-unit
 old_unit="$XDG_CONFIG_HOME/systemd/user/librepods.service"
-mkdir -p -- "${old_unit%/*}" "$XDG_CONFIG_HOME/librepods" "$XDG_STATE_HOME/librepods" "$omarchy_dir/plugins" "$units"
+mkdir -p -- "${old_unit%/*}" "$XDG_CONFIG_HOME/librepods" "$XDG_STATE_HOME/librepods" "$omarchy_dir/plugins" "$units" \
+    "$HOME/.local/bin"
 printf '[Service]\nExecStart=/usr/bin/librepods\n' > "$old_unit"
+printf 'other binary\n' > "$HOME/.local/bin/librepods"
 printf 'prefs\n' > "$XDG_CONFIG_HOME/librepods/prefs.json"
 printf 'keys\n' > "$XDG_STATE_HOME/librepods/keys.json"
 ln -s -- /nowhere/omapods "$legacy_link"
@@ -429,8 +432,20 @@ show_state after
 [[ ! -f $units/librepods.service.enabled && ! -f $units/librepods.service.active ]]
 [[ $(< "$XDG_CONFIG_HOME/pods/prefs.json") == prefs && $(< "$XDG_STATE_HOME/pods/keys.json") == keys ]]
 [[ ! -e $XDG_CONFIG_HOME/librepods && ! -e $XDG_STATE_HOME/librepods ]]
-[[ ! -L $legacy_link ]]
+[[ ! -L $legacy_link && $(< "$HOME/.local/bin/librepods") == 'other binary' ]]
 if compgen -G "$omarchy_dir/io.github.thisisgm.omapods.before-package.*" > /dev/null; then exit 1; fi
+second_run_changes_nothing
+
+printf '%s\n' 'Case: the Rust daemon unit and the binary it names'
+new_home old-binary
+old_unit="$XDG_DATA_HOME/systemd/user/librepods.service"
+mkdir -p -- "${old_unit%/*}" "$HOME/.local/bin" "$units"
+printf '[Service]\nExecStart=%%h/.local/bin/librepods daemon\n' > "$old_unit"
+printf 'old binary\n' > "$HOME/.local/bin/librepods"
+touch -- "$units/librepods.service.enabled" "$units/librepods.service.active"
+run_setup
+[[ ! -e $old_unit && ! -e $HOME/.local/bin/librepods ]]
+[[ ! -f $units/librepods.service.enabled && ! -f $units/librepods.service.active ]]
 second_run_changes_nothing
 
 printf '%s\n' 'Case: the C++ daemon unit whose stop fails'
@@ -763,6 +778,13 @@ else
     [[ ! -f $units/podsd.service.enabled && $(calls 'systemctl --user enable podsd.service') == 0 ]]
     grep -Fq 'podsd.service is disabled, so setup-user leaves it stopped' "$fixture/result.log"
 fi
+
+printf '%s\n' 'Case: BlueZ does not answer'
+new_home no-bluez
+export PODS_TEST_NO_BLUEZ=1
+run_setup
+grep -Fq 'no Bluetooth adapter' "$fixture/result.log"
+if grep -Fq 'BlueZ experimental monitoring' "$fixture/result.log"; then exit 1; fi
 
 printf '%s\n' 'Case: run as root'
 new_home root

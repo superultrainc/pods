@@ -70,6 +70,10 @@ retire_legacy_units() {
     for unit in "$config_home/systemd/user/librepods.service" "$data_home/systemd/user/librepods.service"; do
         if [[ -f $unit && ! -L $unit ]]; then
             systemctl --user disable --now librepods.service || fail "could not disable and stop librepods.service at $unit"
+            # Sample input: ExecStart=%h/.local/bin/librepods daemon. The binary goes first, so a rerun still finds its unit.
+            if grep -Fq 'ExecStart=%h/.local/bin/librepods ' "$unit" && [[ -f $user_bin/librepods && ! -L $user_bin/librepods ]]; then
+                unlink -- "$user_bin/librepods"
+            fi
             mv -- "$unit" "$unit$backup"
         fi
     done
@@ -241,10 +245,13 @@ place_widget() {
     printf 'pods: the bar widget will be placed the next time setup-user runs\n' >&2
 }
 
-# Sample input: as 1 "or_patterns".
+# Sample input: b true for Powered, then as 1 "or_patterns".
 bluez_hint() {
     local monitor
-    if ! monitor=$(busctl --system --timeout="$bluez_probe_timeout_s" get-property org.bluez /org/bluez/hci0 \
+    if ! busctl --system --timeout="$bluez_probe_timeout_s" get-property org.bluez /org/bluez/hci0 \
+        org.bluez.Adapter1 Powered >/dev/null 2>&1; then
+        printf 'Pods found no Bluetooth adapter at hci0. Check that bluetooth.service is running.\n'
+    elif ! monitor=$(busctl --system --timeout="$bluez_probe_timeout_s" get-property org.bluez /org/bluez/hci0 \
         org.bluez.AdvertisementMonitorManager1 SupportedMonitorTypes 2>/dev/null) || [[ $monitor != *or_patterns* ]]; then
         printf 'BlueZ experimental monitoring is off. Enable it for case, lid and ear state while AirPods are away.\n'
     fi
