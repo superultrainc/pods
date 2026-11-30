@@ -86,8 +86,9 @@ own IPC verbs instead.
 
 # The mark
 
-The bar icon is drawn as QML `PathSvg` outlines rather than shipped as an SVG file, because a
-two-stem earbud silhouette loses its stems to rasterisation at bar size. The
-selected listening mode is marked with `nf-md-check` U+F012C, which was measured
-rendering correctly, unlike the earbuds codepoints. See
+The bar icon embeds the product outlines in QML as `PathSvg` paths. It uses the
+Qt Quick curve renderer and samples at three times the painted size to preserve
+thin details at bar size. The selected listening mode is marked with
+`nf-md-check` U+F012C, which was measured rendering correctly, unlike the
+earbuds codepoints. See
 [nerd-font-glyph-coverage](nerd-font-glyph-coverage.md).

@@ -121,47 +121,32 @@ fn every_set_method_names_a_setting_key_and_no_other_method_does() {
     }
 }
 
-/// Every `MicCode`, once each.
-const MIC_CODES: [MicCode; 13] = [
-    MicCode::Off,
-    MicCode::Idle,
-    MicCode::NotWorn,
-    MicCode::Unsupported,
-    MicCode::Starting,
-    MicCode::Live,
-    MicCode::Stopping,
-    MicCode::Blocked,
-    MicCode::Failed,
-    MicCode::Ready,
-    MicCode::Recording,
-    MicCode::NoAudioServer,
-    MicCode::LibraryError,
-];
-
-/// A new variant needs an arm naming its own index, so `MIC_CODES` must grow before this builds.
-fn entry_in_mic_codes(code: MicCode) -> MicCode {
-    match code {
-        MicCode::Off => MIC_CODES[0],
-        MicCode::Idle => MIC_CODES[1],
-        MicCode::NotWorn => MIC_CODES[2],
-        MicCode::Unsupported => MIC_CODES[3],
-        MicCode::Starting => MIC_CODES[4],
-        MicCode::Live => MIC_CODES[5],
-        MicCode::Stopping => MIC_CODES[6],
-        MicCode::Blocked => MIC_CODES[7],
-        MicCode::Failed => MIC_CODES[8],
-        MicCode::Ready => MIC_CODES[9],
-        MicCode::Recording => MIC_CODES[10],
-        MicCode::NoAudioServer => MIC_CODES[11],
-        MicCode::LibraryError => MIC_CODES[12],
-    }
-}
-
 #[test]
 fn the_mic_row_names_every_word_the_mic_property_can_carry() {
-    for (index, code) in MIC_CODES.into_iter().enumerate() {
-        assert_eq!(entry_in_mic_codes(code), code);
-        assert!(!MIC_CODES[..index].contains(&code), "{code:?}");
+    // The `let` takes every listed variant as one pattern, so a `MicCode` left out of the list does not build.
+    macro_rules! mic_codes {
+        ($($code:ident),+ $(,)?) => {{
+            let ($(MicCode::$code)|+) = MicCode::Off;
+            [$(MicCode::$code),+]
+        }};
+    }
+    let codes = mic_codes!(
+        Off,
+        Idle,
+        NotWorn,
+        Unsupported,
+        Starting,
+        Live,
+        Stopping,
+        Blocked,
+        Failed,
+        Ready,
+        Recording,
+        NoAudioServer,
+        LibraryError,
+    );
+    for (index, code) in codes.into_iter().enumerate() {
+        assert!(!codes[..index].contains(&code), "{code:?}");
     }
     let rows = table("## Properties");
     let row = rows
@@ -172,7 +157,7 @@ fn the_mic_row_names_every_word_the_mic_property_can_carry() {
     let words: Vec<&str> = description
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .collect();
-    for code in MIC_CODES {
+    for code in codes {
         assert!(
             words.contains(&code.word()),
             "the `Mic` row omits `{}`",
