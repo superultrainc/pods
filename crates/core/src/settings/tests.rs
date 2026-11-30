@@ -244,6 +244,7 @@ fn the_protocol_document_names_every_key_value_and_action() {
             );
         }
     }
+    // Sample input: "### `do`" on a line of its own; the section runs to the next line that starts with "#".
     let (_, do_section) = PROTOCOL_DOCUMENT
         .split_once("\n### `do`\n")
         .expect("docs/protocol-1.md has no do section");
@@ -270,6 +271,7 @@ fn the_protocol_document_names_every_key_value_and_action() {
         .collect();
     assert_eq!(described.as_slice(), ACTIONS.as_slice());
 
+    // Sample input: "  `Actions: connect, disconnect, forget`.", a bullet's continuation line under Command line.
     let examples: Vec<_> = PROTOCOL_DOCUMENT
         .lines()
         .map(str::trim_start)
