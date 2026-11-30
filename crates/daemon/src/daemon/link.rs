@@ -475,12 +475,14 @@ impl Driver {
             next.audio_server = server_after(next.audio_server, fact);
             self.policy.apply(&mut next, fact);
         }
+        let held = self.policy.manual_disconnect_held();
         let effects: Vec<Effect> = facts
             .into_iter()
             .flat_map(|fact| self.policy.step(&next, fact, now))
             .collect();
-        // A link up ends the hold, except one the user asked to end during the handshake.
-        if !matches!(before, Phase::Up { .. })
+        // A link up ends the hold, except one the user asked to end during the handshake and adverts have yet to release.
+        if held
+            && !matches!(before, Phase::Up { .. })
             && matches!(self.machine.phase(), Phase::Up { .. })
             && self.machine.user_disconnect_pending()
         {

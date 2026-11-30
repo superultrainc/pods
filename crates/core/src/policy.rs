@@ -136,6 +136,12 @@ impl Policy {
         self.adverts.manual_disconnect();
     }
 
+    /// Whether adverts still hold wear-triggered reconnects after a manual disconnect.
+    #[must_use]
+    pub const fn manual_disconnect_held(&self) -> bool {
+        self.adverts.manual_disconnect_held()
+    }
+
     pub fn connect_attempted(&mut self, now: Duration) {
         self.adverts.connect_attempted(now);
     }

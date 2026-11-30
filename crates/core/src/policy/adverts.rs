@@ -118,6 +118,10 @@ impl Adverts {
         self.interrupt_wear_observation();
     }
 
+    pub(super) const fn manual_disconnect_held(&self) -> bool {
+        self.manual_hold
+    }
+
     pub(super) fn interrupt_wear_observation(&mut self) {
         self.was_worn = None;
         self.out_since = None;

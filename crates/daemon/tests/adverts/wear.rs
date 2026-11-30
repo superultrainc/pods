@@ -225,17 +225,15 @@ fn a_disconnect_during_the_handshake_holds_auto_connect_until_the_case() {
     let mut rig = keyed();
     let device = in_the_handshake(&mut rig);
     // BlueZ reports the requested drop only after the features acknowledgement.
-    rig.bluez().hold_replies(true);
-    take_disconnect(&rig);
+    hold_disconnect(&rig, &device);
     device.pods.send(&features_ack());
     rig.wait_logged("link: features to up");
-    rig.bluez().hold_replies(false);
     rig.link_down(&device);
-    rig.wait_status("the name cleared", |status| status["device_name"] == "");
+    rig.wait_entered("idle", 1);
     let (advertiser, worn) = out_then_worn(&rig);
-    pause(QUIET);
-    assert!(
-        wear_call(&rig).is_none(),
+    assert_eq!(
+        total(&rig.status(), "connect_calls_total"),
+        0,
         "a disconnect during the handshake must hold the wear edge"
     );
     advertiser.update(&ours(IN_CASE_HEADER, PAYLOAD).data);
@@ -271,11 +269,9 @@ fn a_disconnect_that_fails_before_the_handshake_ends_holds_nothing() {
 fn a_disconnect_that_fails_after_the_handshake_holds_until_the_case() {
     let mut rig = keyed();
     let device = in_the_handshake(&mut rig);
-    rig.bluez().hold_replies(true);
-    take_disconnect(&rig);
+    hold_disconnect(&rig, &device);
     device.pods.send(&features_ack());
     rig.wait_logged("link: features to up");
-    rig.bluez().hold_replies(false);
     let failed = wait_within(
         "the held disconnect counted as failed",
         CALL_TIMEOUT.saturating_add(HANG_LIMIT),
@@ -288,15 +284,72 @@ fn a_disconnect_that_fails_after_the_handshake_holds_until_the_case() {
     rig.link_down(&device);
     rig.wait_entered("grace", 1);
     let (advertiser, worn) = out_then_worn(&rig);
-    pause(QUIET);
-    assert!(
-        wear_call(&rig).is_none(),
+    assert_eq!(
+        total(&rig.status(), "connect_calls_total"),
+        0,
         "a failed disconnect holds as one that fails while up"
     );
     advertiser.update(&ours(IN_CASE_HEADER, PAYLOAD).data);
     rig.wait_status("the case advert", |status| status["lid_state"] == 1);
     advertiser.update(&worn.data);
     wait_for("the wear edge after the case", || wear_call(&rig));
+    rig.finish();
+}
+
+#[test]
+fn a_case_advert_during_the_handshake_releases_the_disconnect_hold() {
+    let mut rig = keyed();
+    let device = in_the_handshake(&mut rig);
+    hold_disconnect(&rig, &device);
+    let case = ours(IN_CASE_HEADER, PAYLOAD);
+    let advertiser = rig.bluez().advertise(&case.address, &case.data);
+    rig.wait_status("the case advert", |status| status["lid_state"] == 1);
+    // The monitor reads the advert again once the link is down, and it must not be the case.
+    advertiser.update(&ours(BOTH_OUT_HEADER, PAYLOAD).data);
+    rig.wait_status("the out-of-ear advert", |status| status["lid_state"] != 1);
+    device.pods.send(&features_ack());
+    rig.wait_logged("link: features to up");
+    rig.link_down(&device);
+    rig.wait_entered("idle", 1);
+    let _advertiser = out_then_worn(&rig);
+    wait_for("the wear edge after the case released the hold", || {
+        wear_call(&rig)
+    });
+    rig.finish();
+}
+
+#[test]
+fn ten_seconds_out_before_the_link_comes_back_release_the_disconnect_hold() {
+    /// Past core's 10 s `MANUAL_HOLD_CLEAR_MS`, so the out-of-ear time clears the hold.
+    const PAST_HOLD: Duration = Duration::from_secs(11);
+
+    let mut rig = keyed();
+    let device = wear_pods(&mut rig);
+    rig.start();
+    rig.link_up(&device);
+    rig.wait_filled();
+    hold_disconnect(&rig, &device);
+    // With the disconnect pending, a closed channel waits in backoff and adverts are read.
+    rig.close_channel(&device);
+    rig.accept(&device);
+    wait_intake(&rig, "listening");
+    let out = marked_out();
+    let advertiser = rig.bluez().advertise(&out.address, &out.data);
+    rig.wait_status("the out-of-ear advert", |status| {
+        status["case"]["level"] == 10
+    });
+    pause(PAST_HOLD);
+    advertiser.update(&ours(BOTH_OUT_HEADER, PAYLOAD).data);
+    rig.wait_status("the out-of-ear advert past the hold", |status| {
+        picked(status)["case"]["level"] == 70
+    });
+    let output = rig.client(&["do", "connect"]);
+    assert!(output.status.success(), "do connect: {output:?}");
+    rig.wait_filled();
+    rig.link_down(&device);
+    rig.wait_entered("idle", 1);
+    let _advertiser = out_then_worn(&rig);
+    wait_for("the wear edge after ten seconds out", || wear_call(&rig));
     rig.finish();
 }
 
@@ -316,6 +369,17 @@ fn in_the_handshake(rig: &mut Rig) -> Device {
 fn take_disconnect(rig: &Rig) {
     let output = rig.client(&["do", "disconnect"]);
     assert!(output.status.success(), "do disconnect: {output:?}");
+}
+
+/// Takes `do disconnect` with fake BlueZ holding its reply until the call has reached it, so the test drops the link itself.
+fn hold_disconnect(rig: &Rig, device: &Device) {
+    rig.bluez().hold_replies(true);
+    take_disconnect(rig);
+    let held = device.call(DeviceMethod::Disconnect);
+    wait_for("the held disconnect at the fake BlueZ", || {
+        rig.bluez().calls().contains(&held).then_some(())
+    });
+    rig.bluez().hold_replies(false);
 }
 
 /// Once the monitor listens again, the out-of-ear advert read, then the worn one.
