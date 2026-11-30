@@ -223,6 +223,12 @@ impl Doap {
         self.shared.doap(|doap| doap.run.is_some())
     }
 
+    /// Whether a START heard while starts are held still waits for `release_start`.
+    #[must_use]
+    pub fn start_held(&self) -> bool {
+        self.shared.doap(|doap| doap.held.is_some())
+    }
+
     /// How many error responses and how many confirmations the host sent: its answers to the pods' own requests and indications.
     #[must_use]
     pub fn answered(&self) -> (u32, u32) {

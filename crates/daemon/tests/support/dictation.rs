@@ -84,7 +84,8 @@ impl Fixture {
                 starts(&self.device).is_empty(),
                 "the daemon sent 0x58 START before DoAP"
             );
-            (doap.starts() == count).then_some(())
+            // The pods refuse a START stamped too soon after the mode and the daemon tries again, so the wait ends on one they took.
+            (doap.starts() >= count && (doap.streaming() || doap.start_held())).then_some(())
         });
     }
 
