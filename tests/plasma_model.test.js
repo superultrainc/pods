@@ -252,14 +252,19 @@ Deno.test("a change to one control is never lost to a change to another", () => 
   widget.applyStatus(0, statusLine({ conversational_awareness: true }))
   assertEq([root.status.noiseMode, root.status.conversationalAwareness, root.status.oneBudANC], [1, false, true],
     "the re-read shows the refused mode and keeps the waiting changes")
+  // A read that agrees with a waiting change lets go of its hold before the change goes out.
+  widget.applyStatus(0, statusLine())
+  assertEq(root.pending, { oneBudANC: true }, "the waiting change's hold was let go")
   widget.commandFinished(0, "")
   assertEq(started.at(-1), prefix + "set conversational_awareness false", "the last change to a control goes out last")
+  assertEq([root.status.conversationalAwareness, root.pending.conversationalAwareness], [false, false],
+    "a change that waited is held again as it goes out")
   assertEq([root.queued, root.settlePoll.restarts], [[], 1], "the queue drains")
   // The switch flips back while its last change runs, then that change is refused.
   widget.setConversationAwareness(true)
   widget.commandFinished(1, "The AirPods are not in an ear.")
   assertEq([root.pending, started.at(-1)],
-    [{ conversationalAwareness: true, oneBudANC: true }, prefix + "set conversational_awareness true"],
+    [{ oneBudANC: true, conversationalAwareness: true }, prefix + "set conversational_awareness true"],
     "a refusal keeps the hold of a newer change to the same control")
 })
 

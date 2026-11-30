@@ -60,18 +60,21 @@ PlasmoidItem {
 
     function send(command, field, value) {
         if (command === "") return
-        pending = Model.holdChange(pending, field, value)
-        status = PodsModel.withField(status, field, value)
-        settleTimer.restart()
+        const entry = { field: field, command: command, value: value }
         if (runningCommand !== "") {
-            queued = Model.queueChange(queued, { field: field, command: command })
+            pending = Model.holdChange(pending, field, value)
+            status = PodsModel.withField(status, field, value)
+            queued = Model.queueChange(queued, entry)
+            settleTimer.restart()
             return
         }
-        start({ field: field, command: command })
+        start(entry)
     }
 
-    // The hold restarts with each command, so a change that waited is still shown when it goes out.
+    // A read or the settle timer can let go of a waiting change's hold, so each command holds again as it goes out.
     function start(entry) {
+        pending = Model.holdChange(pending, entry.field, entry.value)
+        status = PodsModel.withField(status, entry.field, entry.value)
         runningCommand = entry.command
         runningField = entry.field
         settleTimer.restart()
