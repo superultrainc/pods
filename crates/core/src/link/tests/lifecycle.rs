@@ -10,7 +10,7 @@ use super::ladders::{PARKED_AT_MS, PARKED_WAIT_MS};
 use super::sim::{Answer, Input, NO_ACTIONS, Sim, addr, ms};
 use crate::command::tests::level;
 use crate::command::{Command, CommandError, NoiseTarget, Outcome};
-use crate::link::ladder::{Attempt, HANDSHAKE_STEP_TIMEOUT_MS, KNOWN_MAX};
+use crate::link::ladder::{ABSENT_GRACE_MS, Attempt, HANDSHAKE_STEP_TIMEOUT_MS, KNOWN_MAX};
 use crate::link::{Action, DeviceAction, Event, Machine, Phase};
 use crate::prefs::{MicModels, MicPref};
 use crate::state::{AdvertIntake, AudioServer, EarDetectionBehavior, LidState, Microphone, State};
@@ -340,6 +340,7 @@ fn bluez_lost_mid_handshake_lets_the_step_timeout_end_it() {
         Phase::AwaitHandshakeAck { .. }
     ));
     sim.feed(Input::Wait(ms(HANDSHAKE_STEP_TIMEOUT_MS)));
+    assert_eq!(sim.times_of("Close"), [HANDSHAKE_STEP_TIMEOUT_MS]);
     assert_eq!(sim.machine.phase(), Phase::Idle);
     sim.check();
 }
@@ -358,11 +359,16 @@ fn bluez_lost_while_parked_resets_and_while_in_grace_waits_out_the_grace() {
     let mut sim = Sim::new();
     sim.bring_up(0);
     sim.feed(Input::Down(0));
-    let grace = sim.machine.phase();
-    assert!(matches!(grace, Phase::Grace { .. }));
+    let grace = Phase::Grace {
+        until: ms(ABSENT_GRACE_MS),
+    };
+    assert_eq!(sim.machine.phase(), grace);
     sim.feed(Input::BluezLost);
     assert_eq!(sim.last(), NO_ACTIONS);
     assert_eq!(sim.machine.phase(), grace);
+    sim.feed(Input::Wait(ms(ABSENT_GRACE_MS)));
+    assert_eq!(sim.times_of("Sweep"), [ABSENT_GRACE_MS]);
+    assert_eq!(sim.machine.phase(), Phase::Idle);
     sim.check();
 }
 
