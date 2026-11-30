@@ -97,6 +97,10 @@ fi
 if exists "$bin_dir/pods-ctl" && ! link_is "$bin_dir/pods-ctl" pods; then
     fail "existing client: $bin_dir/pods-ctl"
 fi
+# The installers write plain unit files, so a linked unit (Home Manager makes one) belongs to another tool.
+for path in "$unit" "${shadow_units[@]}"; do
+    [[ ! -L $path ]] || fail "another tool manages podsd.service at $path. Remove Pods there before installing this copy"
+done
 
 legacy_dirs=()
 for dir in "$config_home" "$state_home"; do

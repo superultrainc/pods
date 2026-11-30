@@ -942,6 +942,10 @@ grep -Fqx 'export PATH="$HOME/.local/bin:$PATH"' "$spaced/.bashrc"
 printf '%s\n' 'Testing that uninstall leaves a separately managed daemon alone'
 printf '[Service]\nExecStart=/usr/bin/true\n' > "$fixture/separately-managed.service"
 ln -s -- "$fixture/separately-managed.service" "$unit"
+# An install would replace the other tool's unit link with a plain file.
+home_before=$(home_snapshot)
+expect_error "another tool manages podsd.service at $unit" "$install" --binary "$fixture/pods-good"
+[[ $(home_snapshot) == "$home_before" && -L $unit ]]
 touch "$XDG_RUNTIME_DIR/pods.sock"
 before=$(grep -c '^systemctl ' "$TEST_COMMANDS")
 "$uninstall" --keep-keys > result.log 2>&1
