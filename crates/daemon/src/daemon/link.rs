@@ -63,6 +63,9 @@ const EXIT_UPLINK_RUNNING_LINE: &str = "mic: exit with the uplink running, the s
 const DECODER_RESET_LINE: &str = "mic: decoder reset";
 const RECORDER_LINKED_LINE: &str = "mic: recorder linked";
 
+/// Read by the hardware tests, as `link: connect when worn` is.
+const AUDIO_ASK_LINE: &str = "link: connect for audio";
+
 #[derive(Debug, Clone, Copy)]
 pub(super) enum DeviceEvent {
     Up(BdAddr),
@@ -488,11 +491,15 @@ impl Driver {
         {
             self.policy.manual_disconnect();
         }
+        let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, event == Event::Tick);
         self.publish(next);
         for action in actions {
             self.execute(action);
+        }
+        if let Some((device, call)) = audio_ask {
+            self.call(device, call, false);
         }
         self.route_effects(effects);
     }
@@ -516,6 +523,7 @@ impl Driver {
         if next != last {
             effects.extend(self.policy.step(&next, Fact::Changed, now));
         }
+        let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, false);
         self.publish(next);
@@ -523,7 +531,21 @@ impl Driver {
             self.policy.connect_attempted(now);
             self.call(device, call, true);
         }
+        if let Some((device, call)) = audio_ask {
+            self.call(device, call, false);
+        }
         self.route_effects(effects);
+    }
+
+    /// The machine's connect for a worn device whose card stayed missing, once the policy finds it due; none while the daemon stops.
+    fn audio_ask(&mut self, next: &mut State) -> Option<(BdAddr, Call)> {
+        if self.exit.is_some() || !self.policy.audio_ask_due(next) {
+            return None;
+        }
+        let ask = self.machine.connect_for_audio(next)?;
+        self.policy.audio_asked();
+        log(AUDIO_ASK_LINE);
+        Some(ask)
     }
 
     /// Reads an advert over the kept case, so the blank case after a restart does not take the coarse nibble instead.

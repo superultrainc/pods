@@ -186,7 +186,8 @@ impl Ear {
             | AudioFact::VolumeAdjusted
             | AudioFact::VolumeSkipped(_)
             | AudioFact::Hint(_)
-            | AudioFact::Headset(_) => return None,
+            | AudioFact::Headset(_)
+            | AudioFact::Card(_) => return None,
         };
         if self.settle == Settle::Reopened {
             self.settle = settle_from(now);

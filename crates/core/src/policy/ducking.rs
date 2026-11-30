@@ -152,7 +152,8 @@ impl Ducking {
                 | AudioFact::Recording(_)
                 | AudioFact::VolumeAdjusted
                 | AudioFact::Hint(_)
-                | AudioFact::Headset(_),
+                | AudioFact::Headset(_)
+                | AudioFact::Card(_),
             )
             | Fact::Changed
             | Fact::Sleep(_)

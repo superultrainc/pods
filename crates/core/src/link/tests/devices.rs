@@ -402,3 +402,30 @@ fn a_wear_connect_dials_only_the_tracked_device() {
         Some((addr(0), DeviceAction::Connect))
     );
 }
+
+#[test]
+fn a_connect_for_audio_goes_only_to_a_linked_device_with_no_disconnect_pending() {
+    let mut sim = Sim::new();
+    sim.feed(Input::Down(0));
+    assert_eq!(sim.machine.connect_for_audio(&mut sim.state), None, "idle");
+    let mut sim = up_named();
+    let asked = sim.machine.connect_for_audio(&mut sim.state);
+    assert_eq!(
+        asked.map(|(device, call)| (device, call.action)),
+        Some((addr(0), DeviceAction::Connect))
+    );
+    assert_eq!(sim.state.counters.connect_calls, 1);
+    sim.feed(Input::Command(Command::Disconnect));
+    assert_eq!(
+        sim.machine.connect_for_audio(&mut sim.state),
+        None,
+        "pending"
+    );
+    sim.feed(Input::CallFailed(DeviceAction::Disconnect));
+    assert!(sim.machine.connect_for_audio(&mut sim.state).is_some());
+    sim.feed(Input::PeerCloses);
+    assert!(!matches!(sim.machine.phase(), Phase::Up { .. }));
+    assert_eq!(sim.machine.connect_for_audio(&mut sim.state), None, "down");
+    assert_eq!(sim.state.counters.connect_calls, 2);
+    sim.check_all_tickets_resolved_once();
+}

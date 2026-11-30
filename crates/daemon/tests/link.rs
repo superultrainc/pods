@@ -10,6 +10,7 @@ mod support;
 
 #[cfg(test)]
 mod link {
+    mod audio;
     mod devices;
     mod ladders;
     mod reports;

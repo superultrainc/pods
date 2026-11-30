@@ -21,7 +21,7 @@ use crate::link::{SavedKeys, Signal};
 use crate::state::{AdvertIntake, State};
 use adverts::Adverts;
 pub use adverts::{MonitorFact, Sighting};
-use audio::{AudioFact, AudioRequest};
+use audio::{AudioFact, AudioRequest, Card};
 use battery::Latches;
 use dictation::Dictation;
 pub use dictation::{DictationFact, DictationRequest};
@@ -91,6 +91,7 @@ pub struct Policy {
     mic: Mic,
     dictation: Dictation,
     edge: Edge,
+    card: Card,
 }
 
 impl Policy {
@@ -146,6 +147,17 @@ impl Policy {
         self.adverts.connect_attempted(now);
     }
 
+    /// Whether BlueZ is due to be asked for the linked device's audio: its card stayed missing for the grace, and a bud is worn.
+    #[must_use]
+    pub fn audio_ask_due(&self, state: &State) -> bool {
+        self.card == Card::Overdue && state.connected && state.ear.any_in_ear()
+    }
+
+    /// The ask went out, so none follows in this link session.
+    pub fn audio_asked(&mut self) {
+        self.card = Card::Asked;
+    }
+
     /// Folds monitor state and model confirmations into `state` before `step` sees them.
     pub fn apply(&self, state: &mut State, fact: &Fact) {
         match fact {
@@ -187,6 +199,7 @@ impl Policy {
     /// `state` is the state after the step the fact comes from; `now` is on the link machine's clock.
     #[must_use]
     pub fn step(&mut self, state: &State, fact: Fact, now: Duration) -> Vec<Effect> {
+        self.card.step(&fact, now);
         let mic = self.step_mic(state, &fact, now);
         let ducking = self.ducking.step_at(state, &fact, now);
         let monitor = if let Fact::Link(signal) = &fact {
@@ -323,6 +336,7 @@ impl Policy {
             .chain(self.dictation.deadline())
             .chain(self.edge.deadline())
             .chain(self.ducking.deadline())
+            .chain(self.card.deadline())
             .min()
     }
 

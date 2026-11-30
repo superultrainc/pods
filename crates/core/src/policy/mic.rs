@@ -345,6 +345,7 @@ impl Mic {
         match fact {
             AudioFact::Up
             | AudioFact::Headset(_)
+            | AudioFact::Card(_)
             | AudioFact::Recording(_)
             | AudioFact::VolumeAdjusted
             | AudioFact::VolumeSkipped(_) => {}

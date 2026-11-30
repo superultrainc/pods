@@ -626,6 +626,10 @@ async fn open_with_sink(listener: &UnixListener, facts: &mut mpsc::Receiver<Inpu
     ));
     answer_command(&mut server, CommandTag::GetCardInfoList).await;
     answer_command(&mut server, CommandTag::GetClientInfoList).await;
+    assert!(matches!(
+        facts.recv().await,
+        Some(Input::Audio(AudioFact::Card(false)))
+    ));
     let Some(Input::Audio(AudioFact::Sink(Some(first)))) = facts.recv().await else {
         panic!("the follower did not report the first sink");
     };
