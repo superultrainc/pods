@@ -231,8 +231,10 @@ release, or `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 For a home install, rerun the first command above without `--version`. When
 it uses the web bundle, it installs the latest GitHub release and keeps your
 pairing keys and settings. On Omarchy, once your package list includes
-`pods`, that command switches you to the Omarchy package. The package can
-trail GitHub releases. Update a package install with `omarchy update`.
+`pods`, that command switches you to the Omarchy package. The Uninstall
+section below shows how to remove the home files the switch leaves behind.
+The package can trail GitHub releases. Update a package install with
+`omarchy update`.
 
 ### Your distro
 
