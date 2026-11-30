@@ -3,10 +3,11 @@
 `shell.qml` is a Quickshell configuration that runs the plugin's real
 `Service.qml` in the real Quickshell, against a state directory the run made,
 and prints one line for every change of `daemonReachable`, `connected`,
-`lastError`, `actionStatus`, `schemaUnsupported` and `noiseMode`:
+`lastError`, `actionStatus`, `schemaUnsupported`, `noiseMode`,
+`conversationalAwareness` and `oneBudANC`:
 
 ```
-harness {"daemonReachable":true,"connected":false,"lastError":"","actionStatus":"","schemaUnsupported":false,"noiseMode":-1}
+harness {"daemonReachable":true,"connected":false,"lastError":"","actionStatus":"","schemaUnsupported":false,"noiseMode":-1,"conversationalAwareness":false,"oneBudANC":false}
 ```
 
 The first line is the state before the first read. Quickshell prefixes each
@@ -21,7 +22,7 @@ runs Quickshell on that folder.
 |---|---|
 | `XDG_STATE_HOME` | Required, absolute. The harness refuses to start when it is unset or relative. |
 | `PODS_HARNESS_SECONDS` | How long the harness runs before it ends itself. Default 10. |
-| `PODS_HARNESS_CHANGE` | The key `noise` and a mode as `pods set` takes them, such as `noise anc`. The harness calls `setNoiseMode` with that mode once, one second after start, and prints `harness sent noise anc`. Refused unless `XDG_RUNTIME_DIR` and `XDG_STATE_HOME` have the same parent directory, because with the session's own runtime directory and a client on `PATH` the change would reach real AirPods. |
+| `PODS_HARNESS_CHANGE` | One change, or several separated by commas: `noise` and a mode as `pods set` takes them, `ca on` or `ca off`, `onebud on` or `onebud off`, such as `noise anc,ca on`. One second after start the harness calls the service's setter for each, all in the same tick, and prints a line such as `harness sent noise anc` for each. Refused unless `XDG_RUNTIME_DIR` and `XDG_STATE_HOME` have the same parent directory, because with the session's own runtime directory and a client on `PATH` the change would reach real AirPods. |
 
 Exit status 0 is a run that ended on its timer, 2 is a refusal, and its
 reason is printed as `harness refused: ...`.
@@ -299,3 +300,37 @@ argument of `Model.commandFailureText` in the run's copy of `Service.qml`,
 `root.daemonCurrent`:
 the panel has read the old daemon's document by the exit, so it words the
 refusal as `pods-ctl`'s, and `actionStatus` holds the `Values` line.
+
+## changes_made_while_a_command_runs_wait_their_turn
+
+The `pods` stub takes one second for every change and refuses the noise
+change as the daemon does for pods that are out of the ear:
+
+```bash
+cat > "$run/bin/pods" <<STUB
+#!/bin/sh
+echo "\$*" >> "$run/pods.log"
+sleep 1
+case "\$*" in *noise*) echo 'The AirPods are not in an ear.' >&2; exit 1 ;; esac
+STUB
+publish "$current"
+rm -f -- "$run/pods.log" "$run/pods-ctl.log"
+"${sandbox[@]}" PATH="$run/bin:/usr/bin" PODS_HARNESS_CHANGE="noise anc,ca on,onebud on" PODS_HARNESS_SECONDS=9 \
+  qs --no-color -p "$run/config" > "$run/out" 2>&1
+grep -F 'harness' "$run/out"; cat "$run/pods.log"
+```
+
+Passes when `pods.log` holds three lines, in order `set noise anc`,
+`set conversational_awareness true` and `set one_bud_anc true`, and when
+the `harness {` lines read, in order: `"noiseMode":1` with both switches
+`true` (all three shown at once), then a line with
+`"actionStatus":"The AirPods are not in an ear."` and `"noiseMode":2` whose
+switches are still `true` (only the refused change let go), and both
+switches still `true` when `"actionStatus":""` comes. The stub writes no
+document, so both switches fall back to `false` once the 4 s hold of the last
+change ends.
+
+The negative control is the same run with `Service.qml` and `Model.js` of
+the commit before this arm was added (`git show <commit>:Service.qml`, the
+same for `Model.js`) in the run's config folder: that service drops a change
+made while a command runs, so `pods.log` holds the one line `set noise anc`.
