@@ -515,8 +515,8 @@ Deno.test("Omarchy plugin model and contrast", () => {
   const caOff = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", false) }
   const budOn = { field: "oneBudANC", change: Model.switchChange("one_bud_anc", true) }
   const waiting = Model.queueChange(Model.queueChange([], caOn), budOn)
-  check("three changes to three controls all go out in order",
-    ["noiseMode"].concat(waiting.map(entry => entry.field)), ["noiseMode", "conversationalAwareness", "oneBudANC"])
+  check("changes to two other controls wait in the order they came",
+    waiting.map(entry => entry.field), ["conversationalAwareness", "oneBudANC"])
   check("two changes to one control send the last",
     Model.queueChange([caOn], caOff).map(entry => [entry.field, entry.change.value]), [["conversationalAwareness", "false"]])
   check("a newer change to a waiting control replaces it and keeps the other",

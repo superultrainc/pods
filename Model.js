@@ -327,7 +327,7 @@ function holdChange(holds, field, value) {
 
 // A read shows every held value it does not report yet, and lets go of each one it does; null when none is left.
 function settleHolds(status, holds) {
-  if (!holds || !status.ok) return { status: status, holds: null }
+  if (!holds) return { status: status, holds: null }
   var shown = {}
   for (var key in status) shown[key] = status[key]
   var left = null

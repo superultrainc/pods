@@ -149,18 +149,21 @@ Item {
 
   function _send(change, field, optimistic) {
     if (change === null) return
-    _holds = Model.holdChange(_holds, field, optimistic)
-    root[field] = optimistic
+    const entry = { change: change, field: field, value: optimistic }
     if (commandProcess.running) {
-      _queued = Model.queueChange(_queued, { change: change, field: field })
+      _holds = Model.holdChange(_holds, field, optimistic)
+      root[field] = optimistic
+      _queued = Model.queueChange(_queued, entry)
       settleTimer.restart()
       return
     }
-    _run({ change: change, field: field })
+    _run(entry)
   }
 
-  // The hold restarts with each command, so a change that waited is still shown when it goes out.
+  // A read or the settle timer can let go of a waiting change's hold, so each command holds again as it goes out.
   function _run(entry) {
+    _holds = Model.holdChange(_holds, entry.field, entry.value)
+    root[entry.field] = entry.value
     _runningField = entry.field
     settleTimer.restart()
     commandProcess.command = Model.commandFor(daemonCurrent, ctlPath, entry.change)
