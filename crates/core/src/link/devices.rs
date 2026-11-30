@@ -32,6 +32,12 @@ impl Machine {
         self.active
     }
 
+    /// A user disconnect in this session has neither failed nor been spent, so BlueZ is still to drop the device.
+    #[must_use]
+    pub fn user_disconnect_pending(&self) -> bool {
+        self.user_disconnects > 0
+    }
+
     /// Signals `Lost` when a device had the session; the caller forgets a removed device after this.
     pub(super) fn reset(&mut self, state: &mut State) -> Option<Action> {
         let lost = self.active.map(|device| {

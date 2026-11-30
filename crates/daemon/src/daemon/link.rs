@@ -479,6 +479,13 @@ impl Driver {
             .into_iter()
             .flat_map(|fact| self.policy.step(&next, fact, now))
             .collect();
+        // A link up ends the hold, except one the user asked to end during the handshake.
+        if !matches!(before, Phase::Up { .. })
+            && matches!(self.machine.phase(), Phase::Up { .. })
+            && self.machine.user_disconnect_pending()
+        {
+            self.policy.manual_disconnect();
+        }
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, event == Event::Tick);
         self.publish(next);

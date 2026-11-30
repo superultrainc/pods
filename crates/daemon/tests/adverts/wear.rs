@@ -4,17 +4,17 @@ use std::fmt::Write as _;
 use std::fs;
 use std::time::Duration;
 
-use pods_fake::Profile;
-use pods_samples::Placed;
+use pods_fake::{Fault, Profile};
 use pods_samples::advert::{Advert, HEADER_LEN};
+use pods_samples::{Placed, features_ack, handshake_ack};
 use zbus::OwnedVariant;
 
 use super::support::advert::{HEADER, PAYLOAD, keyed, ours};
-use super::support::bluez::monitor::registration;
+use super::support::bluez::monitor::{Advertiser, registration};
 use super::support::bluez::{Call, DeviceMethod};
-use super::support::rig::{Device, Rig};
+use super::support::rig::{Device, Rig, connected, total};
 use super::support::sleep::logged;
-use super::support::{HANG_LIMIT, pause, wait_for};
+use super::support::{HANG_LIMIT, pause, wait_for, wait_within};
 use super::tests::{
     CASE_AT, LOW_CASE_HEADER, LOW_CASE_PAYLOAD, QUIET, filled, picked, wait_intake,
 };
@@ -26,6 +26,8 @@ const IN_CASE_HEADER: [u8; HEADER_LEN] = [
     0x07, 0x19, 0x01, 0x27, 0x20, 0x60, 0x88, 0x47, 0x08, 0x00, 0x04,
 ];
 const CONNECTION_AT: usize = 10;
+/// The daemon's 30 s `CALL_TIMEOUT_MS`, past which a call BlueZ never answers fails.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[test]
 fn a_wear_edge_connects_the_paired_device_through_bluez() {
@@ -216,6 +218,120 @@ fn disconnect_sources_hold_auto_connect_until_the_case() {
         wait_for("the wear edge after the case", || wear_call(&rig));
         rig.finish();
     }
+}
+
+#[test]
+fn a_disconnect_during_the_handshake_holds_auto_connect_until_the_case() {
+    let mut rig = keyed();
+    let device = in_the_handshake(&mut rig);
+    // BlueZ reports the requested drop only after the features acknowledgement.
+    rig.bluez().hold_replies(true);
+    take_disconnect(&rig);
+    device.pods.send(&features_ack());
+    rig.wait_logged("link: features to up");
+    rig.bluez().hold_replies(false);
+    rig.link_down(&device);
+    rig.wait_status("the name cleared", |status| status["device_name"] == "");
+    let (advertiser, worn) = out_then_worn(&rig);
+    pause(QUIET);
+    assert!(
+        wear_call(&rig).is_none(),
+        "a disconnect during the handshake must hold the wear edge"
+    );
+    advertiser.update(&ours(IN_CASE_HEADER, PAYLOAD).data);
+    rig.wait_status("the case advert", |status| status["lid_state"] == 1);
+    advertiser.update(&worn.data);
+    wait_for("the wear edge after the case", || wear_call(&rig));
+    rig.finish();
+}
+
+#[test]
+fn a_disconnect_that_fails_before_the_handshake_ends_holds_nothing() {
+    let mut rig = keyed();
+    let device = in_the_handshake(&mut rig);
+    rig.bluez().fail_calls(true);
+    take_disconnect(&rig);
+    rig.wait_status("the failed disconnect counted", |status| {
+        total(status, "disconnect_failures_total") == 1
+    });
+    rig.bluez().fail_calls(false);
+    device.pods.send(&features_ack());
+    rig.wait_logged("link: features to up");
+    rig.link_down(&device);
+    rig.wait_entered("grace", 1);
+    let _advertiser = out_then_worn(&rig);
+    wait_for("the wear edge after a failed disconnect", || {
+        wear_call(&rig)
+    });
+    rig.finish();
+}
+
+#[test]
+#[ignore = "half a minute at real time; the slow job runs it"]
+fn a_disconnect_that_fails_after_the_handshake_holds_until_the_case() {
+    let mut rig = keyed();
+    let device = in_the_handshake(&mut rig);
+    rig.bluez().hold_replies(true);
+    take_disconnect(&rig);
+    device.pods.send(&features_ack());
+    rig.wait_logged("link: features to up");
+    rig.bluez().hold_replies(false);
+    let failed = wait_within(
+        "the held disconnect counted as failed",
+        CALL_TIMEOUT.saturating_add(HANG_LIMIT),
+        || {
+            let status = rig.status();
+            (total(&status, "disconnect_failures_total") == 1).then_some(status)
+        },
+    );
+    assert!(connected(&failed), "the link stays up after the failure");
+    rig.link_down(&device);
+    rig.wait_entered("grace", 1);
+    let (advertiser, worn) = out_then_worn(&rig);
+    pause(QUIET);
+    assert!(
+        wear_call(&rig).is_none(),
+        "a failed disconnect holds as one that fails while up"
+    );
+    advertiser.update(&ours(IN_CASE_HEADER, PAYLOAD).data);
+    rig.wait_status("the case advert", |status| status["lid_state"] == 1);
+    advertiser.update(&worn.data);
+    wait_for("the wear edge after the case", || wear_call(&rig));
+    rig.finish();
+}
+
+/// Keyed pods that answer nothing on their own, linked and left waiting for the features acknowledgement.
+fn in_the_handshake(rig: &mut Rig) -> Device {
+    let device = wear_pods(rig);
+    device.pods.fault(Fault::NeverAcknowledge);
+    rig.start();
+    wait_intake(rig, "listening");
+    rig.link_up(&device);
+    rig.wait_logged("link: opening to handshake");
+    device.pods.send(&handshake_ack());
+    rig.wait_logged("link: handshake to features");
+    device
+}
+
+fn take_disconnect(rig: &Rig) {
+    let output = rig.client(&["do", "disconnect"]);
+    assert!(output.status.success(), "do disconnect: {output:?}");
+}
+
+/// Once the monitor listens again, the out-of-ear advert read, then the worn one.
+fn out_then_worn(rig: &Rig) -> (Advertiser, Advert) {
+    wait_intake(rig, "listening");
+    let out = ours(BOTH_OUT_HEADER, PAYLOAD);
+    let advertiser = rig.bluez().advertise(&out.address, &out.data);
+    rig.wait_status("the out-of-ear advert", |status| {
+        picked(status)["case"]["level"] == 70 && status["right"]["in_ear"] == false
+    });
+    let worn = ours(disconnected_worn_header(), PAYLOAD);
+    advertiser.update(&worn.data);
+    rig.wait_status("the worn advert", |status| {
+        status["right"]["in_ear"] == true
+    });
+    (advertiser, worn)
 }
 
 /// Both buds out with the case at 10 percent, a level the linked pods never report.

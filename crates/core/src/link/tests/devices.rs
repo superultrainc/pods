@@ -210,6 +210,38 @@ fn a_failed_call_raises_its_counter_only() {
 }
 
 #[test]
+fn a_disconnect_taken_during_the_handshake_is_pending_once_up_until_each_one_fails() {
+    let mut sim = Sim::new();
+    sim.feed(Input::NextOpen(Answer::Open));
+    sim.feed(Input::Up(0));
+    sim.feed(Input::Packet(pods_samples::handshake_ack()));
+    sim.feed(Input::Command(Command::Disconnect));
+    sim.feed(Input::Command(Command::Disconnect));
+    sim.feed(Input::Packet(pods_samples::features_ack()));
+    assert!(matches!(sim.machine.phase(), Phase::Up { .. }));
+    assert!(sim.machine.user_disconnect_pending());
+    sim.feed(Input::CallFailed(DeviceAction::Disconnect));
+    assert!(sim.machine.user_disconnect_pending(), "one of two failed");
+    sim.feed(Input::CallFailed(DeviceAction::Disconnect));
+    assert!(!sim.machine.user_disconnect_pending(), "both failed");
+    sim.check_all_tickets_resolved_once();
+}
+
+#[test]
+fn a_disconnect_is_no_longer_pending_once_bluez_says_the_pods_left() {
+    let mut sim = up_named();
+    sim.feed(Input::Command(Command::Disconnect));
+    assert!(sim.machine.user_disconnect_pending());
+    sim.feed(Input::Down(0));
+    assert_eq!(sim.machine.phase(), Phase::Idle);
+    assert!(!sim.machine.user_disconnect_pending());
+    sim.feed(Input::Command(Command::Connect));
+    sim.bring_up(0);
+    assert!(!sim.machine.user_disconnect_pending());
+    sim.check_all_tickets_resolved_once();
+}
+
+#[test]
 fn a_second_disconnect_skips_the_grace_when_the_first_fails() {
     let mut sim = up_named();
     sim.feed(Input::Command(Command::Disconnect));
