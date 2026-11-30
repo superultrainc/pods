@@ -48,7 +48,12 @@ impl Driver {
     }
 
     /// Reads an advert over the kept case, so the blank case after a restart does not take the coarse nibble instead.
-    pub(super) fn advert(&mut self, next: &mut State, sighting: &Sighting, now: Duration) -> Option<BdAddr> {
+    pub(super) fn advert(
+        &mut self,
+        next: &mut State,
+        sighting: &Sighting,
+        now: Duration,
+    ) -> Option<BdAddr> {
         let active = self.machine.active_device();
         let ours = active.or(next.advert_device).or(self.policy.keyed_device());
         let filled = self.restore_case(next, ours, (self.unix_now)());
