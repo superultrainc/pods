@@ -314,11 +314,11 @@ On Omarchy, when Pods came from the package, run `omarchy pkg drop pods`.
 If the daemon is still running, stop it with `systemctl --user stop
 podsd.service`. Follow the
 [recipe removal steps](https://github.com/superultrainc/pods/blob/main/packaging/omarchy/pods/README.md#removal)
-to remove the per-user links. If you switched from a web install, unpack a
-release archive and run `./uninstall.sh` from its folder to remove the
-remaining home install and keep your data. To delete pairing keys, state and
-settings too, run `./uninstall.sh --purge` from an unpacked release archive
-after the package removal steps.
+to remove the per-user links. If you switched from a home install, including
+a manual or source install, follow the home Uninstall steps above without
+`--purge` to remove the remaining home install and keep your data. To delete
+pairing keys, state and settings too, run `./uninstall.sh --purge` from an
+unpacked release archive after the package removal steps.
 
 </details>
 
