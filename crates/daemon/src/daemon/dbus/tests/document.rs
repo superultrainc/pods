@@ -173,6 +173,10 @@ fn the_mic_row_names_every_word_the_mic_property_can_carry() {
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .collect();
     for code in MIC_CODES {
-        assert!(words.contains(&code.word()), "the `Mic` row omits `{}`", code.word());
+        assert!(
+            words.contains(&code.word()),
+            "the `Mic` row omits `{}`",
+            code.word()
+        );
     }
 }
