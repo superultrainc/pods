@@ -668,11 +668,11 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     // A press on the tile changes the mode with its menu shut, so the tile's own subtitle carries the refusal.
     assertEq(toggle.subtitle, 'These AirPods do not support that.', 'tile subtitle leads with the refusal');
     assertEq(toggle.menu.header.subtitle, 'Off · 18%', 'menu header keeps the status');
-    harness.emitStatus(makeStatus({noise_mode: 0}));
+    harness.emitStatus(makeStatus({noise_mode: 1}));
     assertEq(toggle.subtitle, 'These AirPods do not support that.', 'a status read keeps the refusal while it lasts');
     harness.runTimers();
     assert(!quick._errorItem.visible, 'tile refusal clears');
-    assertEq(toggle.subtitle, 'Off · 18%', 'tile subtitle returns to the status');
+    assertEq(toggle.subtitle, 'Noise Cancellation · 18%', 'tile subtitle returns to the status read during the refusal');
 
     // Without Off, a press in a noise mode opens the menu rather than guessing.
     harness.emitStatus(makeStatus({model_name: 'AirPods Pro 3', supports_noise_off: false, noise_mode: 1}));

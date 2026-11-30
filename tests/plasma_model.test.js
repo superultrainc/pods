@@ -201,29 +201,59 @@ Deno.test("optimistic values hold until the daemon agrees", () => {
   assertEq(Core.settleHolds(status, { bogus: 1 }).status.bogus, undefined, "unknown field ignored")
 })
 
+// Sample input: main.qml's own "    function name(args) {" blocks, each closed by a "    }" line at the same indent.
+function loadWidget(scope) {
+  const lines = Deno.readTextFileSync(
+    new URL("../packaging/plasma-widget/com.superwhisper.pods/contents/ui/main.qml", import.meta.url)).split("\n")
+  const kept = []
+  const names = []
+  let inFunction = false
+  for (const line of lines) {
+    if (line.startsWith("    function ")) {
+      inFunction = true
+      names.push(line.slice("    function ".length, line.indexOf("(")))
+    }
+    if (inFunction) kept.push(line)
+    if (inFunction && line === "    }") inFunction = false
+  }
+  // QML resolves the widget's properties by name, which a with block over the stub root reproduces.
+  return new Function("root", "with (root) {\n" + kept.join("\n") + "\nreturn { " + names.join(", ") + " }\n}")(scope)
+}
+
+function stubTimer() {
+  return { restarts: 0, restart() { this.restarts++ }, stop() {} }
+}
+
 Deno.test("a change to one control is never lost to a change to another", () => {
-  // A middle click, then the two switches in the popup, while the first command still runs.
-  const mode = { field: "noiseMode", command: Plasma.modeCommand(Core, Core.NOISE_TRANSPARENCY) }
-  const caOn = { field: "conversationalAwareness", command: Plasma.switchCommand(Core, "conversational_awareness", true) }
-  const caOff = { field: "conversationalAwareness", command: Plasma.switchCommand(Core, "conversational_awareness", false) }
-  const budOn = { field: "oneBudANC", command: Plasma.switchCommand(Core, "one_bud_anc", true) }
-  const queued = Core.queueChange(Core.queueChange([], caOn), budOn)
-  assertEq([mode].concat(queued).map((entry) => entry.command), [
-    'PATH="$HOME/.local/bin:$PATH" pods set noise transparency',
-    'PATH="$HOME/.local/bin:$PATH" pods set conversational_awareness true',
-    'PATH="$HOME/.local/bin:$PATH" pods set one_bud_anc true',
-  ], "three changes go out in order")
-  assertEq(Core.queueChange([caOn], caOff).map((entry) => entry.command),
-    ['PATH="$HOME/.local/bin:$PATH" pods set conversational_awareness false'], "two changes to one control send the last")
-  let pending = Core.holdChange(null, "noiseMode", Core.NOISE_TRANSPARENCY)
-  pending = Core.holdChange(Core.holdChange(pending, "conversationalAwareness", true), "oneBudANC", true)
-  const read = Plasma.readStatus(Core, 0, statusLine({ noise_mode: 2 }))
-  const settled = Core.settleHolds(read.status, pending)
-  assertEq(
-    [settled.status.noiseMode, settled.status.conversationalAwareness, settled.status.oneBudANC, settled.holds],
-    [2, true, true, { conversationalAwareness: true, oneBudANC: true }],
-    "the waiting changes stay shown after the first one answers",
-  )
+  const started = []
+  const root = {
+    Model: Core, PodsModel: Plasma, daemonUp: true, status: Core.parseStatus(statusLine()), pending: null,
+    errorText: "", runningCommand: "", runningField: "", queued: [],
+    settleTimer: stubTimer(), settlePoll: stubTimer(), errorTimer: stubTimer(),
+    runner: { connectSource(command) { started.push(command) } },
+  }
+  const widget = loadWidget(root)
+  const prefix = 'PATH="$HOME/.local/bin:$PATH" pods '
+  // A middle click, then three presses in the popup while the first command still runs.
+  widget.setMode(Core.NOISE_TRANSPARENCY)
+  widget.setConversationAwareness(true)
+  widget.setOneBudAnc(true)
+  widget.setConversationAwareness(false)
+  assertEq(started, [prefix + "set noise transparency"], "one command runs at a time")
+  assertEq([root.status.noiseMode, root.status.conversationalAwareness, root.status.oneBudANC], [2, false, true],
+    "every change shows at once")
+  widget.commandFinished(1, "The AirPods are not in an ear.")
+  assertEq(started, [prefix + "set noise transparency", prefix + "status", prefix + "set one_bud_anc true"],
+    "a refusal re-reads and still sends the next waiting change")
+  assertEq([root.errorText, root.pending, root.settlePoll.restarts],
+    ["The AirPods are not in an ear.", { conversationalAwareness: false, oneBudANC: true }, 0],
+    "only the refused control lets go of its hold")
+  widget.applyStatus(0, statusLine({ conversational_awareness: true }))
+  assertEq([root.status.noiseMode, root.status.conversationalAwareness, root.status.oneBudANC], [1, false, true],
+    "the re-read shows the refused mode and keeps the waiting changes")
+  widget.commandFinished(0, "")
+  assertEq(started.at(-1), prefix + "set conversational_awareness false", "the last change to a control goes out last")
+  assertEq([root.queued, root.settlePoll.restarts], [[], 1], "the queue drains")
 })
 
 Deno.test("errors delegate to Model.js and inline messages escape markup", () => {
