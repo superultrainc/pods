@@ -331,6 +331,8 @@ document, so both switches fall back to `false` once the 4 s hold of the last
 change ends.
 
 The negative control is the same run with `Service.qml` and `Model.js` of
-the commit before this arm was added (`git show <commit>:Service.qml`, the
-same for `Model.js`) in the run's config folder: that service drops a change
-made while a command runs, so `pods.log` holds the one line `set noise anc`.
+`ca6bec9`, the commit this branch starts from (`git show ca6bec9:Service.qml`,
+the same for `Model.js`), in the run's config folder. That service keeps one
+waiting change, the last one made, and drops it when the running change is
+refused, so `pods.log` holds the one line `set noise anc`. Every later commit
+of the branch already sends the waiting changes, so its files give three lines.
