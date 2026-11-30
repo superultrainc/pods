@@ -579,8 +579,7 @@ mod tests {
         doap.hold_start(true);
         fixture.list(CAPTURE);
         let recorder = fixture.capture();
-        fixture.start(1);
-        assert_eq!(doap.starts(), 2);
+        fixture.start(2);
         assert!(doap.start_held());
         doap.release_start();
         fixture.streaming(2);

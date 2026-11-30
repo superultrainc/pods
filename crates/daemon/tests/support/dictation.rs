@@ -97,18 +97,14 @@ impl Fixture {
             // A START the pods refuse is followed by another try, so the wait ends on one they took.
             (doap.starts() >= count && (doap.streaming() || doap.start_held())).then_some(())
         });
+        // The wait also ends on a count over the asked one, so a START too many fails here.
+        assert_eq!(doap.starts(), count, "DoAP STARTs heard");
     }
 
     pub(crate) fn streaming(&self, count: u32) {
         self.start(count);
         status(&self.rig, "streaming");
         wait_mic(&self.rig, "recording");
-        // The wait above also ends on a count over the asked one, so a START too many fails here.
-        assert_eq!(
-            self.device.pods.doap().starts(),
-            count,
-            "DoAP STARTs heard when the stream opened"
-        );
     }
 
     pub(crate) fn stopped(&self, count: usize) {
