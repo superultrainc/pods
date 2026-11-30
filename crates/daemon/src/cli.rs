@@ -432,6 +432,14 @@ mod tests {
     }
 
     #[test]
+    fn the_do_help_names_every_action() {
+        let summary = super::Command::Do.help().summary;
+        for name in pods_core::settings::ACTIONS {
+            assert!(summary.contains(name), "{name}: {summary}");
+        }
+    }
+
+    #[test]
     fn legacy_name_takes_the_verb_with_no_subcommand() {
         let parsed = parse(OsStr::new("/usr/bin/pods-ctl"), &args(&["noise:anc"]));
         assert_eq!(parsed.unwrap(), client("noise:anc"));

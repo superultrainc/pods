@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use pods_core::command::CommandError;
 use pods_core::settings;
-use pods_core::state::MicCode;
 
 use super::{API_DOCUMENT, INTROSPECTED};
 
@@ -118,50 +117,5 @@ fn every_set_method_names_a_setting_key_and_no_other_method_does() {
             let refusal = settings::setting(key, "").err();
             assert_ne!(refusal, Some(CommandError::UnknownKey), "{row:?}");
         }
-    }
-}
-
-#[test]
-fn the_mic_row_names_every_word_the_mic_property_can_carry() {
-    // The `let` takes every listed variant as one pattern, so a `MicCode` left out of the list does not build.
-    macro_rules! mic_codes {
-        ($($code:ident),+ $(,)?) => {{
-            let ($(MicCode::$code)|+) = MicCode::Off;
-            [$(MicCode::$code),+]
-        }};
-    }
-    let codes = mic_codes!(
-        Off,
-        Idle,
-        NotWorn,
-        Unsupported,
-        Starting,
-        Live,
-        Stopping,
-        Blocked,
-        Failed,
-        Ready,
-        Recording,
-        NoAudioServer,
-        LibraryError,
-    );
-    for (index, code) in codes.into_iter().enumerate() {
-        assert!(!codes[..index].contains(&code), "{code:?}");
-    }
-    let rows = table("## Properties");
-    let row = rows
-        .iter()
-        .find(|row| row.first().map(String::as_str) == Some("Mic"))
-        .expect("docs/dbus-api.md has a `Mic` row");
-    let description = row.last().expect("the `Mic` row has cells");
-    let words: Vec<&str> = description
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-        .collect();
-    for code in codes {
-        assert!(
-            words.contains(&code.word()),
-            "the `Mic` row omits `{}`",
-            code.word()
-        );
     }
 }

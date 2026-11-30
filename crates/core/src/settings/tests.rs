@@ -212,6 +212,11 @@ fn actions_are_connect_disconnect_and_forget_only() {
     ] {
         assert_eq!(action(name), Err(CommandError::BadRequest), "{name:?}");
     }
+    for &(verb, _) in &VERBS {
+        if let Verb::Whole(word) = verb {
+            assert_eq!(action(word).is_ok(), ACTIONS.contains(&word), "{word}");
+        }
+    }
 }
 
 #[test]
@@ -237,7 +242,7 @@ fn the_protocol_document_names_every_key_value_and_action() {
         .lines()
         .find(|line| line.starts_with("Asks for one action"))
         .expect("docs/protocol-1.md has no line naming the actions");
-    for name in ["connect", "disconnect", "forget"] {
+    for name in ACTIONS {
         assert!(action(name).is_ok(), "{name}");
         assert!(actions.contains(&format!("`{name}`")), "{name}: {actions}");
     }

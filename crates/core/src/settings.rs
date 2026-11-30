@@ -113,6 +113,9 @@ fn family(key: &str) -> Option<Family> {
         .find_map(|&(name, family)| (name == key).then_some(family))
 }
 
+/// The actions `do` takes, in the order the documents name them.
+pub const ACTIONS: [&str; 3] = ["connect", "disconnect", "forget"];
+
 // Sample input: `disconnect`.
 pub fn action(name: &str) -> Result<Command, CommandError> {
     match legacy::word_command(name) {
