@@ -444,12 +444,11 @@ impl Driver {
     fn step(&mut self, event: Event<'_>) {
         let before = self.machine.phase();
         let last = self.hub.state();
-        let now = self.started.elapsed();
-        // BlueZ gives no reason, so an unrequested drop holds reconnects if the buds were worn at link loss; a suspend is a reason.
-        let external_disconnect = !self.policy.suspended_at(now)
-            && matches!(event, Event::DeviceDown(device)
-                if self.machine.unrequested_down_while_worn(device, &last));
+        // BlueZ gives no reason, so an unrequested drop holds reconnects if the buds were worn at link loss.
+        let external_disconnect = matches!(event, Event::DeviceDown(device)
+            if self.machine.unrequested_down_while_worn(device, &last));
         let mut next = last.clone();
+        let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
         if matches!(before, Phase::Up { .. })
             && actions
@@ -656,6 +655,10 @@ impl Driver {
             })
             .is_err()
         {
+            log(&format!(
+                "link: {:?} not sent: the BlueZ request queue is unavailable",
+                call.action
+            ));
             let failed = DeviceEvent::CallFailed(call);
             self.fed_back.push_back(Input::Device(failed));
         }

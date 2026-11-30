@@ -1,11 +1,13 @@
 //! Support tests: which device `connect`, `disconnect` and `forget` act on, and what each asks of BlueZ.
 
+use pods_proto::addr::BdAddr;
+
 use super::ladders::PARKED_AT_MS;
 use super::sim::{Answer, Input, NO_ACTIONS, Sim, addr, millis, ms};
 use crate::command::{Command, CommandError, Outcome};
 use crate::link::ladder::{Attempt, HELD_DELAYS_MS};
-use crate::link::{DeviceAction, Phase};
-use crate::state::Counters;
+use crate::link::{DeviceAction, Event, Machine, Phase};
+use crate::state::{Counters, State};
 
 /// How long an absent device keeps its state.
 const GRACE_MS: u64 = 7750;
@@ -424,5 +426,26 @@ fn a_wear_connect_dials_only_the_tracked_device() {
     assert_eq!(
         worn.map(|(device, call)| (device, call.action)),
         Some((addr(0), DeviceAction::Connect))
+    );
+}
+
+#[test]
+fn a_wear_connect_dials_nothing_while_a_removed_device_closes() {
+    let third: BdAddr = "02:00:00:00:00:03".parse().unwrap();
+    let mut machine = Machine::new();
+    let mut state = State::default();
+    for event in [
+        Event::DeviceDown(addr(1)),
+        Event::DeviceDown(third),
+        Event::DeviceUp(addr(0)),
+        Event::DeviceGone(addr(0)),
+    ] {
+        let _actions = machine.step(&mut state, event, ms(0));
+    }
+    assert!(matches!(machine.phase(), Phase::Closing { .. }));
+    assert_eq!(
+        machine.connect_when_worn(&mut state, addr(1)),
+        None,
+        "BlueZ knows device 1, and device 0's channel is still closing"
     );
 }

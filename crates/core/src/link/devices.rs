@@ -56,13 +56,18 @@ impl Machine {
         lost
     }
 
-    /// Connects the device whose keys resolved the advert, if BlueZ knows it and no other device holds the session.
+    /// Connects the device whose keys resolved the advert: from idle any device BlueZ knows, otherwise only the tracked one.
     #[must_use]
     pub fn connect_when_worn(&self, state: &mut State, device: BdAddr) -> Option<(BdAddr, Call)> {
         if self.held || matches!(self.phase, Phase::Up { .. } | Phase::Stopped) {
             return None;
         }
-        if self.active.is_some_and(|active| active != device) || !self.known.contains(&device) {
+        let eligible = if matches!(self.phase, Phase::Idle) {
+            self.known.contains(&device)
+        } else {
+            self.target() == Some(device)
+        };
+        if !eligible {
             return None;
         }
         Some((device, self.device_call(state, DeviceAction::Connect)))

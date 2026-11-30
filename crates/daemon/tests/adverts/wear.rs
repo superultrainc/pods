@@ -13,7 +13,7 @@ use super::support::advert::{HEADER, PAYLOAD, keyed, ours};
 use super::support::bluez::monitor::{Advertiser, registration};
 use super::support::bluez::{Call, DeviceMethod};
 use super::support::rig::{Device, Rig, connected, total};
-use super::support::sleep::{RESUME_SETTLE, logged, sleep, wake};
+use super::support::sleep::logged;
 use super::support::{HANG_LIMIT, pause, wait_for, wait_within};
 use super::tests::{
     CASE_AT, LOW_CASE_HEADER, LOW_CASE_PAYLOAD, QUIET, filled, picked, wait_intake,
@@ -182,6 +182,13 @@ fn a_wear_edge_does_not_connect_an_unpaired_device() {
     });
     advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
     rig.wait_logged("bluez: Connect failed: BlueZ did not confirm pairing");
+    assert_eq!(
+        logged(
+            &mut rig,
+            "bluez: Connect failed: BlueZ did not confirm pairing"
+        ),
+        1
+    );
     assert!(wear_call(&rig).is_none());
     assert_eq!(logged(&mut rig, "link: connect when worn"), 0);
     rig.finish();
@@ -457,34 +464,6 @@ fn connects(rig: &Rig) -> usize {
         .into_iter()
         .filter(|call| call.method == DeviceMethod::Connect)
         .count()
-}
-
-#[test]
-fn a_drop_inside_a_suspend_does_not_hold_the_next_wear_edge() {
-    let mut rig = keyed();
-    let device = wear_pods(&mut rig);
-    rig.start();
-    rig.link_up(&device);
-    rig.wait_filled();
-    assert!(rig.status()["left"]["in_ear"] == true || rig.status()["right"]["in_ear"] == true);
-    sleep(&mut rig);
-    rig.bluez()
-        .set(&device.path, "Connected", OwnedVariant::from(false));
-    rig.wait_entered("grace", 1);
-    wake(&mut rig);
-    // The wake registers the monitor again after its settle, which forgets the wear seen before it.
-    pause(RESUME_SETTLE.saturating_add(QUIET));
-    wait_intake(&rig, "listening");
-    let out = ours(BOTH_OUT_HEADER, PAYLOAD);
-    let advertiser = rig.bluez().advertise(&out.address, &out.data);
-    rig.wait_status("the out-of-ear advert after the wake", |status| {
-        status["right"]["in_ear"] == false
-    });
-    advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
-    wait_for("the wear edge after a drop the suspend caused", || {
-        wear_call(&rig)
-    });
-    rig.finish();
 }
 
 #[test]

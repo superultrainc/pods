@@ -189,7 +189,7 @@ fn a_wear_edge_that_dials_nothing_logs_its_reason_once() {
     );
     assert_eq!(
         logs_after(&mut policy, &mut state, worn_with_connection(0x05), 31_003),
-        line("the advert shows a connection")
+        line("the advert does not report disconnection")
     );
 }
 

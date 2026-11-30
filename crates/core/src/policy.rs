@@ -142,12 +142,6 @@ impl Policy {
         self.adverts.manual_disconnect_held()
     }
 
-    /// Whether `at` lies in the open suspend window or the last one, so a link drop then has a known cause.
-    #[must_use]
-    pub fn suspended_at(&self, at: Duration) -> bool {
-        self.suspend.covers(at)
-    }
-
     pub fn connect_attempted(&mut self, now: Duration) {
         self.adverts.connect_attempted(now);
     }
