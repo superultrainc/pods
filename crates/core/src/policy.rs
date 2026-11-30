@@ -250,6 +250,7 @@ impl Policy {
             .edge
             .step(recording, recorders, fresh, self.dictation.armed(), now);
         if let Some(route) = route.filter(|route| Some(*route) != before) {
+            self.mic.route_decided();
             if route == Route::Dictation
                 && !was_recording
                 && matches!(fact, Fact::Audio(AudioFact::Recorders(_)))

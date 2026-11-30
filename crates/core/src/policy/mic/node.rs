@@ -213,6 +213,11 @@ impl Node {
         (self.recorders, self.recorders_fresh)
     }
 
+    /// A route decided on held counts makes them the span's own, so the list emptying ends the span.
+    pub(super) fn route_decided(&mut self) {
+        self.recorders_fresh = self.recorders != Recorders::default();
+    }
+
     /// A fact of an earlier open is dropped, except the library's failure, which outlives it.
     fn heard(&mut self, fact: MicFact, effects: &mut Vec<Effect>) {
         let up = matches!(self.source, Source::Up { .. });

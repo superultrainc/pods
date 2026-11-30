@@ -241,6 +241,10 @@ impl Mic {
         self.node.recorders()
     }
 
+    pub(super) fn route_decided(&mut self) {
+        self.node.route_decided();
+    }
+
     pub(super) fn set_route(&mut self, route: Option<Route>, dictation: &Dictation, state: &State) {
         self.route = route;
         self.dictation = if dictation.active() || dictation.clearing_mode() {
