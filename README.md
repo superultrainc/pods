@@ -228,13 +228,16 @@ installs the PipeWire and BlueZ packages if they are missing, and starts the
 `podsd.service` systemd user unit. Pass `sh -s -- --version 1.0.0` to choose a
 release, or `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 
-For a home install, rerun the first command above without `--version`. When
-it uses the web bundle, it installs the latest GitHub release and keeps your
-pairing keys and settings. On Omarchy, once your package list includes
-`pods`, that command switches you to the Omarchy package. The Uninstall
-section below shows how to remove the home files the switch leaves behind.
-The package can trail GitHub releases. Update a package install with
-`omarchy update`.
+For a home install, rerun the first command above without `--version`. The
+web bundle uses the latest GitHub release and keeps your pairing keys and
+settings. If the home install already has different files for that release
+version, the installer refuses to replace them. Follow the home Uninstall
+steps without `--purge` before retrying.
+
+On Omarchy, once your package list includes `pods`, that command switches
+you to the Omarchy package. The Uninstall section below shows how to remove
+the home files the switch leaves behind. The package can trail GitHub
+releases. Update a package install with `omarchy update`.
 
 ### Your distro
 
