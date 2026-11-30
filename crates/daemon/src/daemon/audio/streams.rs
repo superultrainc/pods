@@ -74,7 +74,18 @@ impl Follower<'_> {
                 });
                 let recording = self.requests.watched(listed).await?;
                 self.restore(connection, sink, stale).await?;
-                recording
+                if recording.microphone == Recorders::default()
+                    && self.recording.microphone != Recorders::default()
+                {
+                    // An empty list can be older than a recorder listed since, so it is read again.
+                    let listed =
+                        connection.call(&Command::GetSourceOutputInfoList, stale, |body| {
+                            capture.sources.recorders(body)
+                        });
+                    self.requests.watched(listed).await?
+                } else {
+                    recording
+                }
             } else {
                 Recording::default()
             };

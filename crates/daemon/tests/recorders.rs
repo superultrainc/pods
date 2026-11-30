@@ -222,10 +222,8 @@ mod tests {
         wait_lines(&mut rig, &[counted(0, 1)]);
         audio.remove_recorder(recorder);
         wait_lines(&mut rig, &[counted(0, 1), counted(0, 0)]);
-        assert_eq!(
-            &audio.requests()[before..],
-            &[Asked::RecorderList, Asked::RecorderList]
-        );
+        // The list that empties is read once more before it is told.
+        assert_eq!(&audio.requests()[before..], vec![Asked::RecorderList; 3]);
         rig.finish();
     }
 

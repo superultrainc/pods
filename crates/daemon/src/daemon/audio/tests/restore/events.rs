@@ -8,19 +8,23 @@ use crate::daemon::audio::wire::fixture::{
     SubscriptionEventFacility, SubscriptionEventType, TagWriter, write_command_message,
     write_payload,
 };
-use pods_core::policy::audio::{AudioFact, AudioRequest, Recorders};
+use pods_core::policy::audio::{AUDIO_CALL_TIMEOUT_MS, AudioFact, AudioRequest, Recorders};
+use pods_core::policy::route::DICTATION_RECORDERS;
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use super::super::super::streams::tests::stream_on;
 use super::super::super::wire::tests::{read_request, sink as listed_sink};
 use super::super::super::{Input, SOCKET, queue, run, stop};
 use super::super::{DEVICE, HALF, NORM};
-use super::{FACTS, MICROPHONE_INDEX, SINK_INDEX, answer, microphone, output, reply, source_up};
+use super::{
+    FACTS, MICROPHONE_INDEX, SINK_INDEX, answer, first_restore, microphone, output, reply,
+    source_up,
+};
 use crate::daemon::paused::on_paused_clock;
 
 const VOLUME_CHANGES: usize = 10;
@@ -35,8 +39,24 @@ const ALL_READS: [CommandTag; 6] = [
     CommandTag::GetSourceInfoList,
     CommandTag::GetSourceOutputInfoList,
 ];
+const LIST: CommandTag = CommandTag::GetSourceOutputInfoList;
+const CALL_TIMEOUT: Duration = Duration::from_millis(AUDIO_CALL_TIMEOUT_MS);
+/// Inside the adapter's wait for one answer.
+const LATE: Duration = Duration::from_millis(AUDIO_CALL_TIMEOUT_MS - 1);
+const CALL: Recorders = Recorders {
+    dictation: 0,
+    other: 1,
+};
+const ENDED: [AudioFact; 2] = [
+    AudioFact::Recording(false),
+    AudioFact::Recorders(Recorders {
+        dictation: 0,
+        other: 0,
+    }),
+];
 
 struct AudioServer {
+    listener: UnixListener,
     stream: UnixStream,
     pending: Vec<u8>,
     facts: mpsc::Receiver<Input>,
@@ -71,6 +91,7 @@ impl AudioServer {
             .unwrap();
         let (stream, _) = listener.accept().await.unwrap();
         let mut server = Self {
+            listener,
             stream,
             pending: Vec::new(),
             facts,
@@ -140,6 +161,34 @@ impl AudioServer {
             panic!("the audio adapter did not report a fact");
         };
         fact
+    }
+
+    /// Every fact told and not read yet, in order.
+    fn told(&mut self) -> Vec<AudioFact> {
+        let mut told = Vec::new();
+        while let Ok(Input::Audio(fact)) = self.facts.try_recv() {
+            told.push(fact);
+        }
+        told
+    }
+
+    /// The next request, a read of the record streams, left unanswered.
+    async fn list_asked(&mut self) -> (u32, Command) {
+        let next = read_request(&mut self.stream, &mut self.pending);
+        let (seq, command) = timeout(CALL_TIMEOUT, next)
+            .await
+            .expect("the record streams were not read");
+        assert_eq!(command.tag(), LIST);
+        (seq, command)
+    }
+
+    /// Removes every record stream and answers the first read after it, so the list read is empty.
+    async fn empty(&mut self) {
+        self.recorders.clear();
+        let removed = recorder_event(SubscriptionEventType::Removed);
+        self.stream.write_all(&removed).await.unwrap();
+        let (seq, command) = self.list_asked().await;
+        self.answer(seq, &command).await;
     }
 
     async fn finish(self) -> Vec<CommandTag> {
@@ -310,4 +359,185 @@ fn events_read_during_a_call_refresh_only_the_changed_lists() {
             ]
         );
     });
+}
+
+fn recorder_event(kind: SubscriptionEventType) -> Vec<u8> {
+    event(SubscriptionEventFacility::SourceOutput, kind, Some(0))
+}
+
+/// A server whose one call recorder on the microphone has been told.
+async fn with_a_recorder() -> AudioServer {
+    let mut server = AudioServer::open().await;
+    server.recorders.push(stream_on(MICROPHONE_INDEX, None));
+    let added = recorder_event(SubscriptionEventType::New);
+    server.announce(&added).await;
+    assert_eq!(
+        server.told(),
+        [AudioFact::Recording(true), AudioFact::Recorders(CALL)]
+    );
+    server.answered.clear();
+    server
+}
+
+/// What is told and read when the list reads empty once and holds `listed` at every read after it.
+fn after_an_older_empty_list(listed: Vec<SourceOutputInfo>) -> (Vec<AudioFact>, Vec<CommandTag>) {
+    on_paused_clock(async {
+        let mut server = with_a_recorder().await;
+        server.empty().await;
+        server.recorders = listed;
+        let added = recorder_event(SubscriptionEventType::New);
+        server.announce(&added).await;
+        (server.told(), server.finish().await)
+    })
+}
+
+#[test]
+fn a_list_that_empties_is_read_again_and_told_once() {
+    let (told, answered) = on_paused_clock(async {
+        let mut server = with_a_recorder().await;
+        server.recorders.clear();
+        let removed = recorder_event(SubscriptionEventType::Removed);
+        server.announce(&removed).await;
+        let told = server.told();
+        // The list told is empty now, so the next empty list is read once.
+        server.announce(&removed).await;
+        assert_eq!(server.told(), []);
+        (told, server.finish().await)
+    });
+    assert_eq!(told, ENDED);
+    assert_eq!(answered, [LIST; 3]);
+}
+
+#[test]
+fn an_empty_list_older_than_the_recorder_listed_now_is_not_told() {
+    let listed = vec![stream_on(MICROPHONE_INDEX, None)];
+    let (told, answered) = after_an_older_empty_list(listed);
+    assert_eq!(told, []);
+    assert_eq!(answered, [LIST; 3]);
+}
+
+#[test]
+fn recorders_listed_while_the_emptied_list_is_read_again_are_told_with_no_empty_list() {
+    let [dictation, _] = DICTATION_RECORDERS;
+    let listed = vec![
+        stream_on(MICROPHONE_INDEX, None),
+        stream_on(MICROPHONE_INDEX, Some(dictation)),
+    ];
+    let (told, answered) = after_an_older_empty_list(listed);
+    let joined = Recorders {
+        dictation: 1,
+        other: 1,
+    };
+    assert_eq!(told, [AudioFact::Recorders(joined)]);
+    assert_eq!(answered, [LIST; 3]);
+}
+
+#[test]
+fn an_emptied_list_is_told_only_once_its_second_read_is_answered() {
+    let (before, after, answered) = on_paused_clock(async {
+        let mut server = with_a_recorder().await;
+        server.empty().await;
+        let (seq, command) = server.list_asked().await;
+        sleep(LATE).await;
+        let before = server.told();
+        server.answer(seq, &command).await;
+        server.answer_until_quiet().await;
+        (before, server.told(), server.finish().await)
+    });
+    assert_eq!(before, []);
+    assert_eq!(after, ENDED);
+    assert_eq!(answered, [LIST; 2]);
+}
+
+#[test]
+fn a_connection_lost_while_the_emptied_list_is_read_again_tells_no_list() {
+    let (lost, back, reads, relisted) = on_paused_clock(async {
+        let mut server = with_a_recorder().await;
+        server.empty().await;
+        drop(server.list_asked().await);
+        server.stream.shutdown().await.unwrap();
+        let (stream, _) = server.listener.accept().await.unwrap();
+        let lost = server.told();
+        server.stream = stream;
+        server.pending.clear();
+        server.answered.clear();
+        server.answer_until_quiet().await;
+        let back = server.told();
+        let reads = std::mem::take(&mut server.answered);
+        // The adapter forgot the recorders with the server, so one listed again is told as new.
+        server.recorders.push(stream_on(MICROPHONE_INDEX, None));
+        let added = recorder_event(SubscriptionEventType::New);
+        server.announce(&added).await;
+        let relisted = server.told();
+        drop(server.finish().await);
+        (lost, back, reads, relisted)
+    });
+    assert_eq!(lost, [AudioFact::Down]);
+    assert_eq!(back.first(), Some(&AudioFact::Up));
+    let told_a_list = back
+        .iter()
+        .any(|fact| matches!(fact, AudioFact::Recorders(_) | AudioFact::Recording(_)));
+    assert!(!told_a_list, "{back:?}");
+    // The list read empty on the new connection is not read again, as none was held.
+    let lists = reads.iter().filter(|tag| **tag == LIST).count();
+    assert_eq!(lists, 1, "{reads:?}");
+    assert_eq!(
+        relisted,
+        [AudioFact::Recording(true), AudioFact::Recorders(CALL)]
+    );
+}
+
+#[test]
+fn a_recorder_that_pauses_is_read_once_and_its_leaving_is_read_again() {
+    let (paused, left, answered) = on_paused_clock(async {
+        let mut server = with_a_recorder().await;
+        server.recorders[0].corked = true;
+        let changed = recorder_event(SubscriptionEventType::Changed);
+        server.announce(&changed).await;
+        let paused = (server.told(), std::mem::take(&mut server.answered));
+        server.recorders.clear();
+        let removed = recorder_event(SubscriptionEventType::Removed);
+        server.announce(&removed).await;
+        (paused, server.told(), server.finish().await)
+    });
+    assert_eq!(paused, (vec![AudioFact::Recording(false)], vec![LIST]));
+    assert_eq!(left, [AudioFact::Recorders(Recorders::default())]);
+    assert_eq!(answered, [LIST; 2]);
+}
+
+#[test]
+fn a_restore_asked_while_the_emptied_list_is_read_again_is_done_at_the_next_refresh() {
+    let id = first_restore();
+    let (told, answered) = on_paused_clock(async {
+        let mut server = with_a_recorder().await;
+        server.empty().await;
+        let (seq, command) = server.list_asked().await;
+        let restore = AudioRequest::Restore(id);
+        server.requests.send(restore).await.unwrap();
+        server.answer(seq, &command).await;
+        // The resume comes after the restore's hold, so each request is waited for.
+        while !server.answered.ends_with(&[CommandTag::SuspendSink; 2]) {
+            let (seq, command) = read_request(&mut server.stream, &mut server.pending).await;
+            server.answer(seq, &command).await;
+        }
+        server.answer_until_quiet().await;
+        (server.told(), server.finish().await)
+    });
+    let [first, second] = ENDED;
+    assert_eq!(told, [first, second, AudioFact::Restored(id)]);
+    assert_eq!(
+        answered,
+        [
+            LIST,
+            LIST,
+            CommandTag::GetServerInfo,
+            CommandTag::GetSinkInfoList,
+            CommandTag::GetCardInfoList,
+            CommandTag::GetClientInfoList,
+            CommandTag::SuspendSink,
+            CommandTag::SuspendSink,
+            CommandTag::GetSourceInfoList,
+            LIST,
+        ]
+    );
 }

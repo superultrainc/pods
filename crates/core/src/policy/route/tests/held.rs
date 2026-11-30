@@ -147,6 +147,8 @@ fn an_empty_list_keeps_the_wait_after_a_span_on_its_held_list() {
     let again = DECIDED_AT + Duration::from_millis(ROUTE_WAIT_MS);
     assert_eq!(policy.edge.deadline(), Some(again));
     assert!(policy.mic_recording());
+    drop(policy.step(&state, Fact::Tick, again));
+    assert_eq!(policy.edge.route(), Some(Route::Dictation));
 }
 
 #[test]
