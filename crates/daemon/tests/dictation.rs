@@ -535,6 +535,26 @@ mod tests {
     }
 
     #[test]
+    fn the_start_wait_ends_on_the_retry_the_pods_hold_after_a_refusal() {
+        let fixture = Fixture::new();
+        let doap = fixture.device.pods.doap();
+        doap.refuse_starts(1);
+        doap.hold_start(true);
+        fixture.list(CAPTURE);
+        let recorder = fixture.capture();
+        fixture.start(1);
+        assert_eq!(doap.starts(), 2);
+        assert!(doap.start_held());
+        doap.release_start();
+        fixture.streaming(1);
+        drop(recorder.finish());
+        fixture.stopped(1);
+        assert_eq!(fixture.mode_writes(), 2);
+        fixture.no_uplink();
+        fixture.finish();
+    }
+
+    #[test]
     fn two_refusals_hand_the_recording_to_the_uplink() {
         let mut fixture = Fixture::new();
         let doap = fixture.device.pods.doap();
