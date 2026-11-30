@@ -206,6 +206,7 @@ fn a_late_list_on_a_reopened_source_does_not_stop_the_next_dictation() {
     fixture.stopped(2);
     // A START the pods refuse is tried again inside its span, so the spans are counted by their first try.
     assert_eq!(logged(&log, FIRST_TRY), 2);
+    assert_eq!(fixture.device.pods.doap().starts(), 2);
     assert_eq!(logged(&log, DICTATION_LISTED), 1);
     fixture.no_uplink();
     fixture.finish();

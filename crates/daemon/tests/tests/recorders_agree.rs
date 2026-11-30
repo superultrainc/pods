@@ -100,6 +100,19 @@ fn every_stop_across_the_last_word_agrees() {
 }
 
 #[test]
+fn a_late_word_with_stops_a_cycle_apart_is_judged() {
+    // The words then span 21,480 samples, 1.3425 s, past the 1.277 s tail deadline the capture is judged by.
+    const LATE: usize = 19_560;
+    let heard = words(LATE);
+    let end = heard.len().saturating_sub(TAIL);
+    let early = end.saturating_sub(CYCLE);
+    let detail = recorders_disagree(&heard[..end], &witnessed(&heard[..early]));
+    assert_eq!(detail, None, "the witness stopped a cycle early");
+    let detail = recorders_disagree(&heard[..early], &witnessed(&heard[..end]));
+    assert_eq!(detail, None, "the capture stopped a cycle early");
+}
+
+#[test]
 fn a_cycle_the_capture_lost_is_a_rig_miss() {
     let lost = words(BETWEEN.saturating_sub(CYCLE));
     assert!(recorders_disagree(&lost, &witnessed(&heard())).is_some());

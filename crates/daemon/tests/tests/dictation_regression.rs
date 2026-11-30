@@ -191,12 +191,13 @@ fn late_anchor_rig_miss() -> Option<String> {
     pause_until(mode, RELEASE);
     doap.release_start();
     pause_until(mode, MARK_AT);
+    doap.mark(MARK_FRAMES);
+    // Read after the mark, so a slip in these reads cannot move the mark the schedule check passed.
     let played = [&recorder, &witness].map(|heard| {
         usize::try_from(heard.frames_on_disk())
             .unwrap()
             .saturating_add(frames(PLAY_WORD))
     });
-    doap.mark(MARK_FRAMES);
     pause(PLAY_WORD);
     // A stalled graph hands the last word over late, so its window is also counted in frames each recorder got.
     recorder.wait_frames(played[0], HANG_LIMIT);
