@@ -229,7 +229,7 @@ Deno.test("a change to one control is never lost to a change to another", () => 
   const started = []
   const root = {
     Model: Core, PodsModel: Plasma, daemonUp: true, status: Core.parseStatus(statusLine()), pending: null,
-    errorText: "", runningCommand: "", runningField: "", queued: [],
+    errorText: "", running: null, queued: [],
     settleTimer: stubTimer(), settlePoll: stubTimer(), errorTimer: stubTimer(),
     runner: { connectSource(command) { started.push(command) } },
   }

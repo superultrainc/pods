@@ -16,8 +16,8 @@ PlasmoidItem {
     // The changes the popup already shows, one per control, held over polls until the daemon reports them.
     property var pending: null
     property string errorText: ""
-    property string runningCommand: ""
-    property string runningField: ""
+    // The one change whose command runs now, as send() built it; null when none runs.
+    property var running: null
     // A change to another control waits its turn; a newer change to a waiting control replaces it, as a wheel needs.
     property var queued: []
 
@@ -61,7 +61,7 @@ PlasmoidItem {
     function send(command, field, value) {
         if (command === "") return
         const entry = { field: field, command: command, value: value }
-        if (runningCommand !== "") {
+        if (running !== null) {
             pending = Model.holdChange(pending, field, value)
             status = PodsModel.withField(status, field, value)
             queued = Model.queueChange(queued, entry)
@@ -75,8 +75,7 @@ PlasmoidItem {
     function start(entry) {
         pending = Model.holdChange(pending, entry.field, entry.value)
         status = PodsModel.withField(status, entry.field, entry.value)
-        runningCommand = entry.command
-        runningField = entry.field
+        running = entry
         settleTimer.restart()
         runner.connectSource(entry.command)
     }
@@ -124,10 +123,11 @@ PlasmoidItem {
     }
 
     function commandFinished(exitCode, stderr) {
-        runningCommand = ""
+        const finished = running
+        running = null
         if (exitCode !== 0) {
             // Only the refused control lets go; the poll here shows the daemon's value for it.
-            pending = Model.releaseHold(pending, runningField, queued)
+            pending = Model.releaseHold(pending, finished.field, queued)
             if (pending === null) settleTimer.stop()
             errorText = PodsModel.commandFailureText(Model, exitCode, stderr)
             errorTimer.restart()
@@ -149,7 +149,8 @@ PlasmoidItem {
         onNewData: (source, data) => {
             disconnectSource(source)
             if (source === PodsModel.STATUS_COMMAND) root.applyStatus(data["exit code"], data["stdout"])
-            else if (source === root.runningCommand) root.commandFinished(data["exit code"], data["stderr"])
+            else if (root.running !== null && source === root.running.command)
+                root.commandFinished(data["exit code"], data["stderr"])
         }
     }
 
