@@ -49,22 +49,16 @@ fn start(machine: &mut Machine, now: Instant) -> Vec<Vec<u8>> {
 }
 
 #[test]
-fn start_needs_settle_time_after_mode_and_mode_off_disables_it() {
+fn start_is_answered_with_the_mode_set_and_mode_off_disables_it() {
     let (mut machine, since) = armed();
     let refusal = sample::stopped(&TABLE, REASON_UNASKED);
-    assert_eq!(start(&mut machine, since), [refusal]);
-    assert_eq!(start(&mut machine, since + ms(69)), [refusal]);
-    assert_eq!(
-        start(&mut machine, since + ms(70))[0],
-        sample::score(&TABLE)
-    );
+    assert_eq!(start(&mut machine, since)[0], sample::score(&TABLE));
 
     let settled = since + ms(100);
     machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled);
     assert_eq!(start(&mut machine, settled)[0], sample::score(&TABLE));
     machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled);
     machine.on_control(CONTROL, &setting(DOAP_MODE, 1), settled);
-    assert_eq!(start(&mut machine, settled), [refusal]);
     let settled_again = settled + ms(100);
     let sent = start(&mut machine, settled_again);
     assert_eq!(sent[0], sample::score(&TABLE));

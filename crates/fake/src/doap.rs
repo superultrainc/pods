@@ -281,7 +281,6 @@ pub(crate) struct Machine {
 struct Mic {
     control: usize,
     since: Instant,
-    mode_set_at: Instant,
     /// The frames heard so far, which is the place of the next one.
     heard: u32,
     kept: VecDeque<Heard>,
@@ -352,22 +351,14 @@ impl Machine {
             self.mode_off_at = Some((line, now));
             return;
         }
-        match &mut self.mic {
-            None if on => {
-                self.mode_off_at = None;
-                self.mic = Some(Mic {
-                    control: line,
-                    since: now,
-                    mode_set_at: now,
-                    heard: 0,
-                    kept: VecDeque::new(),
-                });
-            }
-            Some(mic) if mic.control == line && on => {
-                // corner: assumed until measured on hardware, a second mode write requires settling but keeps what the microphone heard.
-                mic.mode_set_at = now;
-            }
-            _ => {}
+        if on && self.mic.is_none() {
+            self.mode_off_at = None;
+            self.mic = Some(Mic {
+                control: line,
+                since: now,
+                heard: 0,
+                kept: VecDeque::new(),
+            });
         }
     }
 
@@ -531,12 +522,10 @@ impl Machine {
     /// Whether the START just heard on `line` is refused; one that is not starts the stream, or waits while starts are held.
     fn on_start(&mut self, line: usize, now: Instant) -> bool {
         self.starts = self.starts.saturating_add(1);
-        let Some(mic) = &self.mic else {
-            return true;
-        };
-        if now.saturating_duration_since(mic.mode_set_at) < MODE_SETTLE {
+        if self.mic.is_none() {
             return true;
         }
+        // The mode and the START reach the fake on two reader threads, so the pods' settle refusal comes only from a test.
         if self.refusals > 0 {
             self.refusals = self.refusals.saturating_sub(1);
             return true;
