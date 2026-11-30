@@ -35,7 +35,7 @@ if ((purge)); then
         running=$(systemctl --user show -p FragmentPath --value podsd.service) || running=
         ours=0
         for path in "$unit" "${shadow_units[@]}"; do
-            if [[ -f $path && ! -L $running && $path -ef $running ]]; then ours=1; fi
+            if [[ ! -L $running && $path -ef $running ]] && web_unit "$path"; then ours=1; fi
         done
         ((ours)) || fail "refusing to purge Pods data while podsd.service runs from ${running:-an unknown unit}, which another tool manages"
     fi
@@ -81,6 +81,13 @@ if ((${#installed_units[@]})); then
     rm -f -- "${installed_units[@]}"
     units daemon-reload
 fi
+# Sample input: podsd.service.before-package.1764500000123456789, a web unit setup-user moved aside.
+for path in "$unit" "${shadow_units[@]}"; do
+    for retired in "$path".before-package.*; do
+        stamp=${retired#"$path".before-package.}
+        if [[ -n $stamp && $stamp != *[!0-9]* ]] && web_unit "$retired"; then rm -- "$retired"; fi
+    done
+done
 if link_is "$bin_dir/pods" "$pods_link"; then rm -- "$bin_dir/pods"; fi
 if link_is "$bin_dir/pods-ctl" pods; then rm -- "$bin_dir/pods-ctl"; fi
 for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do

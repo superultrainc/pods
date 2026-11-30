@@ -23,6 +23,12 @@ repo_version() {
 
 readonly gnome_uuid=pods@superwhisper.com
 readonly plasma_id=com.superwhisper.pods
+readonly web_exec_start='ExecStart=%h/.local/bin/pods daemon'
+
+# The web installer's unit is a plain file holding its exact ExecStart line.
+web_unit() {
+    [[ -f $1 && ! -L $1 ]] && grep -Fqx -- "$web_exec_start" "$1"
+}
 
 setup_paths() {
     [[ $(id -u) != 0 ]] || fail 'run as your own user'

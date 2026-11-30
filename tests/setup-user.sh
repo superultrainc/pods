@@ -239,6 +239,8 @@ printf '%s\n' 'Case: the lines setup-user repeats from the installers still matc
     same_line '-f $reference && ! -L $reference' "$root/packaging/common.sh"
     same_line 'expected=$(sha256sum < "$reference")' "$root/packaging/common.sh"
     same_line '$reply =~ \"schema_version\"' "$root/packaging/install.sh"
+    same_line 'readonly web_exec_start=' "$root/packaging/common.sh"
+    same_line 'grep -Fqx -- "$web_exec_start" "$1"' "$root/packaging/common.sh"
 }
 
 printf '%s\n' 'Case: a fresh home, run twice'
@@ -459,6 +461,27 @@ printf 'old binary\n' > "$outside_bin/librepods"
 touch -- "$units/librepods.service.enabled" "$units/librepods.service.active"
 run_setup
 [[ ! -e $old_unit && $(< "$outside_bin/librepods") == 'old binary' ]]
+
+printf '%s\n' 'Case: the librepods-ctl link the Rust daemon installer made'
+new_home old-ctl-link
+mkdir -p -- "$HOME/.local/bin"
+ln -s -- librepods "$HOME/.local/bin/librepods-ctl"
+run_setup
+[[ ! -e $HOME/.local/bin/librepods-ctl && ! -L $HOME/.local/bin/librepods-ctl ]]
+second_run_changes_nothing
+
+printf '%s\n' 'Case: a librepods-ctl the installers did not make'
+new_home own-ctl-file
+mkdir -p -- "$HOME/.local/bin"
+printf 'my ctl\n' > "$HOME/.local/bin/librepods-ctl"
+run_setup
+[[ -f $HOME/.local/bin/librepods-ctl && ! -L $HOME/.local/bin/librepods-ctl ]]
+[[ $(< "$HOME/.local/bin/librepods-ctl") == 'my ctl' ]]
+new_home own-ctl-other-link
+mkdir -p -- "$HOME/.local/bin"
+ln -s -- /opt/librepods/librepods "$HOME/.local/bin/librepods-ctl"
+run_setup
+[[ $(readlink -- "$HOME/.local/bin/librepods-ctl") == /opt/librepods/librepods ]]
 
 printf '%s\n' 'Case: the C++ daemon unit whose stop fails'
 new_home old-unit-stop-fails

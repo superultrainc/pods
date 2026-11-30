@@ -249,6 +249,8 @@ rollback() {
 
 cleanup() {
     local result=$?
+    # A second interrupt, or a message to a reader that went away, must not end the rollback half way.
+    trap : INT TERM PIPE
     set +e
     if ((changed)); then rollback; fi
     if [[ $scratch == "$app"/.install.* ]]; then rm -rf -- "$scratch"; fi
@@ -260,7 +262,7 @@ trap 'exit 143' TERM
 
 install -d -m 0755 "$scratch/version" "$scratch/version/bin" "$scratch/version/plugin"
 install -m 0755 -- "$binary" "$scratch/version/bin/pods"
-install -m 0644 -- "$plugin_source"/{manifest.json,*.qml,*.js,preview.png} "$scratch/version/plugin"
+install -m 0644 -- "$plugin_source"/{manifest.json,*.qml,*.js,preview.png} "$here/plugin/README.md" "$scratch/version/plugin"
 stage_desktop_assets "$here" "$scratch/version"
 install -d -m 0755 -- "$scratch/version/licenses"
 if [[ $mode == auto ]]; then
@@ -422,6 +424,21 @@ install_icons() {
     refresh_icon_cache
 }
 install_icons || printf 'pods: could not install status icons in %s\n' "$status_icons" >&2
+
+# Removes only the folder previous named before this run, once no link names it; a failed guard leaves it.
+remove_superseded_version() {
+    local name=$old_previous stale current previous
+    [[ -n $name ]] || return 0
+    stale="$app/$name"
+    current=$(readlink -- "$app/current") || return 0
+    previous=$(readlink -- "$app/previous") || return 0
+    [[ $stale == /?* && $(realpath -e -- "${stale%/*}") == "$app" ]] || return 0
+    valid_version "$name" || return 0
+    [[ -d $stale && ! -L $stale ]] || return 0
+    [[ $name != "$version" && $name != "$current" && $name != "$previous" ]] || return 0
+    rm -rf -- "$stale" || printf 'pods: could not remove the old version folder %s\n' "$stale" >&2
+}
+remove_superseded_version
 
 if ((first_gnome)); then
     if ! command -v gnome-extensions >/dev/null || ! gnome-extensions enable "$gnome_uuid" > "$scratch/gnome-enable.log" 2>&1; then

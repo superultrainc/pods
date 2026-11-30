@@ -82,6 +82,8 @@ retire_legacy_units() {
             mv -- "$unit" "$unit$backup"
         fi
     done
+    # The web installer's rule: only a link to exactly librepods is the old installer's.
+    if link_is "$user_bin/librepods-ctl" librepods; then unlink -- "$user_bin/librepods-ctl"; fi
 }
 
 # The C++ daemon's state and settings move once, as the web installer moves them.

@@ -161,7 +161,7 @@ else
         case "$entry" in
             "$name"/|"$name"/VERSION|"$name"/MANIFEST.sha256|"$name"/bin/|"$name"/bin/pods|\
             "$name"/systemd/|"$name"/systemd/podsd.service|"$name"/plugin/|"$name"/plugin/manifest.json|\
-            "$name"/plugin/preview.png|"$name"/install.sh|"$name"/uninstall.sh|"$name"/common.sh|"$name"/dependencies.sh) ;;
+            "$name"/plugin/preview.png|"$name"/plugin/README.md|"$name"/install.sh|"$name"/uninstall.sh|"$name"/common.sh|"$name"/dependencies.sh) ;;
             "$name"/README.md|"$name"/licenses/|"$name"/licenses/LICENSE|"$name"/licenses/third-party-licenses.txt) ;;
             "$name"/package/|"$name"/package/podsd.service|"$name"/package/pods-setup.service|"$name"/package/setup-user) ;;
             "$name"/icons/|"$name"/icons/pods-buds-symbolic.svg|"$name"/icons/pods-pro-symbolic.svg|"$name"/icons/pods-max-symbolic.svg|\
