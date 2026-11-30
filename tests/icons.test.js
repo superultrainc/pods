@@ -50,22 +50,22 @@ function subpaths(path) {
     return parts;
 }
 
-Deno.test('bar outlines are the full outlines minus two speaker-mesh cutouts', () => {
+// Index of each speaker-mesh cutout among the full outline's subpaths, in path order.
+const MESH_CUTOUTS = { buds: [4, 6], pro: [2, 7] };
+
+Deno.test('bar outlines are the full outlines minus their speaker-mesh cutouts', () => {
     const qml = Deno.readTextFileSync(new URL('AirPodsIcon.qml', root));
-    for (const model of ['buds', 'pro']) {
+    for (const [model, cutouts] of Object.entries(MESH_CUTOUTS)) {
         // Sample input: readonly property string budsSmallPath: "m19.0472 41.6014...".
         const full = subpaths(qml.match(new RegExp(`property string ${model}Path: "([^"]+)"`))[1]);
         const small = subpaths(qml.match(new RegExp(`property string ${model}SmallPath: "([^"]+)"`))[1]);
-        if (small.length !== full.length - 2)
-            throw new Error(`The ${model} small outline has ${small.length} subpaths, expected ${full.length - 2}`);
-        let next = 0;
-        for (const part of small) {
-            while (next < full.length && !(full[next].body === part.body
-                && Math.abs(full[next].x - part.x) < EPSILON && Math.abs(full[next].y - part.y) < EPSILON))
-                next++;
-            if (next === full.length)
-                throw new Error(`The ${model} small outline subpath at ${part.x}, ${part.y} is not in the full outline`);
-            next++;
+        const kept = full.filter((part, index) => !cutouts.includes(index));
+        if (small.length !== kept.length)
+            throw new Error(`The ${model} small outline has ${small.length} subpaths, expected ${kept.length}`);
+        for (const [index, part] of small.entries()) {
+            const want = kept[index];
+            if (part.body !== want.body || Math.abs(part.x - want.x) > EPSILON || Math.abs(part.y - want.y) > EPSILON)
+                throw new Error(`The ${model} small outline subpath ${index} differs from the full outline`);
         }
     }
 });
