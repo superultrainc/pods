@@ -356,6 +356,7 @@ mod tests {
             fixture.streaming(count);
             drop(recorder.finish());
             fixture.stopped(usize::try_from(count).unwrap());
+            assert_eq!(fixture.device.pods.doap().starts(), count);
             if count == 1 {
                 fixture
                     .rig
@@ -582,7 +583,7 @@ mod tests {
         assert_eq!(doap.starts(), 2);
         assert!(doap.start_held());
         doap.release_start();
-        fixture.streaming(1);
+        fixture.streaming(2);
         drop(recorder.finish());
         fixture.stopped(1);
         assert_eq!(fixture.mode_writes(), 2);

@@ -103,6 +103,12 @@ impl Fixture {
         self.start(count);
         status(&self.rig, "streaming");
         wait_mic(&self.rig, "recording");
+        // The wait above also ends on a count over the asked one, so a START too many fails here.
+        assert_eq!(
+            self.device.pods.doap().starts(),
+            count,
+            "DoAP STARTs heard when the stream opened"
+        );
     }
 
     pub(crate) fn stopped(&self, count: usize) {
