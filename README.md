@@ -228,10 +228,11 @@ installs the PipeWire and BlueZ packages if they are missing, and starts the
 `podsd.service` systemd user unit. Pass `sh -s -- --version 1.0.0` to choose a
 release, or `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 
-To update, run the same command again. It installs the latest release over
-the one you have and keeps your pairing keys and settings. On Omarchy, once
-the `pods` package is listed, the same command runs `omarchy pkg add pods`
-for you, and later versions arrive with `omarchy update`.
+To update, run the first command above again, without `--version`. It
+installs the latest release over the one you have and keeps your pairing keys
+and settings. On Omarchy, once the `pods` package is listed, the same command
+runs `omarchy pkg add pods` for you, and later versions arrive with
+`omarchy update`.
 
 ### Your distro
 
@@ -274,7 +275,7 @@ sha256sum --check pods-linux-x86_64-1.0.0.tar.zst.sha256 &&
 
 To check the release signature as well, download the matching `.minisig`
 file and [`packaging/pods-release.pub`](packaging/pods-release.pub) into the
-same folder, then run this before you unpack the archive:
+same folder, then run this before the commands above:
 
 ```sh
 minisign -Vm pods-linux-x86_64-1.0.0.tar.zst -p pods-release.pub
@@ -292,11 +293,6 @@ The web installer leaves no uninstaller on disk. Download and unpack a release
 archive as in the manual installation above, then run `./uninstall.sh` from
 its folder. From a checkout, run `./setup --uninstall`.
 
-On Omarchy, when Pods came from the package, run `omarchy pkg drop pods` and
-then `systemctl --user stop podsd.service`. The
-[recipe notes](packaging/omarchy/pods/README.md#removal) show how to remove
-the links the package set up for your user.
-
 Pairing keys, state and settings are kept by default. Add `--purge` to delete
 the state directory and the settings folder, `~/.config/pods` by default. The
 settings folder is kept when it is a link or outside your home. A state
@@ -305,6 +301,12 @@ before anything is removed. A pacman-installed `pods` package that owns
 `/usr/bin/pods` stops the purge too. So does a linked user unit that another
 tool manages, and a running `podsd.service` whose unit the installer did not
 write.
+
+On Omarchy, when Pods came from the package, run `omarchy pkg drop pods` and
+then `systemctl --user stop podsd.service`. The
+[recipe notes](packaging/omarchy/pods/README.md#removal) show how to remove
+the links the package set up for your user. To delete the data as well,
+run `./uninstall.sh --purge` from a release archive after those steps.
 
 </details>
 
