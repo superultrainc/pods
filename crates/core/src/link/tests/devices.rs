@@ -430,7 +430,7 @@ fn a_wear_connect_dials_only_the_tracked_device() {
 }
 
 #[test]
-fn a_wear_connect_dials_nothing_while_a_removed_device_closes() {
+fn a_wear_connect_refuses_while_closing_without_a_target() {
     let third: BdAddr = "02:00:00:00:00:03".parse().unwrap();
     let mut machine = Machine::new();
     let mut state = State::default();

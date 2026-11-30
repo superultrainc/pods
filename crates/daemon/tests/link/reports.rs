@@ -21,6 +21,7 @@ use zbus::connection::Builder;
 
 use crate::support::bus::{BUS_NAME, INTERFACE, OBJECT_PATH};
 use crate::support::rig::{ANC, Rig, TRANSPARENCY, assert_gap, connected, not_before};
+use crate::support::sleep::logged;
 use crate::support::uplink::rig_with;
 use crate::support::{HANG_LIMIT, Proto1, read_to_close, wait_for, wait_within};
 
@@ -38,6 +39,9 @@ const REQUEST_WITHIN: Duration = Duration::from_secs(1);
 
 /// Past the 2000 ms re-request wait, so a third request would come within it.
 const NO_THIRD_FOR: Duration = Duration::from_secs(3);
+
+/// The line the driver logs when it repeats the notification request, here with only the battery report missing.
+const ASKED_AGAIN: &str = "link: notifications asked again, still missing: battery report";
 
 /// Changes the never reading subscriber is sent, past the socket's buffer and the hub's bound together.
 const CHANGES: usize = 2000;
@@ -430,7 +434,8 @@ fn the_notification_request_is_repeated_once_without_a_battery_report() {
     let third = device.pods.wait_heard(&request, 3, NO_THIRD_FOR);
     assert!(third.is_err(), "a third request: {third:?}");
     assert!(connected(&rig.status()));
-    rig.wait_logged("link: notifications asked again, still missing: battery report");
+    rig.wait_logged(ASKED_AGAIN);
+    assert_eq!(logged(&mut rig, ASKED_AGAIN), 1);
     rig.finish();
 }
 
