@@ -92,6 +92,10 @@ fn every_stop_across_the_last_word_agrees() {
     for cut in CUTS {
         let detail = recorders_disagree(&heard[..cut], &witnessed);
         assert_eq!(detail, None, "a capture stopped at {cut}");
+        // A capture that began first leaves the witness's grid the later end, so the witness may hold the mark more.
+        let early = &witnessed[..cut.saturating_add(HALF_WINDOW)];
+        let detail = recorders_disagree(early, &heard);
+        assert_eq!(detail, None, "a capture that began first stopped at {cut}");
     }
 }
 
