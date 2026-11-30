@@ -107,6 +107,8 @@ pub(super) enum Request {
         device: BdAddr,
         call: Call,
         when_worn: bool,
+        /// Made only while BlueZ still reports the device connected.
+        for_audio: bool,
     },
 }
 
@@ -499,7 +501,7 @@ impl Driver {
             self.execute(action);
         }
         if let Some((device, call)) = audio_ask {
-            self.call(device, call, false);
+            self.call(device, call, false, true);
         }
         self.route_effects(effects);
     }
@@ -529,10 +531,10 @@ impl Driver {
         self.publish(next);
         if let Some((device, call)) = worn_call {
             self.policy.connect_attempted(now);
-            self.call(device, call, true);
+            self.call(device, call, true, false);
         }
         if let Some((device, call)) = audio_ask {
-            self.call(device, call, false);
+            self.call(device, call, false, true);
         }
         self.route_effects(effects);
     }
@@ -638,7 +640,7 @@ impl Driver {
                 // Dropped when the queue is full: nothing waits on a sweep's answer.
                 self.requests.try_send(Request::Sweep).ok();
             }
-            Action::Call { device, call } => self.call(device, call, false),
+            Action::Call { device, call } => self.call(device, call, false, false),
             Action::Resolve { ticket, outcome } => {
                 if let Some(reply) = self.replies.remove(&ticket) {
                     // A client that left no longer waits for its answer.
@@ -650,13 +652,14 @@ impl Driver {
         }
     }
 
-    fn call(&mut self, device: BdAddr, call: Call, when_worn: bool) {
+    fn call(&mut self, device: BdAddr, call: Call, when_worn: bool, for_audio: bool) {
         if self
             .requests
             .try_send(Request::Call {
                 device,
                 call,
                 when_worn,
+                for_audio,
             })
             .is_err()
         {

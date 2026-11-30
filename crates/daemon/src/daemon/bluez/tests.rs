@@ -12,7 +12,8 @@ use tokio::runtime::Builder as RuntimeBuilder;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, timeout};
 use zbus::export::futures_core::Stream;
-use zbus::{Connection, Message, MessageStream};
+use zbus::names::MemberName;
+use zbus::{Connection, Message, MessageStream, ObjectPath};
 
 use super::calls::{self, Calls};
 use super::monitor::Monitor;
@@ -22,6 +23,9 @@ use crate::daemon::paused::{on_paused_clock, peers};
 
 /// Long enough for a call the watcher wrongly made to reach the peer.
 const QUIET: Duration = Duration::from_millis(300);
+
+/// Ample for a call the watcher made to reach the peer.
+const REACHED: Duration = Duration::from_secs(5);
 
 /// `SYSTEM_BUS_RETRY_MS`, written out so a drifted retry goes red.
 const BUS_RETRY: Duration = Duration::from_millis(5000);
@@ -119,7 +123,7 @@ fn a_call_for_pods_removed_after_the_machine_chose_them_fails_without_a_call() {
             action: DeviceAction::Connect,
             session: Session::default(),
         };
-        assert!(watcher.call(device, call, false).await.is_continue());
+        assert!(watcher.call(device, call, false, false).await.is_continue());
         let event = events.try_recv();
         assert!(
             matches!(event, Ok(Input::Device(DeviceEvent::CallFailed(failed))) if failed == call),
@@ -130,6 +134,63 @@ fn a_call_for_pods_removed_after_the_machine_chose_them_fails_without_a_call() {
             timeout(QUIET, reached).await.is_err(),
             "a message reached the peer"
         );
+    });
+}
+
+#[test]
+fn an_audio_ask_for_pods_seen_disconnected_fails_without_a_call_and_an_explicit_one_still_goes() {
+    let runtime = RuntimeBuilder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (connection, peer) = peers().await;
+        let mut reaching_peer = MessageStream::from(&peer);
+        let device = BdAddr::from([0x02, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        let mut candidates = Candidates::default();
+        let pods = Properties {
+            address: Some(device),
+            kind: Some(Kind::Pods),
+            connected: Some(true),
+        };
+        candidates.apply(Change::Device {
+            path: PODS.to_owned(),
+            properties: pods,
+        });
+        // The driver asked for audio; BlueZ's `Connected` false reaches the watcher before its call does.
+        let dropped = Properties {
+            connected: Some(false),
+            ..Properties::default()
+        };
+        candidates.apply(Change::Device {
+            path: PODS.to_owned(),
+            properties: dropped,
+        });
+        let (inputs, mut events) = mpsc::channel(1);
+        let mut kept = Kept::default();
+        let mut watcher = kept.watcher(connection, &inputs, candidates);
+        let call = Call {
+            action: DeviceAction::Connect,
+            session: Session::default(),
+        };
+        assert!(watcher.call(device, call, false, true).await.is_continue());
+        let event = events.try_recv();
+        assert!(
+            matches!(event, Ok(Input::Device(DeviceEvent::CallFailed(failed))) if failed == call),
+            "{event:?}"
+        );
+        let mut reached = poll_fn(|context| Pin::new(&mut reaching_peer).poll_next(context));
+        assert!(
+            timeout(QUIET, &mut reached).await.is_err(),
+            "the audio ask reached the peer"
+        );
+        assert!(watcher.call(device, call, false, false).await.is_continue());
+        let message = timeout(REACHED, reached).await;
+        let message = message.expect("the explicit Connect reached the peer");
+        let message = message.unwrap().unwrap();
+        let header = message.header();
+        assert_eq!(header.path().map(ObjectPath::as_str), Some(PODS));
+        assert_eq!(header.member().map(MemberName::as_str), Some("Connect"));
     });
 }
 

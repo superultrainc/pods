@@ -147,10 +147,13 @@ impl Policy {
         self.adverts.connect_attempted(now);
     }
 
-    /// Whether BlueZ is due to be asked for the linked device's audio: its card stayed missing for the grace, and a bud is worn.
+    /// Whether BlueZ is due to be asked for the linked device's audio: its card stayed missing for the grace, a bud is worn, and no manual disconnect holds.
     #[must_use]
     pub fn audio_ask_due(&self, state: &State) -> bool {
-        self.card == Card::Overdue && state.connected && state.ear.any_in_ear()
+        self.card == Card::Overdue
+            && state.connected
+            && state.ear.any_in_ear()
+            && !self.adverts.manual_disconnect_held()
     }
 
     /// The ask went out, so none follows in this link session.

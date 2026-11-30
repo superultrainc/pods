@@ -276,3 +276,25 @@ fn the_policy_asks_only_for_an_overdue_card_with_the_link_up_and_a_bud_worn() {
     policy.audio_asked();
     assert!(!policy.audio_ask_due(&worn), "asked in this link session");
 }
+
+#[test]
+fn the_policy_asks_nothing_while_a_manual_disconnect_holds() {
+    let worn = State {
+        connected: true,
+        ear: EarReport::from_in_ear(true, false),
+        ..State::default()
+    };
+    let mut policy = Policy::default();
+    drop(policy.step(&worn, up(), Duration::ZERO));
+    drop(policy.step(&worn, listed(false), MISSING_AT));
+    drop(policy.step(&worn, Fact::Tick, GRACE_END));
+    policy.manual_disconnect();
+    assert!(!policy.audio_ask_due(&worn), "held");
+    drop(policy.step(&worn, up(), GRACE_END));
+    drop(policy.step(&worn, listed(false), GRACE_END));
+    drop(policy.step(&worn, Fact::Tick, GRACE_END.saturating_add(GRACE)));
+    assert!(
+        policy.audio_ask_due(&worn),
+        "the next link up ends the hold"
+    );
+}

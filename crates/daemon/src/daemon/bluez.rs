@@ -194,8 +194,9 @@ impl Watcher<'_> {
                     device,
                     call,
                     when_worn,
+                    for_audio,
                 }) => {
-                    self.call(device, call, when_worn).await?;
+                    self.call(device, call, when_worn, for_audio).await?;
                 }
                 Next::Wanted => {
                     let wanted = *monitor_wanted.borrow_and_update();
@@ -225,11 +226,21 @@ impl Watcher<'_> {
     }
 
     /// No call goes to a device BlueZ does not hold.
-    async fn call(&mut self, device: BdAddr, call: Call, when_worn: bool) -> ControlFlow<()> {
+    async fn call(
+        &mut self,
+        device: BdAddr,
+        call: Call,
+        when_worn: bool,
+        for_audio: bool,
+    ) -> ControlFlow<()> {
         // A removal taken after the machine chose `device`, before this request, leaves no path.
         let Some(path) = self.candidates.path_of(device) else {
             return not_made(self.inputs, call, "BlueZ holds no such device").await;
         };
+        // A drop taken after the driver asked for audio, before this request, leaves nothing to ask.
+        if for_audio && self.candidates.presence(device) != Some(true) {
+            return not_made(self.inputs, call, "BlueZ reports the device disconnected").await;
+        }
         if !self
             .calls
             .start(&self.connection, path.to_owned(), call, when_worn)

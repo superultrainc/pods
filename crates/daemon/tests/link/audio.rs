@@ -73,6 +73,14 @@ fn wait_connect(rig: &Rig, count: usize, within: Duration) -> Instant {
     })
 }
 
+/// Waits for the first card read and for the driver to apply the card fact it told, which goes out before the client list read.
+fn wait_card_read(rig: &Rig, audio: &FakeAudio) {
+    wait_for("the client list read after the first card read", || {
+        audio.requests().contains(&Asked::ClientList).then_some(())
+    });
+    rig.wait_queued_inputs_applied();
+}
+
 fn asks_logged(rig: &mut Rig) -> usize {
     let log = rig.daemon().log();
     log.lines().filter(|line| *line == ASK_LINE).count()
@@ -131,7 +139,7 @@ fn a_card_there_from_the_start_asks_nothing() {
 fn a_card_that_comes_during_the_grace_asks_nothing() {
     let (rig, device, audio) = rig_without_card(Profile::default());
     link(&rig, &device);
-    rig.wait_audio_server("up");
+    wait_card_read(&rig, &audio);
     pause(AUDIO_ASK_GRACE / 2);
     audio.add_card(&card_named(device.address), &[A2DP, HEADSET], A2DP.name);
     pause(PAST_GRACE);
@@ -236,6 +244,24 @@ fn nothing_is_asked_while_a_disconnect_waits_for_bluez() {
     assert!(output.status.success(), "pods do disconnect: {output:?}");
     pause(PAST_GRACE);
     assert_eq!(rig.bluez().calls(), [device.call(DeviceMethod::Disconnect)]);
+    rig.finish();
+}
+
+#[test]
+fn nothing_is_asked_after_a_disconnect_bluez_refused() {
+    let (rig, device, _audio) = rig_without_card(Profile::default());
+    link(&rig, &device);
+    rig.wait_audio_server("up");
+    rig.bluez().fail_calls(true);
+    let output = rig.client(&["do", "disconnect"]);
+    assert!(output.status.success(), "pods do disconnect: {output:?}");
+    rig.wait_status("the refused disconnect counted", |status| {
+        status["disconnect_failures_total"] == 1
+    });
+    rig.bluez().fail_calls(false);
+    pause(PAST_GRACE);
+    assert_eq!(rig.bluez().calls(), [device.call(DeviceMethod::Disconnect)]);
+    assert_eq!(rig.status()["connected"], true);
     rig.finish();
 }
 
