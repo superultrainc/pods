@@ -182,6 +182,7 @@ fn a_wear_edge_does_not_connect_an_unpaired_device() {
     });
     advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
     rig.wait_logged("bluez: Connect failed: BlueZ did not confirm pairing");
+    pause(QUIET);
     assert_eq!(
         logged(
             &mut rig,
