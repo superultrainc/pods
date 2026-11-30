@@ -228,11 +228,11 @@ installs the PipeWire and BlueZ packages if they are missing, and starts the
 `podsd.service` systemd user unit. Pass `sh -s -- --version 1.0.0` to choose a
 release, or `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 
-To update, run the first command above again, without `--version`. It
-installs the latest release over the one you have and keeps your pairing keys
-and settings. On Omarchy, once the `pods` package is listed, the same command
-runs `omarchy pkg add pods` for you, and later versions arrive with
-`omarchy update`.
+For a home install, rerun the first command above without `--version`. When
+it uses the web bundle, it installs the latest GitHub release and keeps your
+pairing keys and settings. On Omarchy, once your package list includes
+`pods`, that command switches you to the Omarchy package. The package can
+trail GitHub releases. Update a package install with `omarchy update`.
 
 ### Your distro
 
@@ -273,9 +273,11 @@ sha256sum --check pods-linux-x86_64-1.0.0.tar.zst.sha256 &&
   ./install.sh
 ```
 
-To check the release signature as well, download the matching `.minisig`
-file and [`packaging/pods-release.pub`](packaging/pods-release.pub) into the
-same folder, then run this before the commands above:
+To check the release signature as well, download the matching `.minisig` file
+from GitHub Releases. Get `pods-release.pub` from the matching source tag
+([public key for v1.0.0](https://raw.githubusercontent.com/superultrainc/pods/v1.0.0/packaging/pods-release.pub)).
+Save both beside the archive. Run this before the commands above and continue
+only if verification succeeds.
 
 ```sh
 minisign -Vm pods-linux-x86_64-1.0.0.tar.zst -p pods-release.pub
@@ -289,9 +291,10 @@ toolchain, or `./setup --binary /path/to/pods` to use a matching build.
 <details>
 <summary><b>Uninstall</b></summary>
 
-The web installer leaves no uninstaller on disk. Download and unpack a release
-archive as in the manual installation above, then run `./uninstall.sh` from
-its folder. From a checkout, run `./setup --uninstall`.
+The web installer leaves no uninstaller on disk. Download a release archive
+and its matching `.sha256` file. Verify the checksum and unpack the archive
+as shown above, then run `./uninstall.sh` from the extracted folder. From a
+checkout, run `./setup --uninstall`.
 
 Pairing keys, state and settings are kept by default. Add `--purge` to delete
 the state directory and the settings folder, `~/.config/pods` by default. The
@@ -302,11 +305,15 @@ before anything is removed. A pacman-installed `pods` package that owns
 tool manages, and a running `podsd.service` whose unit the installer did not
 write.
 
-On Omarchy, when Pods came from the package, run `omarchy pkg drop pods` and
-then `systemctl --user stop podsd.service`. The
-[recipe notes](packaging/omarchy/pods/README.md#removal) show how to remove
-the links the package set up for your user. To delete the data as well,
-run `./uninstall.sh --purge` from a release archive after those steps.
+On Omarchy, when Pods came from the package, run `omarchy pkg drop pods`.
+If the daemon is still running, stop it with `systemctl --user stop
+podsd.service`. Follow the
+[recipe removal steps](https://github.com/superultrainc/pods/blob/main/packaging/omarchy/pods/README.md#removal)
+to remove the per-user links. If you switched from a web install, unpack a
+release archive and run `./uninstall.sh` from its folder to remove the
+remaining home install and keep your data. To delete pairing keys, state and
+settings too, run `./uninstall.sh --purge` from an unpacked release archive
+after the package removal steps.
 
 </details>
 
