@@ -1260,7 +1260,7 @@ STUB
     [[ -f $XDG_RUNTIME_DIR/podsd.service.active ]]
     # Bash runs the EXIT trap when SIGPIPE ends it and then reports the signal.
     expected_status=141
-    # An ignored SIGPIPE turns the write into an error instead, and fail goes on to exit 1.
+    # With SIGPIPE ignored the write fails instead, errexit starts the cleanup and the status is 1.
     if [[ $disposition == ignore ]]; then expected_status=1; fi
     [[ $failure_status == "$expected_status" && -f $XDG_RUNTIME_DIR/reader-gone ]]
     remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
