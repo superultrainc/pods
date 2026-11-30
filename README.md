@@ -234,10 +234,12 @@ settings. If the home install already has different files for that release
 version, the installer refuses to replace them. Follow the home Uninstall
 steps without `--purge` before retrying.
 
-On Omarchy, once your package list includes `pods`, that command switches
-you to the Omarchy package. The Uninstall section below shows how to remove
-the home files the switch leaves behind. The package can trail GitHub
-releases. Update a package install with `omarchy update`.
+On Omarchy, once your package list includes `pods`, that command runs
+`omarchy pkg add pods` in place of the bundle steps above, whether or not a
+home install is present. After a switch from a home install, the Uninstall
+section below shows how to remove the home files it leaves behind. The
+package can trail GitHub releases. Update a package install with
+`omarchy update`.
 
 ### Your distro
 
