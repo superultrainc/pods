@@ -280,7 +280,9 @@ Pairing keys, state and settings are kept by default. Add `--purge` to delete
 the state directory and the settings folder, `~/.config/pods` by default. The
 settings folder is kept when it is a link or outside your home. A state
 directory that is a link, a file or outside your home stops the whole purge
-before anything is removed. An installed `pods` package stops it too.
+before anything is removed. A pacman-installed `pods` package that owns
+`/usr/bin/pods` or a linked user unit managed by another tool stops the purge
+too.
 
 </details>
 

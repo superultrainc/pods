@@ -947,9 +947,31 @@ before=$(grep -c '^systemctl ' "$TEST_COMMANDS")
 "$uninstall" --keep-keys > result.log 2>&1
 [[ -L $unit && -e $XDG_RUNTIME_DIR/pods.sock ]]
 [[ $(grep -c '^systemctl ' "$TEST_COMMANDS") == "$before" ]]
-grep -Fq "leaving $unit and podsd.service alone" result.log
+grep -Fq "leaving linked unit $unit alone" result.log
+# A purge would delete the pairing data the other tool's daemon still uses.
+mkdir -p -- "$XDG_STATE_HOME/pods"
+printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
+home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
+expect_error "refusing to purge Pods data while another tool manages podsd.service at $unit" "$uninstall" --purge
+[[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
+remove_fixture_tree "$XDG_STATE_HOME/pods"
 remove_fixture_file "$unit"
 remove_fixture_file "$XDG_RUNTIME_DIR/pods.sock"
+
+printf '%s\n' 'Testing that uninstall stops its own daemon beside a linked lower priority unit'
+"$install" --binary "$fixture/pods-good"
+mkdir -p -- "${shadow%/*}"
+ln -s -- "$fixture/separately-managed.service" "$shadow"
+touch "$XDG_RUNTIME_DIR/pods.sock"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$uninstall" > result.log 2>&1
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+grep -Fqx 'systemctl --user disable --now podsd.service' <<< "$run_commands"
+grep -Fq "leaving linked unit $shadow alone" result.log
+[[ ! -e $unit && ! -e $XDG_RUNTIME_DIR/pods.sock && ! -f $XDG_RUNTIME_DIR/podsd.service.enabled ]]
+[[ -L $shadow && -f $fixture/separately-managed.service ]]
+remove_fixture_file "$shadow"
 
 printf '%s\n' 'Testing that uninstall leaves a daemon from a higher priority unit running'
 foreign="$XDG_RUNTIME_DIR/systemd/user/podsd.service"
@@ -1013,6 +1035,7 @@ run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
 grep -Fqx 'legacy plugin' "$legacy_widget/manifest.json"
 grep -Fqx 'omarchy plugin disable io.github.thisisgm.omapods' <<< "$run_commands"
 grep -Fqx 'omarchy plugin enable io.github.thisisgm.omapods' <<< "$run_commands"
+grep -Fq 'legacy widget io.github.thisisgm.omapods is back at its default place in the bar' result.log
 "$uninstall"
 remove_fixture_tree "$legacy_widget"
 
@@ -1024,6 +1047,7 @@ chmod 0755 -- stubs/busctl
 mv -f -- stubs/busctl.orig stubs/busctl
 if grep -Fq 'BlueZ experimental monitoring is off' result.log; then exit 1; fi
 grep -Fq 'Pods could not ask BlueZ about hci0' result.log
+grep -Fq 'run omarchy pkg add pods or rerun the unpinned web installer' result.log
 "$uninstall"
 
 printf '%s\n' 'Testing that the librepods binary goes only when its unit runs it from the home'

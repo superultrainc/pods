@@ -200,8 +200,13 @@ restore_legacy_plugin() {
     if ((first_plugin)) || [[ -n $legacy_kind ]]; then
         omarchy-shell -q shell rescanPlugins || true
     fi
-    if ((legacy_widget_disabled)) && ! enable_omarchy_plugin "$legacy_plugin"; then
-        printf 'pods: could not re-enable legacy widget %s\n' "$legacy_plugin" >&2
+    if ((legacy_widget_disabled)); then
+        if enable_omarchy_plugin "$legacy_plugin"; then
+            # Omarchy drops a disabled widget's place, the same as the move to the new widget does.
+            printf 'pods: legacy widget %s is back at its default place in the bar\n' "$legacy_plugin" >&2
+        else
+            printf 'pods: could not re-enable legacy widget %s\n' "$legacy_plugin" >&2
+        fi
     fi
 }
 
@@ -473,5 +478,5 @@ elif ! monitor=$(busctl --system --timeout=2 get-property org.bluez /org/bluez/h
 fi
 printf 'Installed Pods %s. Reopen your shell for the PATH update.\n' "$version"
 if command -v omarchy >/dev/null; then
-    printf 'This copy does not update itself. Run the install command again later: once Omarchy lists the pods package, it moves you to omarchy pkg add pods, which omarchy update keeps current.\n'
+    printf 'This copy does not update itself. Once Omarchy lists the pods package, run omarchy pkg add pods or rerun the unpinned web installer. The package stays current with omarchy update.\n'
 fi

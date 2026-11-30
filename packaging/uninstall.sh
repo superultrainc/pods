@@ -23,6 +23,12 @@ if ((purge)); then
         [[ $(LC_ALL=C pacman -Qo /usr/bin/pods 2>/dev/null) == '/usr/bin/pods is owned by pods '* ]]; then
         fail 'the pods package owns Pods on this machine. Remove it with omarchy pkg drop pods before purging its data'
     fi
+    # A linked unit means another tool runs the daemon on this data, so the data stays.
+    for path in "$unit" "${shadow_units[@]}"; do
+        if [[ -L $path ]]; then
+            fail "refusing to purge Pods data while another tool manages podsd.service at $path"
+        fi
+    done
     # Sample input: /home/user/.local/state/pods, returned by pods state-dir.
     if link_is "$bin_dir/pods" "$pods_link" && [[ -x $pods_link ]]; then
         state=$(timeout --kill-after=2s 2s "$bin_dir/pods" state-dir) || fail 'pods state-dir failed'
@@ -41,18 +47,15 @@ fi
 
 # The installers write plain unit files, so a linked unit (Home Manager makes one) belongs to another tool.
 installed_units=()
-linked_unit=
 for path in "$unit" "${shadow_units[@]}"; do
     if [[ -L $path ]]; then
-        linked_unit=$path
-    elif exists "$path"; then
+        printf 'pods: leaving linked unit %s alone, as another tool manages it\n' "$path" >&2
+    elif [[ -f $path ]]; then
         installed_units+=("$path")
     fi
 done
 stopped=0
-if [[ -n $linked_unit ]]; then
-    printf 'pods: leaving %s and podsd.service alone, as the unit is a link another tool manages\n' "$linked_unit" >&2
-elif ((${#installed_units[@]})); then
+if ((${#installed_units[@]})); then
     if [[ ${PODS_SKIP_SERVICE:-0} != 1 ]]; then
         # Sample input: /home/user/.config/systemd/user/podsd.service
         fragment=$(systemctl --user show -p FragmentPath --value podsd.service)
