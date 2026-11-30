@@ -16,14 +16,14 @@ impl Machine {
         }
     }
 
-    /// Checks wear at the last live control link before processing a BlueZ device disconnect.
+    /// Checks wear on the active device before processing a BlueZ device disconnect; while BlueZ holds it, wear read before `Up` counts too.
     #[must_use]
     pub fn unrequested_down_while_worn(&self, device: BdAddr, state: &State) -> bool {
-        let ear = if matches!(self.phase, Phase::Up { .. }) {
-            state.ear
+        let worn = if matches!(self.phase, Phase::Up { .. }) {
+            state.ear.any_in_ear()
         } else {
-            self.ear_at_link_down
+            self.ear_at_link_down.any_in_ear() || (self.held && state.ear.any_in_ear())
         };
-        self.is_active(device) && self.user_disconnects == 0 && ear.any_in_ear()
+        self.is_active(device) && self.user_disconnects == 0 && worn
     }
 }

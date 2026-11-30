@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use pods_fake::{Fault, Profile};
 use pods_samples::advert::{Advert, HEADER_LEN};
-use pods_samples::{Placed, features_ack, handshake_ack};
+use pods_samples::{Placed, ear, features_ack, handshake_ack};
 use zbus::OwnedVariant;
 
 use super::support::advert::{HEADER, PAYLOAD, keyed, ours};
@@ -387,6 +387,75 @@ fn ten_seconds_out_before_the_link_comes_back_release_the_disconnect_hold() {
     let _advertiser = out_then_worn(&rig);
     wait_for("the wear edge after ten seconds out", || wear_call(&rig));
     rig.finish();
+}
+
+#[test]
+fn a_desktop_disconnect_of_worn_pods_during_the_handshake_holds_the_keyed_pair() {
+    for channel_first in [false, true] {
+        let mut rig = keyed();
+        let (first, keyed_pair) = two_pairs_in_the_handshake(&mut rig);
+        first.pods.send(&ear());
+        rig.wait_status("the first pair's worn report", |status| {
+            status["right"]["in_ear"] == true
+        });
+        if channel_first {
+            rig.hang_up_channel(&first);
+            rig.wait_logged("link: features to backoff");
+        }
+        rig.bluez()
+            .set(&first.path, "Connected", OwnedVariant::from(false));
+        rig.wait_entered("idle", 1);
+        let (advertiser, worn) = out_then_worn(&rig);
+        assert_eq!(
+            total(&rig.status(), "connect_calls_total"),
+            0,
+            "channel first {channel_first}: dropping worn pods from the desktop must hold the wear edge"
+        );
+        advertiser.update(&ours(IN_CASE_HEADER, PAYLOAD).data);
+        rig.wait_status("the case advert", |status| status["lid_state"] == 1);
+        advertiser.update(&worn.data);
+        let connect = wait_for("the wear edge after the case", || wear_call(&rig));
+        assert_eq!(connect.object, keyed_pair.path.0);
+        rig.finish();
+    }
+}
+
+#[test]
+fn a_disconnect_during_the_handshake_holds_the_keyed_pair_until_its_case() {
+    let mut rig = keyed();
+    let (first, keyed_pair) = two_pairs_in_the_handshake(&mut rig);
+    // BlueZ reports the requested drop only after the features acknowledgement.
+    hold_disconnect(&rig, &first);
+    first.pods.send(&features_ack());
+    rig.wait_logged("link: features to up");
+    rig.link_down(&first);
+    rig.wait_entered("idle", 1);
+    let (advertiser, worn) = out_then_worn(&rig);
+    assert_eq!(
+        total(&rig.status(), "connect_calls_total"),
+        0,
+        "a disconnect during the handshake must hold the keyed pair's wear edge"
+    );
+    advertiser.update(&ours(IN_CASE_HEADER, PAYLOAD).data);
+    rig.wait_status("the case advert", |status| status["lid_state"] == 1);
+    advertiser.update(&worn.data);
+    let connect = wait_for("the wear edge after the case", || wear_call(&rig));
+    assert_eq!(connect.object, keyed_pair.path.0);
+    rig.finish();
+}
+
+/// Pods without keys linked and left waiting for the features acknowledgement, and a second pair the keys name.
+fn two_pairs_in_the_handshake(rig: &mut Rig) -> (Device, Device) {
+    let first = rig.add_pods(Profile::default());
+    first.pods.fault(Fault::NeverAcknowledge);
+    let keyed_pair = wear_pods(rig);
+    rig.start();
+    wait_intake(rig, "listening");
+    rig.link_up(&first);
+    rig.wait_logged("link: opening to handshake");
+    first.pods.send(&handshake_ack());
+    rig.wait_logged("link: handshake to features");
+    (first, keyed_pair)
 }
 
 /// Keyed pods that answer nothing on their own, linked and left waiting for the features acknowledgement.

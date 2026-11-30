@@ -1,12 +1,13 @@
 //! Support tests: which device `connect`, `disconnect` and `forget` act on, and what each asks of BlueZ.
 
 use pods_proto::addr::BdAddr;
+use pods_proto::ear::EarReport;
 
 use super::ladders::PARKED_AT_MS;
 use super::sim::{Answer, Input, NO_ACTIONS, Sim, addr, millis, ms};
 use crate::command::{Command, CommandError, Outcome};
-use crate::link::ladder::{Attempt, HELD_DELAYS_MS};
-use crate::link::{DeviceAction, Event, Machine, Phase};
+use crate::link::ladder::{Attempt, HELD_DELAYS_MS, KNOWN_MAX};
+use crate::link::{DeviceAction, End, Event, Machine, Phase};
 use crate::state::{Counters, State};
 
 /// How long an absent device keeps its state.
@@ -448,4 +449,114 @@ fn a_wear_connect_refuses_while_closing_without_a_target() {
         None,
         "BlueZ knows device 1, and device 0's channel is still closing"
     );
+}
+
+#[test]
+fn a_wear_connect_from_idle_dials_the_last_linked_pods_past_a_full_known_list() {
+    let others: Vec<BdAddr> = (0..KNOWN_MAX)
+        .map(|n| format!("02:00:00:00:01:{n:02x}").parse().unwrap())
+        .collect();
+    let mut machine = Machine::new();
+    let mut state = State::default();
+    for other in &others {
+        let _actions = machine.step(&mut state, Event::DeviceDown(*other), ms(0));
+    }
+    for event in [
+        Event::DeviceUp(addr(0)),
+        Event::ChannelOpened,
+        Event::Packet(&pods_samples::handshake_ack()),
+        Event::Packet(&pods_samples::features_ack()),
+        Event::DeviceDown(addr(0)),
+        Event::ChannelEnded(End::Closed),
+    ] {
+        let _actions = machine.step(&mut state, event, ms(0));
+    }
+    let _actions = machine.step(&mut state, Event::Tick, ms(GRACE_MS));
+    assert_eq!(machine.phase(), Phase::Idle);
+    assert_eq!(machine.known, others, "the full list did not take device 0");
+    let worn = machine.connect_when_worn(&mut state, addr(0));
+    assert_eq!(
+        worn.map(|(device, call)| (device, call.action)),
+        Some((addr(0), DeviceAction::Connect)),
+        "device 0 linked last"
+    );
+}
+
+#[test]
+fn a_drop_before_the_link_is_up_counts_the_wear_reported_on_the_channel() {
+    let mut sim = Sim::new();
+    sim.feed(Input::Up(0));
+    assert!(!sim.machine.unrequested_down_while_worn(addr(0), &sim.state));
+    sim.feed(Input::Packet(pods_samples::ear()));
+    assert!(matches!(
+        sim.machine.phase(),
+        Phase::AwaitHandshakeAck { .. }
+    ));
+    assert!(sim.machine.unrequested_down_while_worn(addr(0), &sim.state));
+    assert!(
+        !sim.machine.unrequested_down_while_worn(addr(1), &sim.state),
+        "device 1 has no session"
+    );
+    sim.feed(Input::PeerCloses);
+    assert!(matches!(sim.machine.phase(), Phase::Backoff { .. }));
+    assert!(
+        sim.machine.unrequested_down_while_worn(addr(0), &sim.state),
+        "the channel closed first and BlueZ still holds the pods"
+    );
+    sim.check();
+}
+
+#[test]
+fn a_drop_after_the_channel_closed_counts_wear_read_since() {
+    let mut sim = Sim::new();
+    sim.bring_up(0);
+    sim.feed(Input::PeerCloses);
+    assert!(matches!(sim.machine.phase(), Phase::Backoff { .. }));
+    assert!(
+        !sim.machine.unrequested_down_while_worn(addr(0), &sim.state),
+        "no wear at link loss"
+    );
+    sim.state.ear = EarReport::from_in_ear(true, false);
+    assert!(
+        sim.machine.unrequested_down_while_worn(addr(0), &sim.state),
+        "an advert read wear while BlueZ still holds the pods"
+    );
+    sim.check();
+}
+
+#[test]
+fn a_wear_connect_that_drops_before_the_link_is_up_counts_the_advert_wear() {
+    let mut sim = Sim::answering(Answer::Hold);
+    sim.state.advert_device = Some(addr(0));
+    sim.state.ear = EarReport::from_in_ear(true, true);
+    sim.feed(Input::Up(0));
+    assert!(matches!(sim.machine.phase(), Phase::Opening { .. }));
+    assert!(
+        sim.machine.unrequested_down_while_worn(addr(0), &sim.state),
+        "the advert that resolved to device 0 showed wear"
+    );
+    sim.check();
+}
+
+#[test]
+fn a_drop_before_the_link_is_up_holds_nothing_after_bluez_left_or_a_disconnect() {
+    let mut sim = Sim::new();
+    sim.feed(Input::Up(0));
+    sim.feed(Input::Packet(pods_samples::ear()));
+    sim.feed(Input::BluezLost);
+    assert!(
+        !sim.machine.unrequested_down_while_worn(addr(0), &sim.state),
+        "BlueZ left the bus, so no user dropped the pods"
+    );
+    sim.check();
+
+    let mut sim = Sim::new();
+    sim.feed(Input::Up(0));
+    sim.feed(Input::Packet(pods_samples::ear()));
+    sim.feed(Input::Command(Command::Disconnect));
+    assert!(
+        !sim.machine.unrequested_down_while_worn(addr(0), &sim.state),
+        "the disconnect command sets the hold itself"
+    );
+    sim.check_all_tickets_resolved_once();
 }
