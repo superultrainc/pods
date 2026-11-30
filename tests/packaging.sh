@@ -523,6 +523,10 @@ remove_fixture_tree "$app/$version-test"
 # The same version again moves no link, so the folder previous names stays.
 "$third_good/install.sh"
 [[ $(readlink -- "$app/previous") == "$upgrade" && -d $app/$upgrade && -d $app/$third ]]
+# A downgrade makes the folder previous named the new current, so it stays.
+"$good/install.sh"
+[[ $(readlink -- "$app/current") == "$upgrade" && $(readlink -- "$app/previous") == "$third" ]]
+[[ -d $app/$upgrade && -d $app/$third ]]
 
 printf '%s\n' 'Testing uninstall ownership, state retention, and purge boundaries'
 mkdir -p -- outside
@@ -1175,7 +1179,6 @@ wait_for_step() {
     done
     return 1
 }
-# The second run also interrupts the rollback while it disables the new widget.
 # The first install of this suite saved its legacy widget in a pods-legacy folder that stays.
 saved_widgets=$(compgen -G "$HOME/.config/omarchy/pods-legacy.*")
 for interrupts in 1 2; do
@@ -1187,6 +1190,7 @@ for interrupts in 1 2; do
     kill -TERM "$installer"
     touch "$XDG_RUNTIME_DIR/release-wait"
     wait_for_step rollback
+    # The second run also interrupts the rollback while it disables the new widget.
     if ((interrupts == 2)); then kill -TERM "$installer"; fi
     touch "$XDG_RUNTIME_DIR/release-rollback"
     interrupt_status=0
@@ -1224,14 +1228,14 @@ fi
 STUB
 chmod 0755 -- stubs/omarchy
 rollback_status=0
-# The reader stops at the rollback's first line and closes its end of the pipe before it says so.
-"$failed/install.sh" > result.log 2> >(grep -m 1 -q "rolling back $upgrade"; exec 0<&-; touch "$XDG_RUNTIME_DIR/reader-gone") ||
+# Only a reader that saw the rollback's first line closes its end of the pipe and says so.
+"$failed/install.sh" > result.log 2> >(grep -m 1 -q "rolling back $upgrade" && exec 0<&- && touch "$XDG_RUNTIME_DIR/reader-gone") ||
     rollback_status=$?
 mv -f -- stubs/omarchy.orig stubs/omarchy
 [[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade && ! -e $plugin/superwhisper.pods ]]
 # The old daemon was running, so the rollback's last step restarted it on the old version.
 [[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
-((rollback_status == 1))
+[[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/reader-gone ]]
 remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
 "$uninstall"
 
