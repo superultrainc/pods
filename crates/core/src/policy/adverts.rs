@@ -16,6 +16,9 @@ use crate::state::{AdvertIntake, LidState, State};
 const CONNECT_COOLDOWN_MS: u64 = 30_000;
 const MANUAL_HOLD_CLEAR_MS: u64 = 10_000;
 
+/// The log line of a wear edge that dials nothing, followed by its reason: `link: worn, no connect: cooldown`.
+pub const WORN_NO_CONNECT_LINE: &str = "link: worn, no connect";
+
 /// An advert as BlueZ reported it: where it came from, and the first `ADVERT_LEN` bytes after Apple's company identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sighting {
@@ -55,6 +58,8 @@ pub(super) struct Adverts {
     out_since: Option<Duration>,
     /// The case percent the last advert decrypted, until the driver takes it.
     case_reading: Option<Charge>,
+    /// Why the last wear edge dialed nothing, until the policy logs it.
+    skipped: Option<&'static str>,
 }
 
 impl Adverts {
@@ -100,13 +105,27 @@ impl Adverts {
         let worn = state.ear.any_in_ear();
         let edge = self.was_worn.replace(worn) == Some(false) && worn;
         self.clear_hold(worn, in_case, now);
-        (edge
-            && connection == ConnectionState::Disconnected
-            && !self.manual_hold
-            && self.last_connect.is_none_or(|last| {
-                now.saturating_sub(last) >= Duration::from_millis(CONNECT_COOLDOWN_MS)
-            }))
-        .then_some(device)
+        let cooled = self.last_connect.is_none_or(|last| {
+            now.saturating_sub(last) >= Duration::from_millis(CONNECT_COOLDOWN_MS)
+        });
+        let skipped = if connection != ConnectionState::Disconnected {
+            Some("the pods are connected elsewhere")
+        } else if self.manual_hold {
+            Some("held after a disconnect")
+        } else if !cooled {
+            Some("cooldown")
+        } else {
+            None
+        };
+        if edge {
+            self.skipped = skipped;
+        }
+        (edge && skipped.is_none()).then_some(device)
+    }
+
+    /// Why the last wear edge dialed nothing, once.
+    pub(super) const fn take_skipped(&mut self) -> Option<&'static str> {
+        self.skipped.take()
     }
 
     pub(super) fn connect_attempted(&mut self, now: Duration) {

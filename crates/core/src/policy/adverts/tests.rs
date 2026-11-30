@@ -137,6 +137,62 @@ fn wear_edges_are_throttled_until_thirty_seconds_after_the_attempt() {
     assert!(see(ours(), 30_001), "a new edge at the cooldown boundary");
 }
 
+/// The log effects of the policy's step on one advert, after the advert is read as the driver reads it.
+fn logs_after(policy: &mut Policy, state: &mut State, sighting: Sighting, ms: u64) -> Vec<Effect> {
+    let _dialed = see_advert(policy, state, sighting, ms);
+    policy
+        .step(state, Fact::Advert(sighting), Duration::from_millis(ms))
+        .into_iter()
+        .filter(|effect| matches!(effect, Effect::Log(_)))
+        .collect()
+}
+
+#[test]
+fn a_wear_edge_that_dials_nothing_logs_its_reason_once() {
+    let line = |reason: &str| vec![Effect::Log(format!("link: worn, no connect: {reason}"))];
+    let (mut policy, mut state) = listening();
+    assert_eq!(
+        logs_after(&mut policy, &mut state, out_of_ear(false), 0),
+        []
+    );
+    assert_eq!(
+        logs_after(&mut policy, &mut state, ours(), 1),
+        [],
+        "the edge dials"
+    );
+    assert_eq!(
+        logs_after(&mut policy, &mut state, out_of_ear(false), 2),
+        []
+    );
+    assert_eq!(
+        logs_after(&mut policy, &mut state, ours(), 3),
+        line("cooldown")
+    );
+    assert_eq!(
+        logs_after(&mut policy, &mut state, ours(), 4),
+        [],
+        "steady wear logs nothing"
+    );
+    policy.manual_disconnect();
+    assert_eq!(
+        logs_after(&mut policy, &mut state, out_of_ear(false), 31_000),
+        []
+    );
+    assert_eq!(
+        logs_after(&mut policy, &mut state, ours(), 31_001),
+        line("held after a disconnect")
+    );
+    assert_eq!(
+        logs_after(&mut policy, &mut state, out_of_ear(true), 31_002),
+        [],
+        "the case clears the hold"
+    );
+    assert_eq!(
+        logs_after(&mut policy, &mut state, worn_with_connection(0x05), 31_003),
+        line("the pods are connected elsewhere")
+    );
+}
+
 #[test]
 fn a_manual_disconnect_holds_until_the_case() {
     let (mut policy, mut state) = listening();

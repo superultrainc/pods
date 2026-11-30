@@ -430,6 +430,7 @@ fn the_notification_request_is_repeated_once_without_a_battery_report() {
     let third = device.pods.wait_heard(&request, 3, NO_THIRD_FOR);
     assert!(third.is_err(), "a third request: {third:?}");
     assert!(connected(&rig.status()));
+    rig.wait_logged("link: notifications asked again, still missing: battery report");
     rig.finish();
 }
 

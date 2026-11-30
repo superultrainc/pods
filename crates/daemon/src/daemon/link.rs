@@ -22,14 +22,16 @@ use pods_core::policy::audio::{AudioFact, AudioRequest, server_after};
 use pods_core::policy::notices::Notice;
 use pods_core::policy::{
     DictationFact, DictationRequest, Effect, Era, Fact, MicFact, MonitorFact, PlayerOwner, Policy,
-    Sighting, SleepEdge, UplinkRequest,
+    Sighting, SleepEdge, UplinkRequest, WORN_NO_CONNECT_LINE,
 };
 use pods_core::prefs::Prefs;
 use pods_core::state::{MicCounts, MicSpan, State};
 use pods_mic::{Counters, Resync};
 use pods_proto::addr::BdAddr;
 use pods_proto::doap::{doap_mode_off, doap_mode_on};
+use pods_proto::ear::EarReport;
 use pods_proto::model::Model;
+use pods_proto::packets::REQUEST_NOTIFICATIONS;
 use pods_proto::uplink::UplinkPacket;
 use pods_sys::l2cap::{Channel, ChannelError};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -442,12 +444,23 @@ impl Driver {
     fn step(&mut self, event: Event<'_>) {
         let before = self.machine.phase();
         let last = self.hub.state();
-        // BlueZ gives no reason, so an unrequested drop holds reconnects if the buds were worn at link loss.
-        let external_disconnect = matches!(event, Event::DeviceDown(device)
-            if self.machine.unrequested_down_while_worn(device, &last));
-        let mut next = last.clone();
         let now = self.started.elapsed();
+        // BlueZ gives no reason, so an unrequested drop holds reconnects if the buds were worn at link loss; a suspend is a reason.
+        let external_disconnect = !self.policy.suspended_at(now)
+            && matches!(event, Event::DeviceDown(device)
+                if self.machine.unrequested_down_while_worn(device, &last));
+        let mut next = last.clone();
         let actions = self.machine.step(&mut next, event, now);
+        if matches!(before, Phase::Up { .. })
+            && actions
+                .iter()
+                .any(|action| matches!(action, Action::Send(sdu) if *sdu == REQUEST_NOTIFICATIONS))
+        {
+            log(&format!(
+                "link: notifications asked again, still missing: {}",
+                missing(&next)
+            ));
+        }
         if external_disconnect
             || actions.iter().any(|action| {
                 matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
@@ -509,9 +522,14 @@ impl Driver {
             self.policy.apply(&mut next, &fact);
             None
         };
-        let worn_call = connect
-            .filter(|_| self.exit.is_none())
-            .and_then(|device| self.machine.connect_when_worn(&mut next, device));
+        let connect = connect.filter(|_| self.exit.is_none());
+        let worn_call =
+            connect.and_then(|device| self.machine.connect_when_worn(&mut next, device));
+        if connect.is_some() && worn_call.is_none() {
+            log(&format!(
+                "{WORN_NO_CONNECT_LINE}: the link is busy or BlueZ does not know the device"
+            ));
+        }
         let mut effects = self.policy.step(&next, fact, now);
         if next != last {
             effects.extend(self.policy.step(&next, Fact::Changed, now));
@@ -790,6 +808,22 @@ fn populated(state: &State) -> bool {
     .iter()
     .any(Option::is_some);
     !state.device_name.is_empty() && state.model != Model::Unknown && any_battery
+}
+
+/// What the pods have yet to send, as `battery report, name`; the request goes out again only without a battery report.
+fn missing(state: &State) -> String {
+    let mut missing = vec!["battery report"];
+    let absent = [
+        ("name", state.device_name.is_empty()),
+        ("model number", state.model_number.is_empty()),
+        ("ear", state.ear == EarReport::default()),
+    ];
+    for (name, empty) in absent {
+        if empty {
+            missing.push(name);
+        }
+    }
+    missing.join(", ")
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use super::support::advert::{HEADER, PAYLOAD, keyed, ours};
 use super::support::bluez::monitor::{Advertiser, registration};
 use super::support::bluez::{Call, DeviceMethod};
 use super::support::rig::{Device, Rig, connected, total};
-use super::support::sleep::logged;
+use super::support::sleep::{RESUME_SETTLE, logged, sleep, wake};
 use super::support::{HANG_LIMIT, pause, wait_for, wait_within};
 use super::tests::{
     CASE_AT, LOW_CASE_HEADER, LOW_CASE_PAYLOAD, QUIET, filled, picked, wait_intake,
@@ -90,7 +90,35 @@ fn wear_does_not_connect_a_different_paired_device_after_restart() {
         wear_call(&rig).is_none(),
         "wear must not connect a different paired device"
     );
+    assert_eq!(
+        logged(
+            &mut rig,
+            "link: worn, no connect: the link is busy or BlueZ does not know the device"
+        ),
+        1
+    );
     assert!(rig.stop(HANG_LIMIT).success());
+    rig.finish();
+}
+
+#[test]
+fn a_wear_edge_connects_the_keyed_device_with_a_second_pair_paired() {
+    let mut rig = keyed();
+    let device = wear_pods(&mut rig);
+    let _second = rig.add_pods(Profile::default());
+    rig.start();
+    wait_intake(&rig, "listening");
+    let out = marked_out();
+    let advertiser = rig.bluez().advertise(&out.address, &out.data);
+    rig.wait_status("the out-of-ear advert", |status| {
+        picked(status)["case"]["level"] == 10
+    });
+    advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
+    let connect = wait_for(
+        "BlueZ Connect to the keyed pair after the wear edge",
+        || wear_call(&rig),
+    );
+    assert_eq!(connect.object, device.path.0);
     rig.finish();
 }
 
@@ -432,6 +460,34 @@ fn connects(rig: &Rig) -> usize {
 }
 
 #[test]
+fn a_drop_inside_a_suspend_does_not_hold_the_next_wear_edge() {
+    let mut rig = keyed();
+    let device = wear_pods(&mut rig);
+    rig.start();
+    rig.link_up(&device);
+    rig.wait_filled();
+    assert!(rig.status()["left"]["in_ear"] == true || rig.status()["right"]["in_ear"] == true);
+    sleep(&mut rig);
+    rig.bluez()
+        .set(&device.path, "Connected", OwnedVariant::from(false));
+    rig.wait_entered("grace", 1);
+    wake(&mut rig);
+    // The wake registers the monitor again after its settle, which forgets the wear seen before it.
+    pause(RESUME_SETTLE.saturating_add(QUIET));
+    wait_intake(&rig, "listening");
+    let out = ours(BOTH_OUT_HEADER, PAYLOAD);
+    let advertiser = rig.bluez().advertise(&out.address, &out.data);
+    rig.wait_status("the out-of-ear advert after the wake", |status| {
+        status["right"]["in_ear"] == false
+    });
+    advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
+    wait_for("the wear edge after a drop the suspend caused", || {
+        wear_call(&rig)
+    });
+    rig.finish();
+}
+
+#[test]
 fn an_unworn_disconnect_holds_only_from_the_command() {
     for from_command in [true, false] {
         let mut rig = keyed();
@@ -550,5 +606,6 @@ fn a_second_wear_edge_inside_the_cooldown_does_not_connect() {
     });
     rig.no_dial_for(QUIET);
     assert_eq!(connects(&rig), 1, "the second edge is inside the cooldown");
+    assert_eq!(logged(&mut rig, "link: worn, no connect: cooldown"), 1);
     rig.finish();
 }

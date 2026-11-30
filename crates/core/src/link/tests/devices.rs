@@ -392,6 +392,25 @@ fn a_disconnect_still_holds_the_dial_when_bluez_repeats_that_the_pods_are_connec
 }
 
 #[test]
+fn a_wear_connect_after_a_restart_with_two_paired_pods_dials_the_keyed_one() {
+    let mut sim = Sim::new();
+    sim.feed(Input::Down(0));
+    assert_eq!(
+        sim.machine.connect_when_worn(&mut sim.state, addr(1)),
+        None,
+        "BlueZ does not know device 1 yet"
+    );
+    sim.feed(Input::Down(1));
+    assert_eq!(sim.machine.phase(), Phase::Idle);
+    let worn = sim.machine.connect_when_worn(&mut sim.state, addr(0));
+    assert_eq!(
+        worn.map(|(device, call)| (device, call.action)),
+        Some((addr(0), DeviceAction::Connect)),
+        "the keys name device 0, and BlueZ knows it"
+    );
+}
+
+#[test]
 fn a_wear_connect_dials_only_the_tracked_device() {
     let mut sim = up_named();
     sim.feed(Input::Down(0));
