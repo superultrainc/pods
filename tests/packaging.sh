@@ -944,8 +944,9 @@ printf '[Service]\nExecStart=/usr/bin/true\n' > "$fixture/separately-managed.ser
 ln -s -- "$fixture/separately-managed.service" "$unit"
 # An install would replace the other tool's unit link with a plain file.
 home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
 expect_error "another tool manages podsd.service at $unit" "$install" --binary "$fixture/pods-good"
-[[ $(home_snapshot) == "$home_before" && -L $unit ]]
+[[ $(home_snapshot) == "$home_before" && -L $unit && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
 touch "$XDG_RUNTIME_DIR/pods.sock"
 before=$(grep -c '^systemctl ' "$TEST_COMMANDS")
 "$uninstall" --keep-keys > result.log 2>&1
@@ -968,10 +969,10 @@ printf '%s\n' 'Testing that uninstall stops its own daemon beside a linked lower
 mkdir -p -- "${shadow%/*}"
 ln -s -- "$fixture/separately-managed.service" "$shadow"
 home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
 # An install would delete the other tool's lower priority unit link.
 expect_error "another tool manages podsd.service at $shadow" "$install" --binary "$fixture/pods-good"
-[[ $(home_snapshot) == "$home_before" && -L $shadow ]]
-commands_before=$(wc -l < "$TEST_COMMANDS")
+[[ $(home_snapshot) == "$home_before" && -L $shadow && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
 expect_error "refusing to purge Pods data while another tool manages podsd.service at $shadow" "$uninstall" --purge
 [[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
 touch "$XDG_RUNTIME_DIR/pods.sock"
