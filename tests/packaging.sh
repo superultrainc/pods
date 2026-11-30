@@ -935,9 +935,9 @@ IFS=: read -ra host_dirs <<< "${PATH#"$fixture/stubs:"}"
 for dir in "${host_dirs[@]}"; do
     [[ $dir == /?* ]] || continue
     for program in "$dir"/*; do
-        name=${program##*/}
-        if [[ $name != omarchy && -f $program && -x $program && ! -e no-omarchy/$name ]]; then
-            ln -s -- "$program" "no-omarchy/$name"
+        program_name=${program##*/}
+        if [[ $program_name != omarchy && -f $program && -x $program && ! -e no-omarchy/$program_name ]]; then
+            ln -s -- "$program" "no-omarchy/$program_name"
         fi
     done
 done
