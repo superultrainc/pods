@@ -86,7 +86,7 @@ own IPC verbs instead.
 
 # The mark
 
-The bar icon is drawn from primitives rather than shipped as an SVG, because a
+The bar icon is drawn as QML `PathSvg` outlines rather than shipped as an SVG file, because a
 two-stem earbud silhouette loses its stems to rasterisation at bar size. The
 selected listening mode is marked with `nf-md-check` U+F012C, which was measured
 rendering correctly, unlike the earbuds codepoints. See

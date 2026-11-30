@@ -703,6 +703,26 @@ fn a_daemon_that_accepts_but_never_replies_times_out() {
     held.join().unwrap();
 }
 
+#[test]
+fn an_action_the_daemon_does_not_list_is_answered_with_the_actions_it_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let message = CommandError::BadRequest.message();
+    let reply = format!(
+        "{{\"id\":1,\"ok\":false,\"error\":{{\"code\":\"bad_request\",\"message\":\"{message}\"}}}}\n"
+    );
+    let (socket, daemon) = stub(dir.path(), reply.into_bytes());
+    let mut err = Vec::new();
+    assert_eq!(act("conect", &socket, &mut err), ExitCode::FAILURE);
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        format!("{message}\nActions: connect, disconnect, forget\n")
+    );
+    assert_eq!(
+        daemon.join().unwrap(),
+        request("do", &[("action", "conect")]).into_bytes()
+    );
+}
+
 proptest! {
     #[test]
     fn any_reply_bytes_meet_the_reply_rule(line in proptest::collection::vec(any::<u8>(), 0..ANY_LINE_BYTES)) {

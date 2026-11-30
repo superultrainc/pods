@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use pods_core::command::CommandError;
 use pods_core::settings;
+use pods_core::state::MicCode;
 
 use super::{API_DOCUMENT, INTROSPECTED};
 
@@ -117,5 +118,55 @@ fn every_set_method_names_a_setting_key_and_no_other_method_does() {
             let refusal = settings::setting(key, "").err();
             assert_ne!(refusal, Some(CommandError::UnknownKey), "{row:?}");
         }
+    }
+}
+
+/// Every `MicCode`; the match below stops compiling when a variant is added and not listed here.
+const MIC_CODES: [MicCode; 13] = [
+    MicCode::Off,
+    MicCode::Idle,
+    MicCode::NotWorn,
+    MicCode::Unsupported,
+    MicCode::Starting,
+    MicCode::Live,
+    MicCode::Stopping,
+    MicCode::Blocked,
+    MicCode::Failed,
+    MicCode::Ready,
+    MicCode::Recording,
+    MicCode::NoAudioServer,
+    MicCode::LibraryError,
+];
+
+#[test]
+fn the_mic_row_names_every_word_the_mic_property_can_carry() {
+    for code in MIC_CODES {
+        match code {
+            MicCode::Off
+            | MicCode::Idle
+            | MicCode::NotWorn
+            | MicCode::Unsupported
+            | MicCode::Starting
+            | MicCode::Live
+            | MicCode::Stopping
+            | MicCode::Blocked
+            | MicCode::Failed
+            | MicCode::Ready
+            | MicCode::Recording
+            | MicCode::NoAudioServer
+            | MicCode::LibraryError => {}
+        }
+    }
+    let rows = table("## Properties");
+    let row = rows
+        .iter()
+        .find(|row| row.first().map(String::as_str) == Some("Mic"))
+        .expect("docs/dbus-api.md has a `Mic` row");
+    let description = row.last().expect("the `Mic` row has cells");
+    let words: Vec<&str> = description
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .collect();
+    for code in MIC_CODES {
+        assert!(words.contains(&code.word()), "the `Mic` row omits `{}`", code.word());
     }
 }

@@ -26,6 +26,9 @@ const LINE_WITH_NEWLINE_BYTES: usize = MAX_REPLY_BYTES + 1;
 /// The `result` a reply to `set` or `do` carries when the daemon took the command.
 const RESULTS: [Result<&str, CommandError>; 2] = [Outcome::Sent.name(), Outcome::Confirmed.name()];
 
+/// The actions `do` takes, as its help names them, printed after the daemon refuses any other.
+const ACTIONS_LINE: &str = "Actions: connect, disconnect, forget\n";
+
 #[derive(Debug)]
 enum Failure {
     NoDaemon,
@@ -103,6 +106,14 @@ pub(crate) fn act(action: &str, socket: &Path, err: &mut dyn Write) -> ExitCode 
     let request = request("do", &[("action", action)]);
     match open(socket, &request).and_then(|(_, reply)| result_reply(&reply)) {
         Ok(()) => ExitCode::SUCCESS,
+        // The request is well formed, so `bad_request` here means an action the daemon does not list.
+        Err(Failure::Refused {
+            error: Some(CommandError::BadRequest),
+            message,
+        }) => {
+            emit(err, format!("{message}\n{ACTIONS_LINE}").as_bytes());
+            ExitCode::FAILURE
+        }
         Err(failure) => report(failure, "do", socket, err),
     }
 }

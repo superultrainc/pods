@@ -410,6 +410,10 @@ The connection stays open after any error reply.
   number and gets no such line.
 - When no daemon answers, each prints `Could not connect to the pods daemon at
   <socket> (is it running?)` on stderr and exits 69 (`EX_UNAVAILABLE`).
+- When a daemon takes the connection but sends no reply within a second, each
+  prints `Timed out waiting for a reply to <command>` on stderr and exits 1.
+  With `XDG_RUNTIME_DIR` unset, each prints `XDG_RUNTIME_DIR is unset; cannot
+  locate the daemon socket` and exits 1.
 - Each reads lines from the daemon of at most 65536 bytes, newline excluded,
   and takes only the shapes given above: a reply with the request's `id` and
   `ok` true carrying the `state` or `result` its `op` gets; a refusal with `ok`
