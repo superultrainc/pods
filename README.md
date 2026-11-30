@@ -1,4 +1,9 @@
-<h1 align="center">Pods</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.jpg">
+    <img src="docs/banner-light.jpg" alt="Superwhisper Pods" width="100%">
+  </picture>
+</p>
 
 <p align="center"><b>AirPods on Linux, tuned for dictation by Superwhisper.</b></p>
 
