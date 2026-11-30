@@ -248,9 +248,10 @@ fn the_protocol_document_names_every_key_value_and_action() {
     let (_, do_section) = PROTOCOL_DOCUMENT
         .split_once("\n### `do`\n")
         .expect("docs/protocol-1.md has no do section");
-    let mut do_lines = do_section.lines().take_while(|line| !line.starts_with('#'));
+    let do_lines = do_section.lines().take_while(|line| !line.starts_with('#'));
     // Sample input: Asks for one action, named by `action`: `connect`, `disconnect` or `forget`.
     let names = do_lines
+        .clone()
         .find_map(|line| line.strip_prefix("Asks for one action, named by `action`: "))
         .and_then(|line| line.strip_suffix('.'))
         .expect("docs/protocol-1.md has no line naming the actions");
@@ -264,10 +265,18 @@ fn the_protocol_document_names_every_key_value_and_action() {
         })
         .collect();
     assert_eq!(listed.as_slice(), ACTIONS.as_slice());
-    // Sample input: - `connect` replies `confirmed` when the link is already up.
+    // Sample input: - `connect` replies `confirmed` when the link is already up. When BlueZ holds
     let described: Vec<_> = do_lines
-        .filter_map(|line| line.strip_prefix("- `"))
-        .filter_map(|line| line.split_once('`').map(|(name, _)| name))
+        .filter_map(|line| line.trim_start().split_once(char::is_whitespace))
+        .filter(|(marker, _)| matches!(*marker, "-" | "+" | "*"))
+        .map(|(_, bullet)| {
+            bullet
+                .trim_start()
+                .strip_prefix('`')
+                .and_then(|bullet| bullet.split_once('`'))
+                .map(|(name, _)| name)
+                .expect("the action bullet must start with an inline code name")
+        })
         .collect();
     assert_eq!(described.as_slice(), ACTIONS.as_slice());
 
