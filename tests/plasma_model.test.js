@@ -267,6 +267,7 @@ Deno.test("a change to one control is never lost to a change to another", () => 
   assertEq([root.pending.conversationalAwareness, root.queued.map(entry => entry.field), started.at(-1)],
     [true, ["conversationalAwareness"], prefix + "set ear_detection off"],
     "a refusal keeps the hold of a newer change to the same control")
+  assertEq(root.pending.oneBudANC, true, "the refusal keeps the other control's hold")
 })
 
 Deno.test("errors delegate to Model.js and inline messages escape markup", () => {
