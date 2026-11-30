@@ -70,7 +70,23 @@ fn least_lag(
 }
 
 #[test]
+#[expect(
+    clippy::print_stderr,
+    reason = "nextest captures the evidence for the retry"
+)]
 fn stalled_reader_keeps_the_quiet_opening_word() {
+    const MAX_ATTEMPTS: usize = 2;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let Some(detail) = stalled_reader_rig_miss() else {
+            return;
+        };
+        assert!(attempt < MAX_ATTEMPTS, "attempt {attempt}: {detail}");
+        eprintln!("attempt {attempt}: {detail}; retrying on a fresh fixture");
+    }
+}
+
+/// Runs the case once, and gives the rig miss instead of a verdict when the graph paused after the quiet onset could reach the reader.
+fn stalled_reader_rig_miss() -> Option<String> {
     const LEADING: u32 = 10;
     const QUIET: u32 = 2;
     const BURST: u32 = 2;
@@ -93,6 +109,7 @@ fn stalled_reader_keeps_the_quiet_opening_word() {
     let recorder = fixture.capture();
     let mode = mode_set_at(&fixture);
     fixture.start(1);
+    let mut paused_late = None;
     fixture.server.while_driver_paused(
         || {
             pause_until(mode, RELEASE);
@@ -102,10 +119,10 @@ fn stalled_reader_keeps_the_quiet_opening_word() {
         },
         || {
             let paused_at = mode.elapsed();
-            assert!(
-                paused_at <= PAUSE_AT + FRAME,
-                "PipeWire pause finished at {paused_at:?}, after the quiet onset could reach the reader"
-            );
+            if paused_at > PAUSE_AT.saturating_add(FRAME) {
+                paused_late = Some(paused_at);
+                return;
+            }
             // Allow the graph's last in-flight cycle to reach the recorder before checking the stall.
             pause(FRAME);
             let frames = recorder.frames_on_disk();
@@ -128,14 +145,22 @@ fn stalled_reader_keeps_the_quiet_opening_word() {
     let samples = recorder.finish();
     fixture.stopped(1);
     fixture.no_uplink();
+    if let Some(paused_at) = paused_late {
+        fixture.finish();
+        return Some(format!(
+            "the rig missed its timing, so this run cannot judge the daemon: the PipeWire pause finished at {paused_at:?}, after the quiet onset could reach the reader"
+        ));
+    }
     let marks = dictation_marks(&samples);
-    let mark = marks
-        .iter()
-        .max_by_key(|mark| mark.len())
-        .expect("no opening word recorded")
-        .start;
-    let quiet_end = mark.checked_sub(frames(MARK_GUARD)).unwrap();
-    let quiet_start = quiet_end.checked_sub(frames(CHECK_QUIET)).unwrap();
+    let Some(mark) = marks.iter().max_by_key(|mark| mark.len()) else {
+        panic!("no opening word recorded");
+    };
+    let Some(quiet_end) = mark.start.checked_sub(frames(MARK_GUARD)) else {
+        panic!("the opening word began inside its guard, {marks:?}");
+    };
+    let Some(quiet_start) = quiet_end.checked_sub(frames(CHECK_QUIET)) else {
+        panic!("the opening word began before the quiet frame, {marks:?}");
+    };
     let quiet = &samples[quiet_start..quiet_end];
     let level = rms_dbfs(
         quiet
@@ -153,6 +178,7 @@ fn stalled_reader_keeps_the_quiet_opening_word() {
     );
     assert_marks(&samples, 1, MARK_LENGTH, (0, None));
     fixture.finish();
+    None
 }
 
 #[test]
@@ -161,7 +187,8 @@ fn stalled_reader_keeps_the_quiet_opening_word() {
     reason = "nextest captures the evidence for the retry"
 )]
 fn late_anchor_keeps_the_last_word_at_the_tail_deadline() {
-    const MAX_ATTEMPTS: usize = 2;
+    // A 4 vCPU runner missed the rig twice in a row, 62 ms and then 14 ms behind.
+    const MAX_ATTEMPTS: usize = 3;
     for attempt in 1..=MAX_ATTEMPTS {
         let Some(detail) = late_anchor_rig_miss() else {
             return;
