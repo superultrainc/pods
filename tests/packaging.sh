@@ -251,6 +251,7 @@ grep -Fq "\"Version\": \"$repo_version\"" "$bundled_plasma/metadata.json"
 # The Omarchy plugin manager shows this version, and no other check reads it.
 grep -Fq "\"version\": \"$repo_version\"" "$root/manifest.json"
 # The Nix package repeats the bundle's GNOME extension file list, and no CI job builds the flake.
+# Sample input: "$source/$extension"/{extension.js,quickSettings.js,shared.js,metadata.json,stylesheet.css} in common.sh.
 gnome_files=$(grep -o '/{extension\.js[^}]*}' "$root/packaging/common.sh")
 grep -Fq -- "$gnome_files" "$root/packaging/nix/package.nix"
 bad_bundle="$fixture/corrupt/$name"
@@ -641,6 +642,7 @@ expect_error 'Omarchy could not enable superwhisper.pods' "$install" --binary "$
 [[ ! -f $XDG_RUNTIME_DIR/podsd.service.active && ! -f $XDG_RUNTIME_DIR/podsd.service.enabled ]]
 [[ ! -e $plugin/superwhisper.pods && -f $plugin/io.github.thisisgm.omapods/manifest.json ]]
 # The daemon chose no tray while the widget link was there, so it must stop or restart once the link is gone.
+# Sample input: 412:omarchy plugin enable superwhisper.pods, a line number and a logged command from grep -n.
 last_enable=$(grep -nFx 'omarchy plugin enable superwhisper.pods' "$TEST_COMMANDS" | tail -n 1 | cut -d : -f 1)
 last_service=$(grep -nEx 'systemctl --user (restart|stop) podsd.service' "$TEST_COMMANDS" | tail -n 1 | cut -d : -f 1)
 ((last_service > last_enable))
@@ -652,7 +654,12 @@ legacy_unit="$(dirname -- "$shadow")/librepods.service"
 printf 'ExecStart=%%h/.local/bin/librepods daemon\n' > "$legacy_unit"
 printf 'old binary\n' > "$HOME/.local/bin/librepods"
 touch "$XDG_RUNTIME_DIR/librepods.service.enabled" "$XDG_RUNTIME_DIR/librepods.service.active"
+run_start=$(wc -l < "$TEST_COMMANDS")
 expect_error 'Omarchy could not enable superwhisper.pods' "$install" --binary "$fixture/pods-good"
+# This failed install must have stopped librepods itself and then started it again.
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+grep -Fqx 'systemctl --user disable --now librepods.service' <<< "$run_commands"
+grep -Fqx 'systemctl --user start librepods.service' <<< "$run_commands"
 [[ -f $legacy_unit && -f $HOME/.local/bin/librepods && ! -e $app/current ]]
 [[ -f $XDG_RUNTIME_DIR/librepods.service.enabled && -f $XDG_RUNTIME_DIR/librepods.service.active ]]
 remove_fixture_file "$legacy_unit"
@@ -903,11 +910,10 @@ printf '%s\n' 'Testing that uninstall leaves a separately managed daemon alone'
 printf '[Service]\nExecStart=/usr/bin/true\n' > "$fixture/separately-managed.service"
 ln -s -- "$fixture/separately-managed.service" "$unit"
 touch "$XDG_RUNTIME_DIR/pods.sock"
-writes='^systemctl --user (disable|stop|daemon-reload)( |$)'
-before=$(grep -Ec -- "$writes" "$TEST_COMMANDS")
+before=$(grep -c '^systemctl ' "$TEST_COMMANDS")
 "$uninstall" --keep-keys > result.log 2>&1
 [[ -L $unit && -e $XDG_RUNTIME_DIR/pods.sock ]]
-[[ $(grep -Ec -- "$writes" "$TEST_COMMANDS") == "$before" ]]
+[[ $(grep -c '^systemctl ' "$TEST_COMMANDS") == "$before" ]]
 grep -Fq "leaving $unit and podsd.service alone" result.log
 remove_fixture_file "$unit"
 remove_fixture_file "$XDG_RUNTIME_DIR/pods.sock"
@@ -923,8 +929,20 @@ grep -Fq 'no Bluetooth adapter' result.log
 "$uninstall"
 
 printf '%s\n' 'Testing that only Omarchy hears about the Omarchy package'
+# An omarchy on the host must not answer here, so this run sees every host program except omarchy.
+mkdir -- no-omarchy
+IFS=: read -ra host_dirs <<< "${PATH#"$fixture/stubs:"}"
+for dir in "${host_dirs[@]}"; do
+    [[ $dir == /?* ]] || continue
+    for program in "$dir"/*; do
+        name=${program##*/}
+        if [[ $name != omarchy && -f $program && -x $program && ! -e no-omarchy/$name ]]; then
+            ln -s -- "$program" "no-omarchy/$name"
+        fi
+    done
+done
 mv -- stubs/omarchy stubs/omarchy.off
-"$install" --binary "$fixture/pods-good" > result.log 2>&1
+PATH="$fixture/stubs:$fixture/no-omarchy" "$install" --binary "$fixture/pods-good" > result.log 2>&1
 mv -- stubs/omarchy.off stubs/omarchy
 if grep -Fq 'omarchy pkg add pods' result.log; then exit 1; fi
 "$uninstall"
