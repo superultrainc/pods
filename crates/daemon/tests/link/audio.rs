@@ -249,9 +249,9 @@ fn nothing_is_asked_while_a_disconnect_waits_for_bluez() {
 
 #[test]
 fn nothing_is_asked_after_a_disconnect_bluez_refused() {
-    let (rig, device, _audio) = rig_without_card(Profile::default());
+    let (rig, device, audio) = rig_without_card(Profile::default());
     link(&rig, &device);
-    rig.wait_audio_server("up");
+    wait_card_read(&rig, &audio);
     rig.bluez().fail_calls(true);
     let output = rig.client(&["do", "disconnect"]);
     assert!(output.status.success(), "pods do disconnect: {output:?}");
@@ -260,8 +260,11 @@ fn nothing_is_asked_after_a_disconnect_bluez_refused() {
     });
     rig.bluez().fail_calls(false);
     pause(PAST_GRACE);
+    rig.wait_queued_inputs_applied();
     assert_eq!(rig.bluez().calls(), [device.call(DeviceMethod::Disconnect)]);
-    assert_eq!(rig.status()["connected"], true);
+    let status = rig.status();
+    assert_eq!(status["connect_calls_total"], 0);
+    assert_eq!(status["connected"], true);
     rig.finish();
 }
 
