@@ -407,7 +407,8 @@ The connection stays open after any error reply.
   exit 0 on success, or print the error message on stderr and exit 1. After
   `bad_value`, `set` also prints `Values:` and the words the key takes, as
   `Values: off, one, both` for `ear_detection`; `adaptive_level` takes a
-  number and gets no such line.
+  number and gets no such line. After `bad_request`, `do` also prints
+  `Actions: connect, disconnect, forget`.
 - When no daemon answers, each prints `Could not connect to the pods daemon at
   <socket> (is it running?)` on stderr and exits 69 (`EX_UNAVAILABLE`).
 - When a daemon takes the connection but sends no reply within a second, each

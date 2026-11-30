@@ -205,7 +205,7 @@ fn set_exit_codes_and_messages() {
         (
             &["do", "reopen"],
             1,
-            "The daemon could not read the request.\n",
+            "The daemon could not read the request.\nActions: connect, disconnect, forget\n",
         ),
     ] {
         let out = session.run_client(client, args);
