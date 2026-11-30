@@ -254,8 +254,10 @@ rollback() {
 
 cleanup() {
     local result=$?
-    # A second interrupt, or a message to a reader that went away, must not end the rollback half way.
-    trap : INT TERM PIPE
+    # Ignored rather than trapped, so a second Ctrl-C to the whole group cannot end a restore command either.
+    trap '' INT TERM
+    # A message to a reader that went away must not end the rollback half way.
+    trap : PIPE
     set +e
     if ((changed)); then rollback; fi
     if [[ $scratch == "$app"/.install.* ]]; then rm -rf -- "$scratch"; fi

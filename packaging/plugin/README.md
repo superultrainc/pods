@@ -11,7 +11,8 @@ your changes back through the `pods` client.
   are at 20 percent or below and not charging.
 - The mark hides when no AirPods are connected and no battery reading is coming
   in. Its tooltip names the device, the levels and the listening mode.
-- Optionally, the lowest battery percentage beside the mark.
+- Optionally, on a horizontal bar, the lower bud's or the headphones' battery
+  percentage beside the mark.
 - Left click opens or closes the panel. Right click steps to the next listening mode.
 - The panel shows the battery of each bud and the case, with the lid state, or
   of the headphones. Below that come the listening modes this model has, the
@@ -25,7 +26,7 @@ your changes back through the `pods` client.
 | --- | --- |
 | `j`/`k` or Up and Down | Move between rows |
 | `h`/`l` or Left and Right on Adaptive noise | Change the level in steps of 5 percent |
-| Enter or Space | Activate the row; on Ear detection, open its choices |
+| Enter or Space | Choose a listening mode or ear detection choice, turn a switch on or off, or open and close Ear detection |
 | Esc | Close the panel |
 | Tab | Move to the neighbouring panel |
 | `r` | Read the daemon's status again |

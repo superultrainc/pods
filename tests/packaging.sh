@@ -1293,6 +1293,30 @@ mv -f -- stubs/omarchy.orig stubs/omarchy
 remove_fixture_file "$XDG_RUNTIME_DIR/reader-gone"
 "$uninstall"
 
+printf '%s\n' 'Testing that a second interrupt does not end a restore step of the rollback'
+"$install" --binary "$fixture/pods-good"
+cp -- stubs/systemctl stubs/systemctl.orig
+cat > stubs/systemctl <<STUB
+#!/bin/sh
+# The rollback's restart of the old daemon gets TERM first, as every process in the group does on a second Ctrl-C.
+if [ "\$*" = '--user restart podsd.service' ] && [ "\$(readlink "\$XDG_DATA_HOME/pods/app/current")" = $version ]; then
+    kill -TERM \$\$
+    touch "\$XDG_RUNTIME_DIR/restart-survived"
+fi
+exec "$fixture/stubs/systemctl.orig" "\$@"
+STUB
+chmod 0755 -- stubs/systemctl
+rollback_status=0
+"$failed/install.sh" > result.log 2>&1 || rollback_status=$?
+mv -f -- stubs/systemctl.orig stubs/systemctl
+grep -Fq 'failed health check' result.log
+[[ $rollback_status == 1 && -f $XDG_RUNTIME_DIR/restart-survived ]]
+# The restart ran to its end, so the old daemon is running again on the old version.
+[[ $(tail -n 1 "$TEST_COMMANDS") == "$version" && -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+[[ $(readlink -- "$app/current") == "$version" && ! -e $app/$upgrade ]]
+remove_fixture_file "$XDG_RUNTIME_DIR/restart-survived"
+"$uninstall"
+
 printf '%s\n' 'Testing the BlueZ hint when BlueZ does not answer'
 cp -- stubs/busctl stubs/busctl.orig
 printf '#!/bin/sh\nexit 1\n' > stubs/busctl
