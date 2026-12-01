@@ -109,11 +109,12 @@ the case or both buds out for at least 10 seconds.
 While the control link is up and a bud is worn, the daemon also asks BlueZ to
 connect the linked device once when the audio server has listed no card for it
 for 8 seconds without a break, to request any audio profiles BlueZ left out.
-It asks at most once per link, never after a `Disconnect` command on that link
-or once BlueZ reports the device disconnected, and not while the audio server
-is down or its card list is unread. If no bud is worn when the 8 seconds end,
-it can ask when a bud is worn and the card is still missing. The call counts
-in `connect_calls_total`, and a failure or a call not made in
+It asks at most once per link, never after a `Disconnect` command sent once the
+link is up, or sent during its handshake and still pending when it comes up, or
+once BlueZ reports the device disconnected, and not while the audio server is
+down or its card list is unread. If no bud is worn when the 8 seconds end, it
+can ask when a bud is worn and the card is still missing. The call counts in
+`connect_calls_total`, and a failure or a call not made in
 `connect_failures_total`.
 
 ## Errors
