@@ -174,3 +174,22 @@ printf 'prefs\n' > "$fixture/outside-config/pods/prefs.json"
 env XDG_CONFIG_HOME="$fixture/outside-config" "$uninstall" --purge > result.log 2>&1
 [[ -f $fixture/outside-config/pods/prefs.json ]]
 remove_fixture_tree "$fixture/outside-config"
+
+printf '%s\n' 'Testing that PATH cleanup needs no cmp and keeps files with extra newlines or NULs'
+remove_fixture_file "$XDG_CONFIG_HOME/fish/conf.d/pods.fish"
+"$install" --binary "$fixture/pods-good"
+mkdir -- no-cmp
+printf '#!/bin/sh\nprintf "cmp was called\\n" >&2\nexit 127\n' > no-cmp/cmp
+chmod 0755 -- no-cmp/cmp
+printf '\n' >> "$XDG_CONFIG_HOME/environment.d/60-pods-path.conf"
+printf '\0' >> "$XDG_CONFIG_HOME/fish/conf.d/pods.fish"
+PATH="$fixture/no-cmp:$PATH" "$uninstall" > result.log 2>&1
+if grep -Fq 'cmp was called' result.log; then exit 1; fi
+[[ -f $XDG_CONFIG_HOME/environment.d/60-pods-path.conf && -f $XDG_CONFIG_HOME/fish/conf.d/pods.fish ]]
+if grep -Fqx -- "$marker" "$HOME/.bashrc"; then exit 1; fi
+remove_fixture_file "$XDG_CONFIG_HOME/environment.d/60-pods-path.conf"
+remove_fixture_file "$XDG_CONFIG_HOME/fish/conf.d/pods.fish"
+"$install" --binary "$fixture/pods-good"
+PATH="$fixture/no-cmp:$PATH" "$uninstall" > result.log 2>&1
+if grep -Fq 'cmp was called' result.log; then exit 1; fi
+[[ ! -e $XDG_CONFIG_HOME/environment.d/60-pods-path.conf && ! -e $XDG_CONFIG_HOME/fish/conf.d/pods.fish ]]
