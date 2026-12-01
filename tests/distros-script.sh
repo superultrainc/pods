@@ -25,9 +25,13 @@ close_line="          '"
 # apt-get exits 100 on any error of its own.
 apt_error=100
 pull_error=125
-strict_update='apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::By-Hash=no update'
+strict_update='apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=15 update'
 install_prefix='apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install '
 check_command='setpriv --reuid=10001 --regid=10001 --clear-groups bash /workspace/tests/packaging.sh --check-distro'
+x86_mirror_1='http://azure.archive.ubuntu.com/ubuntu/'
+x86_mirror_2='http://archive.ubuntu.com/ubuntu/'
+arm_mirror_1='http://ports.ubuntu.com/ubuntu-ports/'
+arm_mirror_2='http://mirror.leaseweb.net/ubuntu-ports/'
 
 fail() {
     printf 'distros-script test: %s\n' "$*" >&2
@@ -93,13 +97,43 @@ container_script() {
 
 # Runs the container script from the fixture, so the relative stubs entry on PATH holds whatever TMPDIR is named; sets $status and $ran.
 run_script() {
-    local manager=$1 update_status=$2 install_status=$3
+    local manager=$1 update_fails=$2 install_status=$3 sources_path=$4
     : > commands.log
+    : > update-count
     status=0
-    MANAGER=$manager STUB_UPDATE_STATUS=$update_status STUB_INSTALL_STATUS=$install_status \
-        TEST_COMMANDS=$fixture/commands.log PATH="./stubs:$PATH" \
+    MANAGER=$manager UBUNTU_SOURCES=$sources_path STUB_UPDATE_FAILS=$update_fails \
+        STUB_UPDATE_ERROR=$apt_error STUB_INSTALL_STATUS=$install_status \
+        TEST_COMMANDS=$fixture/commands.log TEST_UPDATE_COUNT=$fixture/update-count PATH="./stubs:$PATH" \
         bash -euc "$(< container.sh)" > step.log 2>&1 || status=$?
     mapfile -t ran < commands.log
+}
+
+write_ubuntu_sources() {
+    local path=$1 main_uri=$2 security_uri=$3
+    cat > "$path" <<SOURCES
+## URIs: A URL to the repository
+Types: deb
+URIs: $main_uri
+Suites: noble noble-updates noble-backports
+Components: main universe restricted multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: $security_uri
+Suites: noble-security
+Components: main universe restricted multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+SOURCES
+}
+
+check_ubuntu_sources() {
+    local path=$1 expected_uri=$2
+    local signed_count uri_count
+    grep -Fq '## URIs: A URL to the repository' "$path" || fail "comment line was altered in $path"
+    signed_count=$(grep -Fc 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' "$path" || true)
+    [[ $signed_count -eq 2 ]] || fail "expected 2 Signed-By lines in $path, got $signed_count"
+    uri_count=$(grep -Fc "URIs: $expected_uri" "$path" || true)
+    [[ $uri_count -eq 2 ]] || fail "expected 2 URIs lines set to $expected_uri in $path, got $uri_count"
 }
 
 # Runs the outer packaging step with stub docker and sleep; sets $status and $ran.
@@ -120,14 +154,31 @@ cd -- "$fixture"
 step_script > step.sh || fail "could not read the packaging step from $workflow"
 container_script > container.sh || fail "could not read the container script from $workflow"
 grep -Fq 'exec setpriv' container.sh || fail "could not read the container script from $workflow"
-grep -Fq 'mirror+file:/etc/apt/mirrors.txt' container.sh || fail "container script does not configure apt mirror+file"
+! grep -Fq 'mirror+file' container.sh || fail 'container script must not use apt mirror+file'
+! grep -Fq '/etc/apt/mirrors.txt' container.sh || fail 'container script must not write /etc/apt/mirrors.txt'
+! grep -Fq 'By-Hash' container.sh || fail 'container script must not alter Acquire::By-Hash'
 mkdir -- stubs
 cat > stubs/apt-get <<'STUB'
 #!/usr/bin/env bash
+if [[ -n ${UBUNTU_SOURCES:-} && -f $UBUNTU_SOURCES ]]; then
+    while IFS= read -r line; do
+        if [[ $line == 'URIs: '* ]]; then
+            printf 'uri %s\n' "${line#URIs: }" >> "$TEST_COMMANDS"
+        fi
+    done < "$UBUNTU_SOURCES"
+fi
 printf 'apt-get%s\n' "$(printf ' %q' "$@")" >> "$TEST_COMMANDS"
 for argument in "$@"; do
     case $argument in
-        update) exit "$STUB_UPDATE_STATUS" ;;
+        update)
+            count=$(< "$TEST_UPDATE_COUNT")
+            count=$(( ${count:-0} + 1 ))
+            printf '%s\n' "$count" > "$TEST_UPDATE_COUNT"
+            if (( count <= STUB_UPDATE_FAILS )); then
+                exit "$STUB_UPDATE_ERROR"
+            fi
+            exit 0
+            ;;
         install) exit "$STUB_INSTALL_STATUS" ;;
     esac
 done
@@ -157,23 +208,74 @@ printf 'sleep %s\n' "$*" >> "$TEST_COMMANDS"
 STUB
 chmod 0755 -- stubs/apt-get stubs/setpriv stubs/docker stubs/sleep
 
-printf '%s\n' 'Testing an apt update that cannot fetch an index'
-run_script apt "$apt_error" 0
+absent_sources=$fixture/absent.sources
+ubuntu_sources=$fixture/ubuntu.sources
+
+printf '%s\n' 'Testing a non-Ubuntu apt update that cannot fetch an index'
+run_script apt 1 0 "$absent_sources"
 [[ $status -eq $apt_error ]] || fail "the script ended with $status, not the update's $apt_error"
 [[ ${#ran[@]} -eq 1 ]] || fail 'the script ran on after the failed update'
 [[ ${ran[0]} == "$strict_update" ]] || fail "the update ran as '${ran[0]}', not '$strict_update'"
 
-printf '%s\n' 'Testing an apt install that fails'
-run_script apt 0 "$apt_error"
+printf '%s\n' 'Testing a non-Ubuntu apt install that fails'
+run_script apt 0 "$apt_error" "$absent_sources"
 [[ $status -eq $apt_error ]] || fail "the script ended with $status, not the install's $apt_error"
 [[ ${#ran[@]} -eq 2 && ${ran[1]} == "$install_prefix"* ]] || fail "the install ran as '${ran[1]:-}', not '${install_prefix}*'"
 
-printf '%s\n' 'Testing an apt run with nothing wrong'
-run_script apt 0 0
+printf '%s\n' 'Testing a non-Ubuntu apt run with nothing wrong'
+run_script apt 0 0 "$absent_sources"
 [[ $status -eq 0 ]] || fail "the script ended with $status"
 [[ ${#ran[@]} -eq 3 ]] || fail "the script ran ${#ran[@]} commands, not update, install and the packaging check"
 [[ ${ran[0]} == "$strict_update" && ${ran[1]} == "$install_prefix"* ]] || fail 'update and install did not run in that order'
 [[ ${ran[2]} == "$check_command" ]] || fail "the packaging check ran as '${ran[2]}'"
+
+printf '%s\n' 'Testing an x86 Ubuntu run whose first mirror answers'
+write_ubuntu_sources "$ubuntu_sources" 'http://archive.ubuntu.com/ubuntu/' 'http://security.ubuntu.com/ubuntu/'
+run_script apt 0 0 "$ubuntu_sources"
+[[ $status -eq 0 ]] || fail "the script ended with $status"
+[[ ${#ran[@]} -eq 7 ]] || fail "expected 7 logged lines on first-mirror success, got ${#ran[@]}"
+[[ ${ran[0]} == "uri $x86_mirror_1" && ${ran[1]} == "uri $x86_mirror_1" && ${ran[2]} == "$strict_update" ]] || fail 'x86 first mirror update did not match'
+[[ ${ran[3]} == "uri $x86_mirror_1" && ${ran[4]} == "uri $x86_mirror_1" && ${ran[5]} == "$install_prefix"* ]] || fail 'x86 first mirror install did not match'
+[[ ${ran[6]} == "$check_command" ]] || fail "the packaging check ran as '${ran[6]}'"
+check_ubuntu_sources "$ubuntu_sources" "$x86_mirror_1"
+
+printf '%s\n' 'Testing an x86 Ubuntu run that fails over to its second mirror'
+write_ubuntu_sources "$ubuntu_sources" 'http://archive.ubuntu.com/ubuntu/' 'http://security.ubuntu.com/ubuntu/'
+run_script apt 1 0 "$ubuntu_sources"
+[[ $status -eq 0 ]] || fail "the script ended with $status after x86 mirror failover"
+[[ ${#ran[@]} -eq 10 ]] || fail "expected 10 logged lines on x86 failover, got ${#ran[@]}"
+[[ ${ran[0]} == "uri $x86_mirror_1" && ${ran[1]} == "uri $x86_mirror_1" && ${ran[2]} == "$strict_update" ]] || fail 'x86 first mirror attempt did not match'
+[[ ${ran[3]} == "uri $x86_mirror_2" && ${ran[4]} == "uri $x86_mirror_2" && ${ran[5]} == "$strict_update" ]] || fail 'x86 second mirror attempt did not match'
+[[ ${ran[6]} == "uri $x86_mirror_2" && ${ran[7]} == "uri $x86_mirror_2" && ${ran[8]} == "$install_prefix"* ]] || fail 'x86 install did not use the second mirror'
+[[ ${ran[9]} == "$check_command" ]] || fail "the packaging check ran as '${ran[9]}'"
+check_ubuntu_sources "$ubuntu_sources" "$x86_mirror_2"
+
+printf '%s\n' 'Testing an x86 Ubuntu run when both mirrors fail'
+write_ubuntu_sources "$ubuntu_sources" 'http://archive.ubuntu.com/ubuntu/' 'http://security.ubuntu.com/ubuntu/'
+run_script apt 2 0 "$ubuntu_sources"
+[[ $status -eq $apt_error ]] || fail "the script ended with $status, not $apt_error when both x86 mirrors failed"
+[[ ${#ran[@]} -eq 6 ]] || fail "expected 6 logged lines when both x86 mirrors fail, got ${#ran[@]}"
+[[ ${ran[0]} == "uri $x86_mirror_1" && ${ran[1]} == "uri $x86_mirror_1" && ${ran[2]} == "$strict_update" ]] || fail 'x86 first mirror attempt did not match'
+[[ ${ran[3]} == "uri $x86_mirror_2" && ${ran[4]} == "uri $x86_mirror_2" && ${ran[5]} == "$strict_update" ]] || fail 'x86 second mirror attempt did not match'
+
+printf '%s\n' 'Testing an ARM Ubuntu run that fails over to its second mirror'
+write_ubuntu_sources "$ubuntu_sources" 'http://ports.ubuntu.com/ubuntu-ports/' 'http://ports.ubuntu.com/ubuntu-ports/'
+run_script apt 1 0 "$ubuntu_sources"
+[[ $status -eq 0 ]] || fail "the script ended with $status after ARM mirror failover"
+[[ ${#ran[@]} -eq 10 ]] || fail "expected 10 logged lines on ARM failover, got ${#ran[@]}"
+[[ ${ran[0]} == "uri $arm_mirror_1" && ${ran[1]} == "uri $arm_mirror_1" && ${ran[2]} == "$strict_update" ]] || fail 'ARM first mirror attempt did not match'
+[[ ${ran[3]} == "uri $arm_mirror_2" && ${ran[4]} == "uri $arm_mirror_2" && ${ran[5]} == "$strict_update" ]] || fail 'ARM second mirror attempt did not match'
+[[ ${ran[6]} == "uri $arm_mirror_2" && ${ran[7]} == "uri $arm_mirror_2" && ${ran[8]} == "$install_prefix"* ]] || fail 'ARM install did not use the second mirror'
+[[ ${ran[9]} == "$check_command" ]] || fail "the packaging check ran as '${ran[9]}'"
+check_ubuntu_sources "$ubuntu_sources" "$arm_mirror_2"
+
+printf '%s\n' 'Testing an ARM Ubuntu run when both mirrors fail'
+write_ubuntu_sources "$ubuntu_sources" 'http://ports.ubuntu.com/ubuntu-ports/' 'http://ports.ubuntu.com/ubuntu-ports/'
+run_script apt 2 0 "$ubuntu_sources"
+[[ $status -eq $apt_error ]] || fail "the script ended with $status, not $apt_error when both ARM mirrors failed"
+[[ ${#ran[@]} -eq 6 ]] || fail "expected 6 logged lines when both ARM mirrors fail, got ${#ran[@]}"
+[[ ${ran[0]} == "uri $arm_mirror_1" && ${ran[1]} == "uri $arm_mirror_1" && ${ran[2]} == "$strict_update" ]] || fail 'ARM first mirror attempt did not match'
+[[ ${ran[3]} == "uri $arm_mirror_2" && ${ran[4]} == "uri $arm_mirror_2" && ${ran[5]} == "$strict_update" ]] || fail 'ARM second mirror attempt did not match'
 
 printf '%s\n' 'Testing an image pull that fails all three tries'
 run_step 3
