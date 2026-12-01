@@ -43,6 +43,7 @@ export TEST_PODMAN_CALLS=$fixture/podman-calls.log
 export TEST_VERSION=1.0.0
 : > "$TEST_PODMAN_CALLS"
 
+# The stub records each container call and fakes the build output; the pkgrel uses inside build_steps and check_steps never run here.
 cat > stubs/podman <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
