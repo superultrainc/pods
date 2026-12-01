@@ -50,7 +50,7 @@ jobs:
           rust=false pw_ffi=false pw_sanitize=false plugin=false packaging=false licenses=false slow=false home_manager=false
           if [ "$HAS_SLOW_LABEL" = true ]; then slow=true; fi
           # Read before the loop, so a failed git diff stops this step instead of leaving every list unmatched.
-          changed=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
+          changed=$(git -c core.quotepath=false diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
           while IFS= read -r path; do
             case "$path" in
               crates/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|rustfmt.toml|clippy.toml|deny.toml|hk.pkl|.cargo/*|.config/nextest.toml|.github/workflows/ci.yml|packaging/systemd/podsd.service|packaging/package/*.service|Model.js|packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js|docs/protocol-1.md|docs/dbus-api.md)

@@ -91,7 +91,7 @@ expect_output() {
 
 cd -- "$fixture"
 filter_script > filter.sh || fail "could not read the filter step from $workflow"
-grep -Fq 'git diff' filter.sh || fail "could not read the filter step from $workflow"
+grep -Fq 'git -c core.quotepath=false diff' filter.sh || fail "could not read the filter step from $workflow"
 ! grep -Eq '(^|\|)tests/\*\.js(\||\))' filter.sh || fail 'filter must not keep the shadowed tests/*.js pattern'
 git init --quiet --initial-branch=main repo
 printf 'base\n' > repo/README.md
@@ -132,6 +132,13 @@ for path in packaging/icons/pods-pro-symbolic.svg crates/daemon/src/daemon/tray/
     [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
     expect_output plugin=true
 done
+
+printf '%s\n' 'Testing a non-ASCII path that core.quotepath would wrap in quotes'
+head=$(commit_change non-ascii-icon $'packaging/icons/caf\xc3\xa9.svg')
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a non-ASCII path'; }
+expect_output plugin=true
+expect_output packaging=true
 
 printf '%s\n' 'Testing changes that do not start the slow job'
 head=$(commit_change daemon-source crates/daemon/src/lib.rs)
