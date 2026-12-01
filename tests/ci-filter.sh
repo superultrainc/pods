@@ -27,7 +27,7 @@ step_indent='        '
 run_line='        run: |'
 script_indent='          '
 missing_commit=0000000000000000000000000000000000000001
-output_names=(rust pw_ffi pw_sanitize plugin packaging licenses slow)
+output_names=(rust pw_ffi pw_sanitize plugin packaging licenses slow home_manager)
 
 fail() {
     printf 'ci-filter test: %s\n' "$*" >&2
