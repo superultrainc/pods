@@ -264,9 +264,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
-        with:
-          tool: bindgen-cli@0.73.2
+      # Compile for the host glibc target so bindgen can load libclang dynamically instead of falling back to a musl binary.
+      - name: Install bindgen-cli 0.73.2
+        run: cargo install --locked bindgen-cli --version =0.73.2
+      - name: Check bindgen version
+        run: |
+          version=$(bindgen --version)
+          printf '%s\n' "$version"
+          [[ "$version" == 'bindgen 0.73.2' ]]
       - run: sudo apt-get -o APT::Update::Error-Mode=any update && sudo apt-get install --yes --no-install-recommends libpipewire-0.3-dev libclang-18-dev
       # The committed file is what the 1.0.5 headers give: a later Ubuntu revision of 1.0.5 passes, another version stops here.
       - run: dpkg-query --show --showformat='${Version}\n' libpipewire-0.3-dev | grep --quiet '^1\.0\.5-'
