@@ -84,24 +84,30 @@ git fetch origin main &&
     git push origin refs/tags/v1.0.0
 ```
 
+`publish` checks that ancestry again against `origin/main` and refuses to sign
+a tag that is not on `main`.
+
 The release workflow runs three jobs.
 
 1. `build` builds both architectures, fails when the tag and the binary
    version disagree, and packs one archive per architecture.
 2. `prove` checks each archive's checksum and manifest, then runs the end to
    end tests against the packed binary, the slow ones included on a tag.
-3. `publish` starts as soon as `build` and `prove` pass. No approval step
-   holds it, so a pushed `v*` tag is a release.
+3. `publish` runs only on the push of a `v*` tag, not on a manual dispatch, and
+   starts as soon as `build` and `prove` pass. No approval step holds it, so a
+   pushed `v*` tag on `main` is a release.
 
 ## What the publish job does
 
-1. Signs both archives with `PODS_MINISIGN_KEY`. The signing step writes the
+1. Verifies that the tagged commit is an ancestor of `origin/main` and stops
+   before signing if it is not.
+2. Signs both archives with `PODS_MINISIGN_KEY`. The signing step writes the
    key to an owner-only temporary file and removes it on exit.
-2. Runs `packaging/verify-release.sh`, which checks each archive's SHA-256 and
+3. Runs `packaging/verify-release.sh`, which checks each archive's SHA-256 and
    its signature against the committed `packaging/pods-release.pub`.
-3. Copies `packaging/web-install.sh` to `install.sh`.
-4. Attests the archives, their checksums, their signatures and `install.sh`.
-5. Publishes the GitHub release with 7 assets. The `gh release create` line
+4. Copies `packaging/web-install.sh` to `install.sh`.
+5. Attests the archives, their checksums, their signatures and `install.sh`.
+6. Publishes the GitHub release with 7 assets. The `gh release create` line
    names three files per architecture, `pods-linux-<arch>-<version>.tar.zst`
    and its `.sha256` and `.minisig`, for `x86_64` and `aarch64`, which makes
    6, plus `install.sh`.
