@@ -133,6 +133,7 @@ jobs:
           done
           python3 -m json.tool "$extension/metadata.json" > /dev/null
           python3 -m json.tool packaging/plasma-widget/com.superwhisper.pods/metadata.json > /dev/null
+          python3 -m json.tool manifest.json > /dev/null
       - if: needs.changes.outputs.packaging == 'true'
         run: |
           sudo apt-get -o APT::Update::Error-Mode=any update && sudo apt-get install --yes --no-install-recommends shellcheck zstd
@@ -149,6 +150,7 @@ jobs:
           tests/packaging.sh
           tests/setup-user.sh
           packaging/omarchy/pods/test.sh
+          python3 -m json.tool packaging/omarchy/pods/.omarchy/package.json > /dev/null
           tests/ci-filter.sh
           tests/distros-script.sh
           tests/release-workflow.sh
