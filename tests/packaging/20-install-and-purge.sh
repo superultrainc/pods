@@ -199,8 +199,9 @@ mv -- "$HOME/.bashrc" "$fixture/saved.bashrc"
 mv -- "$HOME/.zshrc" "$fixture/saved.zshrc"
 # shellcheck disable=SC2016 # the rc file's own text, written literally
 export_line='export PATH="$HOME/.local/bin:$PATH"'
-printf '%s\nexport KEEP=1\n%s\n%s' "$marker" "$marker" "$marker" > "$HOME/.bashrc"
-printf '%s\n%s\nexport KEEP=1\n%s\n%s' "$marker" "$export_line" "$marker" "$export_line" > "$HOME/.zshrc"
+close_line='# <<< Pods: pods on PATH <<<'
+printf '%s\nexport KEEP=1\n%s\n%s\n%s\n%s\n%s\nexport KEEP=1\n%s' "$marker" "$marker" "$marker" "$close_line" "$export_line" "$close_line" "$marker" > "$HOME/.bashrc"
+printf '%s\n%s\nexport KEEP=1\n%s\n%s\n%s\n%s\n%s\n%s\n%s' "$marker" "$export_line" "$marker" "$export_line" "$marker" "$export_line" "$export_line" "$marker" "$export_line" > "$HOME/.zshrc"
 cp -- "$HOME/.bashrc" "$fixture/partial.bashrc"
 cp -- "$HOME/.zshrc" "$fixture/partial.zshrc"
 PATH="$fixture/no-cmp:$PATH" "$uninstall" > result.log 2>&1
