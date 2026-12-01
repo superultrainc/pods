@@ -69,7 +69,7 @@ jobs:
                 plugin=true ;;
             esac
             case "$path" in
-              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|tests/verify-release.sh|tests/ci-filter.sh|tests/distros-script.sh|tests/release-workflow.sh|tests/home-manager.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml|.github/workflows/distros.yml|.github/workflows/release.yml)
+              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|tests/verify-release.sh|tests/ci-filter.sh|tests/distros-script.sh|tests/release-workflow.sh|tests/strict-apt-updates.sh|tests/home-manager.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml|.github/workflows/distros.yml|.github/workflows/release.yml)
                 packaging=true ;;
             esac
             case "$path" in
@@ -139,14 +139,14 @@ jobs:
           sudo apt-get -o APT::Update::Error-Mode=any update && sudo apt-get install --yes --no-install-recommends shellcheck zstd
           # The lint findings are those of this ShellCheck release: a later Ubuntu revision of 0.9.0 passes, another version stops here.
           dpkg-query --show --showformat='${Version}\n' shellcheck | grep --quiet '^0\.9\.0-'
-          for script in packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/home-manager.sh; do
+          for script in packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/strict-apt-updates.sh tests/home-manager.sh; do
             if [ "$script" = packaging/web-install.sh ]; then
               sh -n "$script"
             else
               bash -n "$script"
             fi
           done
-          shellcheck -x packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/home-manager.sh
+          shellcheck -x packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/strict-apt-updates.sh tests/home-manager.sh
           tests/packaging.sh
           tests/setup-user.sh
           packaging/omarchy/pods/test.sh

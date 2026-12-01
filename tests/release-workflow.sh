@@ -3,6 +3,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/strict-apt-updates.sh
+source "$root/tests/strict-apt-updates.sh"
 workflow=$root/.github/workflows/release.yml
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
 fixture=$(mktemp -d "$fixture_parent/pods-release-workflow.XXXXXX")
@@ -30,7 +32,6 @@ step_prefix='      - '
 step_indent='        '
 run_line='        run: |'
 script_indent='          '
-strict_update='apt-get -o APT::Update::Error-Mode=any update'
 expected_apt_updates=3
 
 fail() {
@@ -85,22 +86,6 @@ check_publish_structure() {
     (( ancestry_line < key_line )) || fail "ancestry step (line $ancestry_line) is not before PODS_MINISIGN_KEY (line $key_line)"
 }
 
-# Sample line is '      - run: sudo apt-get -o APT::Update::Error-Mode=any update && sudo apt-get install ...'.
-check_strict_apt_updates() {
-    local line line_no=0 update_count=0
-    while IFS= read -r line || [[ -n $line ]]; do
-        line_no=$((line_no + 1))
-        [[ $line =~ ^[[:blank:]]*# ]] && continue
-        if [[ $line == *apt-get*update* ]]; then
-            update_count=$((update_count + 1))
-            if [[ $line != *"$strict_update"* || $line == *'apt-get update'* ]]; then
-                fail "line $line_no runs apt-get update without Error-Mode=any: $line"
-            fi
-        fi
-    done < "$workflow"
-    [[ $update_count -eq $expected_apt_updates ]] || fail "expected $expected_apt_updates apt-get update calls in $workflow, found $update_count"
-}
-
 # Sample lines are '  publish:', '      - id: main-ancestry', '        run: |', and '          if ...'.
 ancestry_script() {
     local line in_job=false in_step=false in_script=false
@@ -142,7 +127,7 @@ printf '%s\n' 'Testing release.yml publish guards and step ordering'
 check_publish_structure
 
 printf '%s\n' 'Testing strict apt-get update calls in release.yml'
-check_strict_apt_updates
+check_strict_apt_updates "$workflow" "$expected_apt_updates"
 
 ancestry_script > ancestry.sh || fail "could not read the main-ancestry step from $workflow"
 grep -Fq 'git merge-base --is-ancestor' ancestry.sh || fail "main-ancestry step does not run git merge-base --is-ancestor"

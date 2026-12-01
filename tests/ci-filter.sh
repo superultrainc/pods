@@ -3,6 +3,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/strict-apt-updates.sh
+source "$root/tests/strict-apt-updates.sh"
 workflow=$root/.github/workflows/ci.yml
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
 fixture=$(mktemp -d "$fixture_parent/pods-ci-filter.XXXXXX")
@@ -28,7 +30,6 @@ run_line='        run: |'
 script_indent='          '
 missing_commit=0000000000000000000000000000000000000001
 output_names=(rust pw_ffi pw_sanitize plugin packaging licenses slow home_manager)
-strict_update='apt-get -o APT::Update::Error-Mode=any update'
 expected_apt_updates=5
 
 fail() {
@@ -91,25 +92,9 @@ expect_output() {
     }
 }
 
-# Sample line is '      - run: sudo apt-get -o APT::Update::Error-Mode=any update && sudo apt-get install ...'.
-check_strict_apt_updates() {
-    local line line_no=0 update_count=0
-    while IFS= read -r line || [[ -n $line ]]; do
-        line_no=$((line_no + 1))
-        [[ $line =~ ^[[:blank:]]*# ]] && continue
-        if [[ $line == *apt-get*update* ]]; then
-            update_count=$((update_count + 1))
-            if [[ $line != *"$strict_update"* || $line == *'apt-get update'* ]]; then
-                fail "line $line_no runs apt-get update without Error-Mode=any: $line"
-            fi
-        fi
-    done < "$workflow"
-    [[ $update_count -eq $expected_apt_updates ]] || fail "expected $expected_apt_updates apt-get update calls in $workflow, found $update_count"
-}
-
 cd -- "$fixture"
 printf '%s\n' 'Testing strict apt-get update calls in ci.yml'
-check_strict_apt_updates
+check_strict_apt_updates "$workflow" "$expected_apt_updates"
 filter_script > filter.sh || fail "could not read the filter step from $workflow"
 grep -Fq 'git -c core.quotepath=false diff' filter.sh || fail "could not read the filter step from $workflow"
 ! grep -Eq '(^|\|)tests/\*\.js(\||\))' filter.sh || fail 'filter must not keep the shadowed tests/*.js pattern'
@@ -181,6 +166,13 @@ for path in .github/workflows/distros.yml tests/distros-script.sh; do
     expect_output packaging=true
     expect_output rust=false
 done
+
+printf '%s\n' 'Testing a change to the shared strict apt update helper'
+head=$(commit_change strict-apt-updates tests/strict-apt-updates.sh)
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for tests/strict-apt-updates.sh'; }
+expect_output packaging=true
+expect_output rust=false
 
 printf '%s\n' 'Testing a change to the Omarchy recipe or its check script'
 for path in packaging/omarchy/pods/PKGBUILD packaging/omarchy/pods/.omarchy/package.json packaging/omarchy/pods/package-user-setup \
