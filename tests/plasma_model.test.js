@@ -147,6 +147,29 @@ Deno.test("adaptive level snaps to 5 percent and clamps", () => {
   assertEq(Plasma.stepAdaptive(2, -1), 0, "bottom")
 })
 
+Deno.test("wheel steps follow physical direction and carry part notches", () => {
+  assertEq(Plasma.wheelSteps(0, 0, 120, false), { steps: 1, remainder: 0 }, "one notch up")
+  assertEq(Plasma.wheelSteps(0, 0, -120, false), { steps: -1, remainder: 0 }, "one notch down")
+  assertEq(Plasma.wheelSteps(0, 0, 120, true), { steps: -1, remainder: 0 }, "inverted up goes down")
+  assertEq(Plasma.wheelSteps(0, 0, -120, true), { steps: 1, remainder: 0 }, "inverted down goes up")
+  assertEq(Plasma.wheelSteps(0, -120, 0, false), { steps: 1, remainder: 0 }, "horizontal right raises")
+  assertEq(Plasma.wheelSteps(0, 120, 0, false), { steps: -1, remainder: 0 }, "horizontal left lowers")
+  assertEq(Plasma.wheelSteps(0, -120, 0, true), { steps: -1, remainder: 0 }, "inverted horizontal flips")
+  assertEq(Plasma.wheelSteps(0, 120, 120, false), { steps: 1, remainder: 0 }, "vertical wins over horizontal")
+  let carried = 0
+  for (let i = 1; i <= 7; i++) {
+    const part = Plasma.wheelSteps(carried, 0, 15, false)
+    assertEq(part, { steps: 0, remainder: i * 15 }, `part ${i}`)
+    carried = part.remainder
+  }
+  assertEq(Plasma.wheelSteps(carried, 0, 15, false), { steps: 1, remainder: 0 }, "eighth delta steps once")
+  const reversed = Plasma.wheelSteps(60, 0, -120, false)
+  assertEq(reversed, { steps: 0, remainder: -60 }, "direction change keeps signed remainder")
+  assertEq(Plasma.wheelSteps(reversed.remainder, 0, -60, false), { steps: -1, remainder: 0 }, "carried sign completes down step")
+  assertEq(Plasma.wheelSteps(0, 0, 0, false), { steps: 0, remainder: 0 }, "zero delta")
+  assertEq(Plasma.wheelSteps(45, 0, 0, true), { steps: 0, remainder: 45 }, "zero delta preserves carried remainder")
+})
+
 Deno.test("ear detection visibility follows connection and model", () => {
   assertEq(Plasma.showsEarDetection, undefined, "predicate lives in Model.js only")
   assertEq(Core.showsEarDetection(Core.parseStatus(statusLine())), true, "connected")

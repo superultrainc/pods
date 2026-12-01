@@ -25,8 +25,6 @@ Item {
     readonly property bool inTray: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading) !== 0
     // Debounces key and wheel steps and waits briefly after release so one level goes out.
     readonly property int sliderDelayMs: 180
-    // One wheel notch; touchpads send smaller deltas that add up to it.
-    readonly property int wheelNotch: 120
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 19
     Layout.preferredWidth: Kirigami.Units.gridUnit * 20
@@ -232,11 +230,10 @@ Item {
                             property int wheelDelta: 0
                             onWheel: (wheel) => {
                                 if (adaptiveSlider.pressed) return
-                                wheelDelta += (wheel.angleDelta.y || -wheel.angleDelta.x) * (wheel.inverted ? -1 : 1)
-                                const steps = Math.trunc(wheelDelta / full.wheelNotch)
-                                if (steps === 0) return
-                                wheelDelta -= steps * full.wheelNotch
-                                const next = PodsModel.stepAdaptive(adaptiveSlider.value, steps)
+                                const move = PodsModel.wheelSteps(wheelDelta, wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
+                                wheelDelta = move.remainder
+                                if (move.steps === 0) return
+                                const next = PodsModel.stepAdaptive(adaptiveSlider.value, move.steps)
                                 if (next === adaptiveSlider.value) return
                                 adaptiveSlider.value = next
                                 adaptiveSlider.moved()
