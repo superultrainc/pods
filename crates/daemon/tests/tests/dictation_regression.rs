@@ -1,5 +1,6 @@
 //! Opening and tail audio captured from the live dictation source.
 
+use std::cell::RefCell;
 use std::io::{self, Write};
 
 use pods_proto::doap::doap_mode_on;
@@ -19,15 +20,17 @@ fn mode_set_at(fixture: &Fixture) -> Instant {
     })
 }
 
-/// Sleeps until `at` after `mode`, and fails when the test thread got there too late for the case to run as written.
-fn pause_until(mode: Instant, at: Duration) {
+/// Sleeps until `at` after `mode`, or reports that the test thread missed its step.
+fn pause_until(mode: Instant, at: Duration) -> Result<(), String> {
     const SCHEDULE_SLACK: Duration = Duration::from_millis(5);
     pause(at.saturating_sub(mode.elapsed()));
     let late = mode.elapsed().saturating_sub(at);
-    assert!(
-        late <= SCHEDULE_SLACK,
-        "test thread reached its {at:?} step {late:?} late, so the case did not run"
-    );
+    if late > SCHEDULE_SLACK {
+        return Err(format!(
+            "test thread reached its {at:?} step {late:?} late, so the case did not run"
+        ));
+    }
+    Ok(())
 }
 
 #[test]
@@ -58,18 +61,26 @@ fn stalled_reader() -> Option<CaptureError> {
     fixture.list(CAPTURE);
     let mode = mode_set_at(&fixture);
     fixture.start(1);
-    let mut paused_late = None;
+    let missed = RefCell::new(None);
     fixture.server.while_driver_paused(
         || {
-            pause_until(mode, RELEASE);
-            doap.release_start();
-            // The first steady frame places the opening at 240 ms, before the graph stalls at the quiet onset.
-            pause_until(mode, PAUSE_AT);
+            let scheduled = pause_until(mode, RELEASE).and_then(|()| {
+                doap.release_start();
+                // The first steady frame places the opening at 240 ms, before the graph stalls at the quiet onset.
+                pause_until(mode, PAUSE_AT)
+            });
+            *missed.borrow_mut() = scheduled.err();
         },
         || {
+            let mut missed = missed.borrow_mut();
+            if missed.is_some() {
+                return;
+            }
             let paused_at = mode.elapsed();
             if paused_at > PAUSE_AT.saturating_add(FRAME) {
-                paused_late = Some(paused_at);
+                *missed = Some(format!(
+                    "the PipeWire pause finished at {paused_at:?}, after the quiet onset could reach the reader"
+                ));
                 return;
             }
             // Allow the graph's last in-flight cycle to reach the recorder before checking the stall.
@@ -83,11 +94,8 @@ fn stalled_reader() -> Option<CaptureError> {
             );
         },
     );
-    if let Some(paused_at) = paused_late {
-        let error = recorder.timing_miss(&format!(
-            "the PipeWire pause finished at {paused_at:?}, after the quiet onset could reach the reader"
-        ));
-        fixture.stopped(1);
+    if let Some(reason) = missed.into_inner() {
+        let error = recorder.timing_miss(&reason);
         fixture.no_uplink();
         fixture.finish();
         return Some(error);
@@ -165,9 +173,16 @@ fn late_anchor() -> Option<CaptureError> {
     fixture.list(CAPTURE);
     let mode = mode_set_at(&fixture);
     fixture.start(1);
-    pause_until(mode, RELEASE);
-    doap.release_start();
-    pause_until(mode, MARK_AT);
+    let scheduled = pause_until(mode, RELEASE).and_then(|()| {
+        doap.release_start();
+        pause_until(mode, MARK_AT)
+    });
+    if let Err(reason) = scheduled {
+        let error = recorder.timing_miss(&reason);
+        fixture.no_uplink();
+        fixture.finish();
+        return Some(error);
+    }
     doap.mark(MARK_FRAMES);
     recorder.wait_more(PLAY_WORD);
     let lengths = [FRAME.saturating_mul(FIRST_WORD), MARK_LENGTH];
