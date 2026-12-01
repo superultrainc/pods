@@ -587,10 +587,16 @@ impl Objects {
                 Message::method_return(&header).build(&self.managed())
             }
             _ if recorded.is_some() => {
-                if let (Some(recorded), Some(reactions)) = (recorded, &self.reactions)
-                    && let Err(error) = reactions.try_send(recorded)
-                {
-                    panic!("the reaction to a call was lost: {error}");
+                if let (Some(recorded), Some(reactions)) = (recorded, &self.reactions) {
+                    // BlueZ emits Connected only on a change; Connect on a connected device only adds profiles.
+                    let already_connected = recorded.method == DeviceMethod::Connect
+                        && self
+                            .devices
+                            .get(&recorded.object)
+                            .is_some_and(|device| device.connected);
+                    if !already_connected && let Err(error) = reactions.try_send(recorded) {
+                        panic!("the reaction to a call was lost: {error}");
+                    }
                 }
                 Message::method_return(&header).build(&())
             }
