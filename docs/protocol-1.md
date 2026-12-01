@@ -332,12 +332,12 @@ A reply carries the request's `id` and `ok`.
   A block whose bytes 8, 10 and 11 do not open to zero belongs to another
   case and sets nothing. When the buds are connected, the case advert still
   supplies its own charge and lid while the link supplies the buds' readings.
-  A case advert heard in the last ten seconds also takes precedence over a
-  case charge relayed by a connected bud. With no link and no fresh case
-  advert, the lid is read from a docked bud, or from either bud when both
-  report as docked. Advert intake is `unavailable` if the keys are kept but
-  no adapter offers the monitor or BlueZ refuses each try, and `paused` if
-  no keys are kept or registration is still pending.
+  A case advert heard in the last ten seconds takes precedence over case
+  charge and lid readings from the buds, whether connected or not. With no
+  link and no fresh case advert, the lid is read from a docked bud, or from
+  either bud when both report as docked. Advert intake is `unavailable` if
+  the keys are kept but no adapter offers the monitor or BlueZ refuses each
+  try, and `paused` if no keys are kept or registration is still pending.
 - `set` and `do` reply with `result`. `confirmed` means the state shows the
   change and nothing had to be sent: `ear_detection`, `microphone`, and
   `connect` with the link up. `sent` means the command was handed on and the

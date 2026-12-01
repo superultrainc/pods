@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use super::support::advert::{CHARGING, HEADER, PAYLOAD, PRIMARY_LEVEL, keyed, keys, ours};
 use super::support::bluez::monitor::registration;
 use super::support::rig::{Rig, assert_gap};
-use super::support::wait_for;
-use super::tests::{QUIET, SEEN_WITHIN, picked, surfaces, wait_intake};
+use super::support::{HANG_LIMIT, wait_for};
+use super::tests::{CASE_AT, QUIET, SEEN_WITHIN, picked, surfaces, wait_intake};
 
 /// The case's opened block: the lid shut, the case at 70, both buds at 84 and charging, then its variant and counter.
 const CASE_BLOCK: [u8; SEALED_LEN] = [
@@ -204,8 +204,13 @@ fn docked_buds_agree_on_lid_transitions_without_a_case_advert() {
 }
 
 #[test]
-fn a_fresh_case_reading_wins_over_stale_or_missing_bud_lid_readings() {
-    let rig = listening();
+fn a_fresh_case_reading_wins_over_stale_bud_lid_and_charge_readings() {
+    const RELAYED_CASE: u8 = CHARGING | 0x3c;
+    const NO_EXACT_CASE: u8 = 0x7f;
+    const RELAYED_CASE_TENTHS: u8 = 0x46;
+
+    let mut rig = listening();
+    let direct = docked()["case"].clone();
     let case = rig.bluez().advertise(
         CASE_ADDRESS,
         &led(case_advert_of(CASE_BLOCK, &keys(IDENTITY_KEY))),
@@ -216,17 +221,22 @@ fn a_fresh_case_reading_wins_over_stale_or_missing_bud_lid_readings() {
     // `HEADER` with neither docked flag reports no lid.
     let mut header = HEADER;
     header[5] = 0x20;
-    let undocked = ours(header, PAYLOAD);
+    let mut payload = PAYLOAD;
+    payload[3] = RELAYED_CASE;
+    let undocked = ours(header, payload);
     let bud = rig.bluez().advertise(&undocked.address, &undocked.data);
     let status = rig.wait_status("the undocked bud advert", |status| {
         status["left"]["level"] == PRIMARY_LEVEL
     });
     assert_eq!(status["lid_state"], 1, "{status}");
+    assert_eq!(status["case"], direct, "{status}");
 
     // The buds first report the previous open position, then lag behind the next opening.
     let mut open_case = CASE_BLOCK;
     open_case[2] &= !CLOSED;
-    for (lid_byte, expected, level) in [(0, 1, 81), (CLOSED, 0, 82)] {
+    for (lid_byte, expected, level, case_byte) in
+        [(0, 1, 81, NO_EXACT_CASE), (CLOSED, 0, 82, RELAYED_CASE)]
+    {
         if expected == 0 {
             case.update(&led(case_advert_of(open_case, &keys(IDENTITY_KEY))));
             rig.wait_status("the case reports opening", |status| {
@@ -235,13 +245,21 @@ fn a_fresh_case_reading_wins_over_stale_or_missing_bud_lid_readings() {
         }
         let mut header = HEADER;
         header[8] = lid_byte;
+        header[CASE_AT] = RELAYED_CASE_TENTHS;
         let mut payload = PAYLOAD;
         payload[1] = CHARGING | level;
+        payload[3] = case_byte;
         bud.update(&ours(header, payload).data);
         let status = rig.wait_status("the stale bud advert", |status| {
             status["left"]["level"] == level
         });
         assert_eq!(status["lid_state"], expected, "{status}");
+        assert_eq!(status["case"], direct, "{status}");
     }
+    assert!(rig.stop(HANG_LIMIT).success());
+    let text = fs::read_to_string(rig.session().case_file()).unwrap();
+    let kept: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(kept["level"], direct["level"]);
+    assert_eq!(kept["charging"], direct["charging"]);
     rig.finish();
 }

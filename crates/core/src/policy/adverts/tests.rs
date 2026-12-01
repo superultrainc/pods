@@ -573,7 +573,7 @@ fn a_pods_advert_out_of_the_case_keeps_the_lid_the_case_reported() {
 }
 
 #[test]
-fn the_pods_report_the_lid_again_once_the_case_has_been_quiet() {
+fn the_pods_report_the_case_again_once_its_advert_expires() {
     let (mut policy, mut state) = listening();
     see_advert(
         &mut policy,
@@ -581,6 +581,7 @@ fn the_pods_report_the_lid_again_once_the_case_has_been_quiet() {
         case_sighting(CASE_BLOCK, PAYLOAD_KEY),
         0,
     );
+    assert_eq!(policy.take_case_reading(), Some(charge(70, false)));
     see_advert(
         &mut policy,
         &mut state,
@@ -588,6 +589,8 @@ fn the_pods_report_the_lid_again_once_the_case_has_been_quiet() {
         CASE_ADVERT_FRESH_MS.saturating_sub(1),
     );
     assert_eq!(state.lid_state, LidState::Closed);
+    assert_eq!(state.batteries.case, Some(charge(70, false)));
+    assert_eq!(policy.take_case_reading(), None);
     let expires = Duration::from_millis(CASE_ADVERT_FRESH_MS);
     assert_eq!(
         policy.recent_case_charge(device(), expires.saturating_sub(Duration::from_millis(1))),
@@ -596,6 +599,8 @@ fn the_pods_report_the_lid_again_once_the_case_has_been_quiet() {
     assert_eq!(policy.recent_case_charge(device(), expires), None);
     see_advert(&mut policy, &mut state, ours(), CASE_ADVERT_FRESH_MS);
     assert_eq!(state.lid_state, LidState::Open);
+    assert_eq!(state.batteries.case, Some(charge(40, false)));
+    assert_eq!(policy.take_case_reading(), Some(charge(40, false)));
     see_advert(
         &mut policy,
         &mut state,

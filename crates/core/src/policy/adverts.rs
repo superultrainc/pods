@@ -132,7 +132,7 @@ impl Adverts {
                 &saved.keys,
                 sighting.address,
                 data,
-                self.recent_case(now).is_some(),
+                self.recent_case(now),
             )?,
             AdvertData::Pods(_) => return None,
         };
@@ -228,13 +228,13 @@ impl Adverts {
     }
 }
 
-/// Updates status from a resolved proximity advert and returns case evidence, the connection state and the decrypted case.
+/// Reads the buds' status and returns their exact case charge only when no fresh case advert takes precedence.
 fn read(
     state: &mut State,
     keys: &ProximityKeys,
     address: BdAddr,
     data: &[u8; ADVERT_LEN],
-    case_lid_recent: bool,
+    direct_case: Option<Charge>,
 ) -> Option<(bool, ConnectionState, Option<Charge>)> {
     if !proximity::resolves(address, &keys.identity) {
         return None;
@@ -253,23 +253,26 @@ fn read(
     );
     let mut both_charging = false;
     let mut exact_case = None;
-    if let Ok(report) = decrypted {
+    if let Ok(mut report) = decrypted {
         both_charging = [report.batteries.left, report.batteries.right]
             .into_iter()
             .all(|charge| charge.is_some_and(|charge| charge.charging));
-        exact_case = report.batteries.case;
+        exact_case = report
+            .batteries
+            .case
+            .take()
+            .filter(|_| direct_case.is_none());
         state.batteries.apply(&report);
         state.primary = report.primary.or(state.primary);
     }
-    // A headset has no case, and its nibble reads 0 rather than the unknown 15.
-    if !headset
-        && exact_case.is_none()
-        && let Some(tenths) = advert.case
-    {
+    if let Some(charge) = direct_case.or(exact_case) {
+        state.batteries.case = Some(charge);
+    } else if !headset && let Some(tenths) = advert.case {
+        // A headset has no case, and its nibble reads 0 rather than the unknown 15.
         state.batteries.case = Some(coarse_case(state.batteries.case, tenths));
     }
     state.ear = advert.ear;
-    if !case_lid_recent {
+    if direct_case.is_none() {
         state.lid_state = lid_state(advert.lid);
     }
     let in_case = advert.this_pod_in_case && (advert.lid == Lid::Closed || both_charging);
