@@ -72,7 +72,11 @@ fi
 setup_paths
 # The installers write plain unit files, so a linked unit (Home Manager makes one) belongs to another tool.
 for path in "$unit" "${shadow_units[@]}"; do
-    [[ ! -L $path ]] || fail "another tool manages podsd.service at $path. Remove Pods there before installing this copy"
+    if [[ -L $path ]]; then
+        fail "another tool manages podsd.service at $path. Remove Pods there before installing this copy"
+    elif [[ -f $path ]] && ! web_unit "$path"; then
+        fail "podsd.service at $path is not the unit the installer writes. Move it aside before installing"
+    fi
 done
 if [[ $mode == source ]]; then
     command -v cargo >/dev/null || fail 'cargo is required for --from-source'
