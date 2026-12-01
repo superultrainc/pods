@@ -101,7 +101,8 @@ jobs:
                   fi
                   sed -i -E "s|^URIs: https?://.*|URIs: mirror+file:/etc/apt/mirrors.txt|" /etc/apt/sources.list.d/ubuntu.sources
                 fi
-                apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=15 update
+                # apt 2.8 hangs when a by-hash index fetch falls over to the next mirror, so fetch indexes by name.
+                apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::By-Hash=no update
                 DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y --no-install-recommends curl tar zstd coreutils diffutils findutils python3 util-linux pipewire pipewire-pulse bluez
                 ;;
               dnf) dnf install -y --allowerasing curl tar zstd coreutils diffutils findutils python3 util-linux /usr/bin/script pipewire pipewire-pulseaudio bluez ;;

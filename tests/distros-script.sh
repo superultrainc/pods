@@ -25,7 +25,7 @@ close_line="          '"
 # apt-get exits 100 on any error of its own.
 apt_error=100
 pull_error=125
-strict_update='apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=15 update'
+strict_update='apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::By-Hash=no update'
 install_prefix='apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install '
 check_command='setpriv --reuid=10001 --regid=10001 --clear-groups bash /workspace/tests/packaging.sh --check-distro'
 
