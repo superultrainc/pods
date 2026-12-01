@@ -91,6 +91,7 @@ PlasmoidItem {
     }
 
     function setAdaptive(level) {
+        if (!status.connected || status.noiseMode !== Model.NOISE_ADAPTIVE) return
         const snapped = PodsModel.snapAdaptive(level)
         if (snapped === status.adaptiveNoiseLevel) return
         send(PodsModel.adaptiveCommand(Model, snapped), "adaptiveNoiseLevel", snapped)
