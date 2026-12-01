@@ -48,17 +48,18 @@ those by itself. Without `cargo-nextest` or `cargo-deny` the gate stops at the
 gate that needs it.
 
 The hosted `ci-ok` check covers more than this gate. Its `fast` job always
-audits the workflows and refuses a tracked symlink. Seven more checks run on top
+audits the workflows and refuses a tracked symlink. Eight more checks run on top
 of those two: the Deno tests, the lint and tests of the packaging scripts, a
 fresh generation of `packaging/third-party-licenses.txt` compared with the
-committed file, checks of the systemd units, and three jobs. The `slow` job
+committed file, checks of the systemd units, and four jobs. The `slow` job
 runs the tests marked
 ignored in the `pods` and `xtask` packages. The `pw-ffi` job checks that the
 generated PipeWire bindings match the headers. The `sanitize` job runs the
-`pods-pw` tests under the address sanitizer. On a pull request, each of the seven
-runs only when the change touches a path on its list, and the `run-slow` label
-also starts `slow`. Every other event runs all seven. The lists are in the
-`changes` job of `.github/workflows/ci.yml`.
+`pods-pw` tests under the address sanitizer. The `home-manager` job evaluates the
+Home Manager module with each pair of its two desktop options. On a pull request,
+each of the eight runs only when the change touches a path on its list, and the
+`run-slow` label also starts `slow`. Every other event runs all eight. The lists
+are in the `changes` job of `.github/workflows/ci.yml`.
 
 Git hooks are optional and run the same gates. With [hk](https://hk.jdx.dev) 2.4.0 or
 newer installed, `hk install` in your clone sets them up from `hk.pkl`: a commit runs
