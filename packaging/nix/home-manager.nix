@@ -20,10 +20,13 @@ in {
 
   config = lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
-    xdg.dataFile."gnome-shell/extensions/${uuid}".source =
-      lib.mkIf cfg.gnomeExtension.enable "${cfg.package}/share/gnome-shell/extensions/${uuid}";
-    xdg.dataFile."plasma/plasmoids/${plasmoid}".source =
-      lib.mkIf cfg.plasmaWidget.enable "${cfg.package}/share/plasma/plasmoids/${plasmoid}";
+    # The condition wraps the whole entry: on `source` alone, an option left off leaves an entry with no source.
+    xdg.dataFile."gnome-shell/extensions/${uuid}" = lib.mkIf cfg.gnomeExtension.enable {
+      source = "${cfg.package}/share/gnome-shell/extensions/${uuid}";
+    };
+    xdg.dataFile."plasma/plasmoids/${plasmoid}" = lib.mkIf cfg.plasmaWidget.enable {
+      source = "${cfg.package}/share/plasma/plasmoids/${plasmoid}";
+    };
     xdg.configFile."systemd/user/podsd.service".source = unit;
     xdg.configFile."systemd/user/graphical-session.target.wants/podsd.service".source = unit;
   };
