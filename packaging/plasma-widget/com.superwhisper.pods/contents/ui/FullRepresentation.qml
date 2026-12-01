@@ -192,20 +192,25 @@ Item {
                         to: PodsModel.ADAPTIVE_MAX
                         // No stepSize: Breeze would draw twenty tick marks; the model snaps instead.
                         Accessible.name: Model.LABEL_ADAPTIVE_NOISE
-                        // True until the timer sends the level; restart() drops the timer's running for a moment, so the binding cannot use it.
+                        // Set on press or step until the timer sends; avoids release handler order and restart() running dips.
                         property bool unsent: false
-                        onMoved: if (!pressed) sendLater()
-                        onPressedChanged: pressed ? sliderTimer.stop() : sendLater()
-
-                        function sendLater() {
+                        onMoved: if (!pressed) {
                             unsent = true
                             sliderTimer.restart()
                         }
+                        onPressedChanged: {
+                            unsent = true
+                            if (pressed) sliderTimer.stop()
+                            else sliderTimer.restart()
+                        }
+                        // QQuickSlider keeps pressed true if a key is held across focus loss or hide; release so unsent cannot stick.
+                        onActiveFocusChanged: if (!activeFocus && pressed) pressed = false
+                        onVisibleChanged: if (!visible && pressed) pressed = false
 
-                        // RestoreNone keeps the user's level when a press or an unsent level pauses the binding.
+                        // RestoreNone keeps the user's level while unsent pauses the binding.
                         Binding on value {
                             value: full.status.adaptiveNoiseLevel
-                            when: !adaptiveSlider.pressed && !adaptiveSlider.unsent
+                            when: !adaptiveSlider.unsent
                             restoreMode: Binding.RestoreNone
                         }
 
