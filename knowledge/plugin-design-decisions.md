@@ -48,10 +48,11 @@ would be a knob nobody turns.
 The panel watches `$XDG_STATE_HOME/pods/status.json` with a `FileView`. It
 waits for file changes instead of polling. A file change calls `refresh`,
 which starts a `head` read or queues one if a read is active. The panel also
-refreshes at startup, when the watch rearms, when the hold expires and when a
-command fails. An earlier design polled `pods-ctl status` on a
-`refreshIntervalSec` manifest setting; the daemon gained a state file instead,
-so the setting, its clamp and the timer were all deleted.
+refreshes at startup, when the watch rearms, when the hold expires, when a
+command fails, when the panel opens, on `r` and on the `refresh` IPC call. An
+earlier design polled `pods-ctl status` on a `refreshIntervalSec` manifest
+setting; the daemon gained a state file instead, so the setting, its clamp
+and the timer were all deleted.
 
 Measured: 0 spawns across 20 idle samples, a change visible in under
 2s, and an absent file read as a stopped daemon. `FileView` with
