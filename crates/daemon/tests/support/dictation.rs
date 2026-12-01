@@ -69,13 +69,8 @@ impl Fixture {
         record(&self.rig, &self.server, "dictation.wav")
     }
 
-    pub(crate) fn witness(&self) -> Recorder<'_> {
-        witness(&self.rig, &self.server)
-    }
-
     pub(crate) fn judged_capture(&self) -> JudgedCapture<'_> {
-        let witness = witness(&self.rig, &self.server);
-        JudgedCapture::new(self.capture(), witness)
+        judged_capture(&self.rig, &self.server)
     }
 
     pub(crate) fn call(&self) -> Recorder<'_> {
@@ -133,6 +128,14 @@ impl Fixture {
     pub(crate) fn finish(self) {
         self.rig.finish();
     }
+}
+
+pub(crate) fn judged_capture<'server>(
+    rig: &Rig,
+    server: &'server Server,
+) -> JudgedCapture<'server> {
+    let witness = witness(rig, server);
+    JudgedCapture::new(record(rig, server, "dictation.wav"), witness)
 }
 
 /// The second recorder hears the same buffers under its own node name.
