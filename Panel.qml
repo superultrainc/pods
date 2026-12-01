@@ -57,6 +57,7 @@ Panel {
     meterTrack: inkColor(inks.meterTrack),
     meterFill: inkColor(inks.meterFill),
     lowBattery: inkColor(inks.lowBattery),
+    lowBatteryText: urgent,
     glyph: inkColor(inks.glyph),
     toggleOn: inkColor(inks.toggleOn),
     toggleOff: inkColor(inks.toggleOff),

@@ -550,3 +550,23 @@ Deno.test("Omarchy plugin model and contrast", () => {
   }
   console.log("model.test.js: all checks passed")
 })
+
+Deno.test("PodRow.qml paints every Text with a text-contrast ink", () => {
+  const source = Deno.readTextFileSync(new URL("../PodRow.qml", import.meta.url))
+  const textInks = new Set(["foreground", "quiet", "lowBatteryText"])
+  // Sample input: "Text {\n ... color: podRow.low ? podRow.colors.lowBatteryText : podRow.colors.foreground\n ... }".
+  const blocks = [...source.matchAll(/\bText\s*\{[^}]*\}/g)]
+  if (blocks.length < 3) throw new Error("PodRow.qml Text blocks shrank to " + blocks.length)
+  for (const [block] of blocks) {
+    const colorLine = block.match(/^\s*color:.*$/m)
+    if (!colorLine) throw new Error("PodRow.qml Text block has no color: line")
+    const roles = [...colorLine[0].matchAll(/podRow\.colors\.([A-Za-z0-9_]+)/g)].map(match => match[1])
+    if (roles.length === 0) throw new Error("PodRow.qml Text color uses no podRow.colors role: " + colorLine[0].trim())
+    for (const role of roles) {
+      if (!textInks.has(role)) throw new Error("PodRow.qml Text uses non-text ink: " + role)
+    }
+  }
+  if (!source.includes("podRow.low ? podRow.colors.lowBattery : podRow.colors.meterFill")) {
+    throw new Error("PodRow.qml meter bar no longer uses graphic ink lowBattery")
+  }
+})
