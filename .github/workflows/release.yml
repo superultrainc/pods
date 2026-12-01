@@ -129,8 +129,13 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           # Refuse to sign or publish a tag whose commit is not reachable from origin/main.
-          if [[ -z ${GITHUB_SHA:-} ]] || ! git merge-base --is-ancestor -- "$GITHUB_SHA" refs/remotes/origin/main; then
-            printf 'refusing to publish %s (%s): commit is not an ancestor of origin/main; merge to main and tag a commit on main\n' "${TAG:-<unknown>}" "${GITHUB_SHA:-<unset>}" >&2
+          status=0
+          git merge-base --is-ancestor -- "$GITHUB_SHA" refs/remotes/origin/main || status=$?
+          if (( status == 1 )); then
+            printf 'refusing to publish %s (%s): commit is not an ancestor of origin/main; merge to main and tag a commit on main\n' "$TAG" "$GITHUB_SHA" >&2
+            exit 1
+          elif (( status != 0 )); then
+            printf 'refusing to publish %s (%s): git merge-base could not compare it with origin/main (exit %s); see the git error above\n' "$TAG" "$GITHUB_SHA" "$status" >&2
             exit 1
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

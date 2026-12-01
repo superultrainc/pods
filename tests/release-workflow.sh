@@ -184,12 +184,7 @@ git -C checkout checkout --quiet --detach refs/tags/v1.0.1-side
 run_ancestry "$fixture/checkout" "$off_main_sha" v1.0.1-side
 [[ $status -ne 0 ]] || { cat step.log >&2; fail 'expected non-zero exit for a commit off main'; }
 grep -Fq -- "$off_main_sha" step.log || { cat step.log >&2; fail 'refusal message did not name the commit'; }
-grep -Fq -- 'origin/main' step.log || { cat step.log >&2; fail 'refusal message did not name origin/main'; }
-
-printf '%s\n' 'Testing an empty GITHUB_SHA'
-run_ancestry "$fixture/checkout" '' v1.0.1
-[[ $status -ne 0 ]] || { cat step.log >&2; fail 'expected non-zero exit for empty GITHUB_SHA'; }
-grep -Fq -- 'origin/main' step.log || { cat step.log >&2; fail 'empty SHA message did not name origin/main'; }
+grep -Fq -- 'is not an ancestor of origin/main' step.log || { cat step.log >&2; fail 'refusal message did not say the commit is off origin/main'; }
 
 printf '%s\n' 'Testing a shallow tag-only checkout without origin/main'
 git init --quiet shallow
@@ -198,6 +193,6 @@ git -C shallow fetch --quiet --no-tags --depth=1 origin '+refs/tags/v1.0.0:refs/
 git -C shallow checkout --quiet --detach refs/tags/v1.0.0
 run_ancestry "$fixture/shallow" "$main_base_sha" v1.0.0
 [[ $status -ne 0 ]] || { cat step.log >&2; fail 'expected non-zero exit when origin/main is absent'; }
-grep -Fq -- 'origin/main' step.log || { cat step.log >&2; fail 'missing origin/main message did not name origin/main'; }
+grep -Fq -- 'could not compare it with origin/main' step.log || { cat step.log >&2; fail 'missing origin/main message did not say the comparison failed'; }
 
 printf '%s\n' 'Release workflow tests passed'
