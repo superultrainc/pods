@@ -48,6 +48,7 @@ export const MODE_TITLE = 'Listening mode';
 export const DEFAULT_NAME = 'AirPods';
 export const CONNECTED_TEXT = 'Connected';
 export const NOT_CONNECTED_TEXT = 'Not connected';
+export const NOT_CHANGED_TEXT = 'Not changed';
 export const DAEMON_DOWN_TEXT = 'Pods is not running';
 export const DAEMON_DOWN_GUIDANCE = 'Run systemctl --user start podsd to see your AirPods.';
 export const REFUSED_TEXT = 'Pods refused the change.';

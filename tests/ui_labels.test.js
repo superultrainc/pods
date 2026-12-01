@@ -89,6 +89,7 @@ function gnomeLabels() {
         'meta.closed': Gnome.LID_LABELS[1],
         'status.connected': Gnome.CONNECTED_TEXT,
         'status.not-connected': Gnome.NOT_CONNECTED_TEXT,
+        'status.not-changed': Gnome.NOT_CHANGED_TEXT,
         'status.daemon-down': Gnome.DAEMON_DOWN_TEXT,
         'status.guidance': Gnome.DAEMON_DOWN_GUIDANCE,
     };

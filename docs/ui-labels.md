@@ -59,6 +59,7 @@ Casing rules the table does not repeat:
 | `meta.closed` | Closed | yes | yes | yes | lower |
 | `status.connected` | Connected | no | yes | yes | no |
 | `status.not-connected` | Not connected | yes | yes | yes | yes |
+| `status.not-changed` | Not changed | no | yes | no | no |
 | `status.daemon-down` | Pods is not running | yes | yes | yes | no |
 | `status.guidance` | Run systemctl --user start podsd to see your AirPods. | yes | yes | yes | no |
 

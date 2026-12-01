@@ -660,16 +660,19 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
         ['SetConversationalAwareness', [true]], 'tile switch call');
 
     // A refusal shows in the tile too and clears with the popup's timer.
+    const refusalReason = 'These AirPods do not support that.';
+    const refusedSubtitle = 'Not changed';
     quietly(() => harness.rejectCall(harness.state.calls.at(-1),
-        'GDBus.Error:com.superwhisper.Pods1.Error.NotSupported: These AirPods do not support that.'));
+        `GDBus.Error:com.superwhisper.Pods1.Error.NotSupported: ${refusalReason}`));
     assert(quick._errorItem.visible, 'tile shows the refusal');
-    assertEq(quick._errorLabel.text, 'These AirPods do not support that.', 'tile refusal text');
+    assertEq(quick._errorLabel.text, refusalReason, 'the menu shows the full reason');
     assertEq(quick._switches[0].item.state, false, 'tile switch reverts to the daemon state');
-    // A press on the tile changes the mode with its menu shut, so the tile's own subtitle carries the refusal.
-    assertEq(toggle.subtitle, 'These AirPods do not support that.', 'tile subtitle leads with the refusal');
+    assertEq(toggle.subtitle, refusedSubtitle, 'the closed tile shows the short refusal');
     assertEq(toggle.menu.header.subtitle, 'Off · 18%', 'menu header keeps the status');
     harness.emitStatus(makeStatus({noise_mode: 1}));
-    assertEq(toggle.subtitle, 'These AirPods do not support that.', 'a status read keeps the refusal while it lasts');
+    assertEq(toggle.subtitle, refusedSubtitle, 'a status read keeps the short refusal while it lasts');
+    assert(quick._errorItem.visible, 'a status read keeps the error row visible');
+    assertEq(quick._errorLabel.text, refusalReason, 'the menu keeps the full reason');
     harness.runTimers();
     assert(!quick._errorItem.visible, 'tile refusal clears');
     assertEq(toggle.subtitle, 'Noise Cancellation · 18%', 'tile subtitle returns to the status read during the refusal');
