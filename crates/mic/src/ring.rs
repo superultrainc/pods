@@ -22,7 +22,7 @@ const _: () = assert!(
             * FRAMES_PER_MS as u64
             <= RING_SAMPLES
 );
-/// Half a period: more than steady steering leaves standing, less than one missed cycle of a 20 ms recorder.
+/// Half an uplink period: more than steady steering leaves standing, and the realignment bound and stall floor.
 const REALIGN_MS: u16 = 15;
 /// A -45 dBFS peak in decoded audio, before the recorder's gain.
 const QUIET_PEAK: f32 = 0.005_623_413;
