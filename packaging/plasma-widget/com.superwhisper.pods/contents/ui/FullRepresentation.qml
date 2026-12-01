@@ -203,9 +203,8 @@ Item {
                             if (pressed) sliderTimer.stop()
                             else sliderTimer.restart()
                         }
-                        // QQuickSlider keeps pressed true if a key is held across focus loss or hide; release so unsent cannot stick.
+                        // A key held while focus leaves sends its release elsewhere, so pressed would stay true; release so unsent cannot stick.
                         onActiveFocusChanged: if (!activeFocus && pressed) pressed = false
-                        onVisibleChanged: if (!visible && pressed) pressed = false
 
                         // RestoreNone keeps the user's level while unsent pauses the binding.
                         Binding on value {
