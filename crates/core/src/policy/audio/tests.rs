@@ -156,6 +156,11 @@ fn listed(listed: bool) -> Fact {
     Fact::Audio(AudioFact::Card(listed))
 }
 
+/// The server the driver passes with `fact` when it was up before.
+fn folded(fact: &Fact) -> AudioServer {
+    server_after(AudioServer::Up, fact)
+}
+
 /// A link up and its card read missing at `MISSING_AT`.
 fn missing() -> Card {
     let mut card = Card::default();
@@ -191,7 +196,7 @@ fn a_card_listed_or_unread_waits_on_no_clock_and_is_never_overdue() {
         let mut card = Card::default();
         card.step(&up(), AudioServer::Up, Duration::ZERO);
         for fact in facts {
-            card.step(fact, AudioServer::Up, MISSING_AT);
+            card.step(fact, folded(fact), MISSING_AT);
         }
         assert_eq!(card.deadline(), None, "{facts:?}");
         card.step(&Fact::Tick, AudioServer::Up, late);
@@ -204,7 +209,7 @@ fn the_grace_starts_again_after_any_break_in_the_absence() {
     let again = MISSING_AT.saturating_add(GRACE / 2);
     for gap in [listed(true), Fact::Audio(AudioFact::Down)] {
         let mut card = missing();
-        card.step(&gap, AudioServer::Up, again);
+        card.step(&gap, folded(&gap), again);
         card.step(&listed(false), AudioServer::Up, again);
         assert_eq!(
             card.deadline(),
@@ -232,7 +237,7 @@ fn an_overdue_card_listed_or_unread_again_is_no_longer_overdue() {
     for back in [listed(true), Fact::Audio(AudioFact::Down)] {
         let mut card = missing();
         card.step(&Fact::Tick, AudioServer::Up, GRACE_END);
-        card.step(&back, AudioServer::Up, GRACE_END);
+        card.step(&back, folded(&back), GRACE_END);
         assert_ne!(card, Card::Overdue, "{back:?}");
     }
 }
@@ -248,7 +253,7 @@ fn an_ask_holds_for_the_link_session_and_the_next_link_up_starts_over() {
         Fact::Tick,
     ];
     for fact in &readings {
-        card.step(fact, AudioServer::Up, GRACE_END.saturating_add(GRACE));
+        card.step(fact, folded(fact), GRACE_END.saturating_add(GRACE));
         assert_eq!(card, Card::Asked, "{fact:?}");
     }
     card.step(&up(), AudioServer::Up, GRACE_END);
