@@ -25,6 +25,8 @@ Item {
     readonly property bool inTray: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading) !== 0
     // Debounces key and wheel steps and waits briefly after release so one level goes out.
     readonly property int sliderDelayMs: 180
+    // One wheel notch; touchpads send smaller deltas that add up to it.
+    readonly property int wheelNotch: 120
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 19
     Layout.preferredWidth: Kirigami.Units.gridUnit * 20
@@ -220,6 +222,24 @@ Item {
                                 full.applet.setAdaptive(adaptiveSlider.value)
                                 // Cleared after the send, so the binding takes the level the send put in status.
                                 adaptiveSlider.unsent = false
+                            }
+                        }
+
+                        // Steps 5% per wheel notch without setting stepSize, which would draw twenty ticks.
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            property int wheelDelta: 0
+                            onWheel: (wheel) => {
+                                if (adaptiveSlider.pressed) return
+                                wheelDelta += (wheel.angleDelta.y || -wheel.angleDelta.x) * (wheel.inverted ? -1 : 1)
+                                const steps = Math.trunc(wheelDelta / full.wheelNotch)
+                                if (steps === 0) return
+                                wheelDelta -= steps * full.wheelNotch
+                                const next = PodsModel.stepAdaptive(adaptiveSlider.value, steps)
+                                if (next === adaptiveSlider.value) return
+                                adaptiveSlider.value = next
+                                adaptiveSlider.moved()
                             }
                         }
                     }
