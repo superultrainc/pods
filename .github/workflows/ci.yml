@@ -201,7 +201,7 @@ jobs:
       # No development files here, so this build is the proof that pods-pw links the library by its soname alone.
       - run: test ! -e /usr/lib/x86_64-linux-gnu/libpipewire-0.3.so
       - run: cargo nextest run --workspace --locked
-      - run: cargo test --doc --workspace
+      - run: cargo test --doc --workspace --locked
       # verify needs the ExecStart program to exist and a runtime directory, so both live in a temporary home.
       - run: |
           systemd-analyze --version

@@ -41,7 +41,7 @@ const CI_STEPS: [Gate; 5] = [
     },
     Gate {
         name: "test",
-        args: &["--doc", "--workspace"],
+        args: &["--doc", "--workspace", "--locked"],
     },
     Gate {
         name: "deny",
