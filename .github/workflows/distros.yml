@@ -106,7 +106,6 @@ jobs:
                   update_status=1
                   for mirror in "${mirrors[@]}"; do
                     # Sample line: "URIs: http://archive.ubuntu.com/ubuntu/".
-                    # Match any active URIs line so the second pass also replaces the mirror written by the first.
                     sed -i "s|^URIs: .*|URIs: $mirror|" "$ubuntu_sources"
                     update_status=0
                     apt-get -o APT::Update::Error-Mode=any "${apt_opts[@]}" update || update_status=$?
