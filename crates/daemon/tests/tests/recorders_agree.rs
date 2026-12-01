@@ -269,6 +269,34 @@ fn a_one_quantum_shared_gap_on_a_delivered_graph_fails_on_attempt_one() {
 }
 
 #[test]
+fn a_one_quantum_shared_gap_is_a_rig_miss_only_when_both_recorders_lacked_a_cycle() {
+    let short = |missing: usize| (10_000_usize.saturating_sub(missing), 10_000);
+    let whole = (10_000, 10_000);
+    let split = holed(LEAD.saturating_add(SPLIT_OFFSET), 170);
+    let cases = [
+        (short(170), short(170), true),
+        (short(169), short(170), false),
+        (short(170), short(169), false),
+        (short(200), whole, false),
+        (whole, short(200), false),
+    ];
+    for (capture, witness, retried) in cases {
+        let delivery = GraphDelivery {
+            capture,
+            witness,
+            ..GraphDelivery::FULL
+        };
+        let result = judged(&split, delivery, Counts::default(), "");
+        let class = if retried {
+            is_rig_miss(&result, "one-quantum shared graph gap")
+        } else {
+            is_daemon_fault(&result)
+        };
+        assert!(class, "capture {capture:?}, witness {witness:?}: {result:?}");
+    }
+}
+
+#[test]
 fn a_one_quantum_shared_gap_with_any_counter_is_a_daemon_fault() {
     let one = |pick: usize| Counts {
         underruns: u64::from(pick == 0),
@@ -286,7 +314,7 @@ fn a_one_quantum_shared_gap_with_any_counter_is_a_daemon_fault() {
 
 #[test]
 fn a_shared_gap_shorter_or_longer_than_one_quantum_is_a_daemon_fault() {
-    // A 100-sample hole reads as at most 80 on the grid, a 220-sample one as at least 200.
+    // At this offset a 100-sample hole reads as 80 on the grid and a 220-sample one as 200.
     const HOLES: [usize; 3] = [100, 220, CYCLE];
     for hole in HOLES {
         let split = holed(LEAD.saturating_add(SPLIT_OFFSET), hole);

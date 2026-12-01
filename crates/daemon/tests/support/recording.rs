@@ -319,7 +319,7 @@ impl GraphDelivery {
         ratio(self.capture).min(ratio(self.witness))
     }
 
-    /// The frames both recorders lacked against wall time: the graph's own count of cycles it lost.
+    /// The frames both recorders lacked against wall time; a cycle the graph lost shows as at least one quantum of them.
     pub(crate) fn missing(self) -> usize {
         let missing = |(delivered, expected): (usize, usize)| expected.saturating_sub(delivered);
         missing(self.capture).min(missing(self.witness))

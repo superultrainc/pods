@@ -118,6 +118,7 @@ fn reconnected_recorder() -> Option<CaptureError> {
         min_quantum: SERVER_MIN_QUANTUM,
     };
     if let Err(error) = stopped.judge(&lengths, counts, &daemon_log) {
+        read_up_to_now(&fixture.rig, &fixture.device);
         fixture.no_uplink();
         fixture.finish();
         return Some(error);
