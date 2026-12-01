@@ -199,7 +199,7 @@ mv -- "$HOME/.bashrc" "$fixture/saved.bashrc"
 mv -- "$HOME/.zshrc" "$fixture/saved.zshrc"
 # shellcheck disable=SC2016 # the rc file's own text, written literally
 export_line='export PATH="$HOME/.local/bin:$PATH"'
-printf '%s\nexport KEEP=1\n%s' "$marker" "$marker" > "$HOME/.bashrc"
+printf '%s\nexport KEEP=1\n%s\n%s' "$marker" "$marker" "$marker" > "$HOME/.bashrc"
 printf '%s\n%s\nexport KEEP=1\n%s\n%s' "$marker" "$export_line" "$marker" "$export_line" > "$HOME/.zshrc"
 cp -- "$HOME/.bashrc" "$fixture/partial.bashrc"
 cp -- "$HOME/.zshrc" "$fixture/partial.zshrc"
