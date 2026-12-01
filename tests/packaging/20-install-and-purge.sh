@@ -193,3 +193,21 @@ remove_fixture_file "$XDG_CONFIG_HOME/fish/conf.d/pods.fish"
 PATH="$fixture/no-cmp:$PATH" "$uninstall" > result.log 2>&1
 if grep -Fq 'cmp was called' result.log; then exit 1; fi
 [[ ! -e $XDG_CONFIG_HOME/environment.d/60-pods-path.conf && ! -e $XDG_CONFIG_HOME/fish/conf.d/pods.fish ]]
+
+printf '%s\n' 'Testing that uninstall leaves rc files with only partial Pods blocks unchanged'
+mv -- "$HOME/.bashrc" "$fixture/saved.bashrc"
+mv -- "$HOME/.zshrc" "$fixture/saved.zshrc"
+# shellcheck disable=SC2016 # the rc file's own text, written literally
+export_line='export PATH="$HOME/.local/bin:$PATH"'
+printf '%s\nexport KEEP=1\n%s' "$marker" "$marker" > "$HOME/.bashrc"
+printf '%s\n%s\nexport KEEP=1\n%s\n%s' "$marker" "$export_line" "$marker" "$export_line" > "$HOME/.zshrc"
+cp -- "$HOME/.bashrc" "$fixture/partial.bashrc"
+cp -- "$HOME/.zshrc" "$fixture/partial.zshrc"
+PATH="$fixture/no-cmp:$PATH" "$uninstall" > result.log 2>&1
+if grep -Fq 'cmp was called' result.log; then exit 1; fi
+cmp -- "$fixture/partial.bashrc" "$HOME/.bashrc"
+cmp -- "$fixture/partial.zshrc" "$HOME/.zshrc"
+mv -f -- "$fixture/saved.bashrc" "$HOME/.bashrc"
+mv -f -- "$fixture/saved.zshrc" "$HOME/.zshrc"
+remove_fixture_file "$fixture/partial.bashrc"
+remove_fixture_file "$fixture/partial.zshrc"
