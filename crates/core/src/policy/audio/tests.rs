@@ -298,3 +298,41 @@ fn the_policy_asks_nothing_while_a_manual_disconnect_holds() {
         "the next link up ends the hold"
     );
 }
+
+#[test]
+fn a_card_read_before_the_server_answers_starts_no_grace() {
+    let state = State {
+        connected: true,
+        ear: EarReport::from_in_ear(true, false),
+        audio_server: AudioServer::Down,
+        ..State::default()
+    };
+    let mut policy = Policy::default();
+    drop(policy.step(&state, up(), Duration::ZERO));
+    drop(policy.step(&state, listed(false), MISSING_AT));
+    drop(policy.step(&state, Fact::Tick, GRACE_END));
+    assert_eq!(policy.card, Card::Unknown);
+    assert!(!policy.audio_ask_due(&state));
+}
+
+#[test]
+fn the_link_lost_ends_the_grace() {
+    let linked = State {
+        connected: true,
+        ear: EarReport::from_in_ear(true, false),
+        audio_server: AudioServer::Up,
+        ..State::default()
+    };
+    let unlinked = State {
+        connected: false,
+        audio_server: AudioServer::Idle,
+        ..linked.clone()
+    };
+    let mut policy = Policy::default();
+    drop(policy.step(&linked, up(), Duration::ZERO));
+    drop(policy.step(&linked, listed(false), MISSING_AT));
+    assert_eq!(policy.card.deadline(), Some(GRACE_END));
+    drop(policy.step(&unlinked, lost(), MISSING_AT));
+    assert_eq!(policy.card, Card::Unknown);
+    assert_eq!(policy.card.deadline(), None);
+}
