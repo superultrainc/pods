@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   changes:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
@@ -90,7 +90,7 @@ jobs:
 
   fast:
     needs: [changes]
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,7 +161,7 @@ jobs:
   clippy:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       CARGO_BUILD_WARNINGS: deny
@@ -176,7 +176,7 @@ jobs:
   test:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       PODS_TRAP_EXPECT_NO_RADIO: "1"
@@ -226,7 +226,7 @@ jobs:
   slow:
     needs: [changes]
     if: needs.changes.outputs.slow == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       NEXTEST_SUCCESS_OUTPUT: final
@@ -247,7 +247,7 @@ jobs:
   pw-ffi:
     needs: [changes]
     if: needs.changes.outputs.pw_ffi == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       # The generator reads the headers with this libclang, whatever other versions the image holds.
@@ -270,7 +270,7 @@ jobs:
   sanitize:
     needs: [changes]
     if: needs.changes.outputs.pw_sanitize == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       RUSTFLAGS: -Zsanitizer=address
@@ -293,7 +293,7 @@ jobs:
   home-manager:
     needs: [changes]
     if: needs.changes.outputs.home_manager == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -307,7 +307,7 @@ jobs:
   ci-ok:
     if: always()
     needs: [changes, fast, clippy, test, slow, pw-ffi, sanitize, home-manager]
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:

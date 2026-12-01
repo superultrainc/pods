@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   plan:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.build.outputs.matrix }}
@@ -36,14 +36,13 @@ jobs:
       - id: build
         env:
           EVENT_NAME: ${{ github.event_name }}
-          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
 
           is_pr = os.environ["EVENT_NAME"] == "pull_request"
-          x64 = "ubuntu-24.04" if os.environ["IS_FORK"] == "true" else "depot-ubuntu-24.04"
-          arm = "ubuntu-24.04-arm" if os.environ["IS_FORK"] == "true" else "depot-ubuntu-24.04-arm"
+          x64 = "ubuntu-24.04"
+          arm = "ubuntu-24.04-arm"
           entries = [
               {"image": "public.ecr.aws/docker/library/archlinux:latest", "runner": x64, "manager": "pacman", "pr": True},
               {"image": "public.ecr.aws/docker/library/ubuntu:24.04", "runner": x64, "manager": "apt", "pr": True},

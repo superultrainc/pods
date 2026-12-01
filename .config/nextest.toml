@@ -6,7 +6,7 @@ retries = 0
 test-threads = 36
 
 [profile.ci]
-# Depot and public GitHub runners have 4 vCPUs; integration tests wait on wall-clock timers.
+# GitHub-hosted runners for public repositories have 4 vCPUs. Integration tests wait on wall-clock timers.
 test-threads = 16
 
 [test-groups]
