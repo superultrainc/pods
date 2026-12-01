@@ -13,7 +13,7 @@ use pods_samples::uplink::tone_unit;
 use serde_json::Value;
 
 use super::rig::Rig;
-use super::{Daemon, wait_for};
+use super::{Daemon, HANG_LIMIT, wait_for};
 
 /// Superwhisper's recorder takes 16 kHz.
 pub(crate) const RECORDER_RATE: u32 = 16_000;
@@ -233,10 +233,9 @@ pub(crate) fn marked(samples: &[i16]) -> Vec<Range<usize>> {
 pub(crate) fn dictation_marks(samples: &[i16]) -> Vec<Range<usize>> {
     use pods_samples::opus::{MARK_HZ, TONE_DBFS, TONE_HZ};
 
-    const MAX_OPENING_RATIO: f64 = 1.10;
     let peak = 10_f64.powf(f64::from(TONE_DBFS) / 20.0) * gain();
     marked_at(samples, peak, |chunk| {
-        let power = |pitch| power_at(chunk, pitch).max(power_at(chunk, pitch * MAX_OPENING_RATIO));
+        let power = |pitch| power_at(chunk, pitch).max(power_at(chunk, pitch * OPENING_RATIO));
         (power(f64::from(MARK_HZ)), power(f64::from(TONE_HZ)))
     })
 }
@@ -275,8 +274,163 @@ fn power_at(samples: &[i16], hz: f64) -> f64 {
     last * last + before * before - coefficient * last * before
 }
 
-/// How far apart two recordings of one node may place a mark: two 2.5 ms analysis windows fit, one lost 20 ms graph cycle does not.
+/// How far apart two recordings of one node may place a mark: 10 ms covers differences between analysis grids, but not a lost 20 ms graph cycle.
 const SAME_PLACE: Duration = Duration::from_millis(10);
+
+pub(crate) struct JudgedCapture<'server> {
+    capture: Recorder<'server>,
+    witness: Recorder<'server>,
+}
+
+#[derive(Debug)]
+pub(crate) struct VerifiedRecording {
+    samples: Vec<i16>,
+    marks: Vec<Range<usize>>,
+}
+
+#[derive(Debug)]
+pub(crate) enum CaptureError {
+    RigMiss(String),
+    SharedCut(String),
+}
+
+impl<'server> JudgedCapture<'server> {
+    pub(crate) fn new(capture: Recorder<'server>, witness: Recorder<'server>) -> Self {
+        Self { capture, witness }
+    }
+
+    pub(crate) fn capture_frames(&self) -> u64 {
+        self.capture.frames_on_disk()
+    }
+
+    /// Counts the same additional span on each file before either recorder stops.
+    pub(crate) fn wait_more(&self, span: Duration) {
+        let recorders = [&self.capture, &self.witness];
+        let targets = recorders.map(|recorder| {
+            usize::try_from(recorder.frames_on_disk())
+                .unwrap()
+                .saturating_add(frames_at(span, recorder.rate()))
+        });
+        for (recorder, target) in recorders.into_iter().zip(targets) {
+            recorder.wait_frames(target, HANG_LIMIT);
+        }
+    }
+
+    pub(crate) fn finish(self, lengths: &[Duration]) -> Result<VerifiedRecording, CaptureError> {
+        let samples = self.capture.finish();
+        let witness = self.witness.finish();
+        let marks = judge_marks(&samples, &witness, lengths)?;
+        Ok(VerifiedRecording { samples, marks })
+    }
+
+    pub(crate) fn timing_miss(self, reason: &str) -> CaptureError {
+        let capture = self.capture.finish();
+        let witness = self.witness.finish();
+        let heard = dictation_marks(&capture);
+        let witnessed = dictation_marks(&witness);
+        CaptureError::RigMiss(format!(
+            "{reason}; capture marks {heard:?} ({} samples), witness marks {witnessed:?} ({} samples)",
+            capture.len(),
+            witness.len()
+        ))
+    }
+}
+
+impl VerifiedRecording {
+    pub(crate) fn samples(&self) -> &[i16] {
+        &self.samples
+    }
+}
+
+pub(crate) fn assert_marks<'recording>(
+    recording: &'recording VerifiedRecording,
+    lengths: &[Duration],
+    opening: (u32, Option<u32>),
+) -> &'recording [Range<usize>] {
+    if let Some(problem) = mark_problem(&recording.marks, lengths) {
+        panic!(
+            "{problem}, {} samples, opening {opening:?}",
+            recording.samples.len()
+        );
+    }
+    &recording.marks
+}
+
+const OPENING_RATIO: f64 = 1.10;
+
+fn mark_problem(marks: &[Range<usize>], lengths: &[Duration]) -> Option<String> {
+    const ANALYSIS_SLACK: Duration = Duration::from_millis(5);
+    if marks.len() != lengths.len() {
+        return Some(format!(
+            "expected {} marks, detected {}",
+            lengths.len(),
+            marks.len()
+        ));
+    }
+    marks.iter().zip(lengths).find_map(|(mark, length)| {
+        let minimum = frames(length.div_f64(OPENING_RATIO).saturating_sub(ANALYSIS_SLACK));
+        (mark.len() < minimum)
+            .then(|| format!("mark was cut: {mark:?}, at least {minimum} samples required"))
+    })
+}
+
+pub(crate) fn judge_marks(
+    capture: &[i16],
+    witness: &[i16],
+    lengths: &[Duration],
+) -> Result<Vec<Range<usize>>, CaptureError> {
+    let heard = dictation_marks(capture);
+    let witnessed = dictation_marks(witness);
+    let evidence = || {
+        format!(
+            "capture marks {heard:?} ({} samples), witness marks {witnessed:?} ({} samples)",
+            capture.len(),
+            witness.len()
+        )
+    };
+    match (
+        mark_problem(&heard, lengths),
+        mark_problem(&witnessed, lengths),
+    ) {
+        (Some(cut), Some(other_cut)) => Err(CaptureError::SharedCut(format!(
+            "both recorders failed: capture: {cut}; witness: {other_cut}; {}",
+            evidence()
+        ))),
+        (Some(cut), None) => Err(CaptureError::RigMiss(format!(
+            "only capture failed: {cut}; {}",
+            evidence()
+        ))),
+        (None, Some(cut)) => Err(CaptureError::RigMiss(format!(
+            "only witness failed: {cut}; {}",
+            evidence()
+        ))),
+        (None, None) => {
+            if let Some(detail) = recorders_disagree(capture, witness) {
+                return Err(CaptureError::RigMiss(format!("{detail}; {}", evidence())));
+            }
+            Ok(heard)
+        }
+    }
+}
+
+#[expect(
+    clippy::print_stderr,
+    reason = "the run records the evidence for the retry"
+)]
+pub(crate) fn retry_rig_miss(mut run: impl FnMut() -> Option<CaptureError>) {
+    const MAX_ATTEMPTS: usize = 2;
+    for attempt in 1..=MAX_ATTEMPTS {
+        match run() {
+            None => return,
+            Some(CaptureError::RigMiss(detail)) if attempt < MAX_ATTEMPTS => {
+                eprintln!("attempt {attempt}: {detail}; retrying on a fresh fixture");
+            }
+            Some(CaptureError::RigMiss(detail) | CaptureError::SharedCut(detail)) => {
+                panic!("attempt {attempt}: {detail}");
+            }
+        }
+    }
+}
 
 /// The rig miss when two recorders of the daemon's node heard its marks apart, which only a cycle one of them lost can do.
 pub(crate) fn recorders_disagree(capture: &[i16], witness: &[i16]) -> Option<String> {

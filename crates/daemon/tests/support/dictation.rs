@@ -11,7 +11,7 @@ use pods_samples::MODEL_NUMBER;
 
 use super::audio::{FakeAudio, Recorder as Listed, RecorderId};
 use super::pipewire::{node_name, record, start, wait_node};
-use super::recording::frames_at;
+use super::recording::{JudgedCapture, frames_at};
 use super::rig::{Device, Rig};
 use super::uplink::{read_up_to_now, rig_with_audio, starts, stops, wait_mic};
 use super::{HANG_LIMIT, wait_for};
@@ -69,13 +69,13 @@ impl Fixture {
         record(&self.rig, &self.server, "dictation.wav")
     }
 
-    /// A second recorder of the daemon's node: the daemon gives both the same buffers, so only a cycle one of them lost sets them apart.
     pub(crate) fn witness(&self) -> Recorder<'_> {
-        let source = node_name();
-        let file = self.rig.session().dir.path().join("witness.wav");
-        let witness = Recorder::witness(&self.server, &source, &file);
-        self.server.link(&source, witness.node());
-        witness
+        witness(&self.rig, &self.server)
+    }
+
+    pub(crate) fn judged_capture(&self) -> JudgedCapture<'_> {
+        let witness = witness(&self.rig, &self.server);
+        JudgedCapture::new(self.capture(), witness)
     }
 
     pub(crate) fn call(&self) -> Recorder<'_> {
@@ -133,6 +133,15 @@ impl Fixture {
     pub(crate) fn finish(self) {
         self.rig.finish();
     }
+}
+
+/// The second recorder hears the same buffers under its own node name.
+pub(crate) fn witness<'server>(rig: &Rig, server: &'server Server) -> Recorder<'server> {
+    let source = node_name();
+    let file = rig.session().dir.path().join("witness.wav");
+    let witness = Recorder::witness(server, &source, &file);
+    server.link(&source, witness.node());
+    witness
 }
 
 // Sample input: `dictation: opening 115 ms behind, caught up after 1180 ms`.
