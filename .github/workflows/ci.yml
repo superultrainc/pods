@@ -99,6 +99,7 @@ jobs:
       - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
         with:
           advanced-security: false
+          online-audits: ${{ github.event_name != 'pull_request' }}
       # The stock plugin validator refuses a plugin folder that holds a symlink.
       - run: |
           tracked=$(git ls-files -s)
