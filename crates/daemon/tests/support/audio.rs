@@ -194,6 +194,10 @@ impl FakeAudio {
         self.change(|state| state.set_default_sink(name));
     }
 
+    pub(crate) fn announce_client_change(&self) {
+        self.change(State::announce_client_change);
+    }
+
     pub(crate) fn announce_server_change(&self) {
         self.change(State::announce_server_change);
     }
