@@ -99,6 +99,14 @@ Deno.test("battery rows carry labels, meta and the case lid", () => {
   assertEq(Plasma.batteryRows(Core, Core.defaultStatus()), [], "nothing heard")
 })
 
+Deno.test("case and headset charging labels come from Model.js", () => {
+  const stub = { ...Core, lidText: () => "", podMeta: () => "X" }
+  assertEq(Plasma.caseMeta(stub, { lidState: Core.LID_OPEN, caseBattery: { charging: true } }), "X", "case charging")
+  const headset = Core.parseStatus(maxLine)
+  headset.headset.charging = true
+  assertEq(Plasma.batteryRows(stub, headset)[0].meta, "X", "headset charging")
+})
+
 Deno.test("icons, names and subtitles", () => {
   const pro = Core.parseStatus(statusLine())
   assertEq(Plasma.iconName(Core, pro), "pods-pro-symbolic", "pro icon")

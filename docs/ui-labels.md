@@ -5,8 +5,9 @@ tray say the same thing in the same words. This table is the contract:
 `tests/ui_labels.test.js` reads it and checks every surface against it, so a
 label changes here first.
 
-Each surface keeps its words in one file and draws nothing else from string
-literals:
+Each surface keeps the shared labels below in one file rather than spelling
+them as literals elsewhere; surface-only settings pages, such as Plasma's
+poll-interval configuration, keep their own labels:
 
 | Surface | Source of its words |
 |---|---|

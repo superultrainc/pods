@@ -48,7 +48,7 @@ function panelBattery(core, status) {
 function caseMeta(core, status) {
   var lid = core.lidText(status.lidState)
   if (lid !== "") return lid
-  return status.caseBattery.charging ? "Charging" : ""
+  return core.podMeta({ charging: status.caseBattery.charging, inEar: false })
 }
 
 function batteryRow(core, label, pod, meta) {
@@ -66,7 +66,8 @@ function batteryRow(core, label, pod, meta) {
 function batteryRows(core, status) {
   if (status.isHeadset) {
     if (status.headset.level === core.LEVEL_UNKNOWN) return []
-    return [batteryRow(core, core.LABEL_HEADPHONES, status.headset, status.headset.charging ? "Charging" : "")]
+    return [batteryRow(core, core.LABEL_HEADPHONES, status.headset,
+      core.podMeta({ charging: status.headset.charging, inEar: false }))]
   }
   var rows = []
   if (status.left.level !== core.LEVEL_UNKNOWN) {
