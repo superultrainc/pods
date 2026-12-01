@@ -76,17 +76,19 @@ jobs:
           IMAGE: ${{ matrix.image }}
           MANAGER: ${{ matrix.manager }}
         run: |
+          pull_tries=3
+          pull_backoff_seconds=5
           # Registry rate limits fail individual pulls; retry before running the container.
-          for attempt in 1 2 3; do
+          for ((attempt = 1; attempt <= pull_tries; attempt++)); do
             pull_status=0
             docker pull "$IMAGE" || pull_status=$?
             if [ "$pull_status" -eq 0 ]; then
               break
             fi
-            if [ "$attempt" -eq 3 ]; then
+            if [ "$attempt" -eq "$pull_tries" ]; then
               exit "$pull_status"
             fi
-            sleep "$((attempt * 5))"
+            sleep "$((attempt * pull_backoff_seconds))"
           done
           docker run --rm -v "$PWD:/workspace:ro" -w /workspace -e MANAGER "$IMAGE" bash -euc '
             case "$MANAGER" in
@@ -103,6 +105,7 @@ jobs:
                   # Try each mirror in turn so indexes and packages come from one mirror with stock by-hash.
                   update_status=1
                   for mirror in "${mirrors[@]}"; do
+                    # Sample line: "URIs: http://archive.ubuntu.com/ubuntu/".
                     # Match any active URIs line so the second pass also replaces the mirror written by the first.
                     sed -i "s|^URIs: .*|URIs: $mirror|" "$ubuntu_sources"
                     update_status=0

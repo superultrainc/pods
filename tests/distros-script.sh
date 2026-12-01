@@ -160,6 +160,7 @@ grep -Fq 'exec setpriv' container.sh || fail "could not read the container scrip
 mkdir -- stubs
 cat > stubs/apt-get <<'STUB'
 #!/usr/bin/env bash
+# Sample line: "URIs: http://azure.archive.ubuntu.com/ubuntu/".
 if [[ -n ${UBUNTU_SOURCES:-} && -f $UBUNTU_SOURCES ]]; then
     while IFS= read -r line; do
         if [[ $line == 'URIs: '* ]]; then
