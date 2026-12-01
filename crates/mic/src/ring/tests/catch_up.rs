@@ -354,3 +354,70 @@ fn repeated_512_frame_slips_keep_the_tail_at_the_recorder_deadline() {
         "repeated 512-frame slips left {queued} frames queued at stop and {missed} missed at the tail deadline"
     );
 }
+
+#[test]
+fn a_missed_cycle_does_not_end_an_anchor_correction_early() {
+    const SHORT_QUANTUM: usize = 683;
+    const SHORT_PERIOD: Duration = Duration::from_nanos(10_671_875);
+    const CAPACITY: usize = 2 * SHORT_QUANTUM;
+    const WARMUP_READS: usize = 20;
+    const ADVANCE_MS: i64 = 12;
+    const READS_BEFORE_SLIP: usize = 4;
+    const READS_AFTER_SLIP: usize = 150;
+    let bound = i64::from(REALIGN_MS) * i64::from(crate::FRAMES_PER_MS);
+    // The taper hands back to steering a fraction of a millisecond above the floor.
+    let near_floor = i64::from(OPENING_EXIT_MS + 1) * i64::from(crate::FRAMES_PER_MS);
+    for (missed, converter) in [(1, false), (1, true), (2, false), (2, true)] {
+        let ring = Arc::new(Ring::new());
+        let (mut reader, resync) = Reader::new(Arc::clone(&ring), Arc::default());
+        ring.start_run(Path::Dictation);
+        ring.publish(0);
+        resync.request();
+        let mut now = Duration::from_millis(u64::from(DOAP_LATENCY_MS)) + SHORT_PERIOD;
+        let mut heard = [0.0; CAPACITY];
+        let (mut ratio, mut fraction) = (1.0, 0.0);
+        let mut step = |reader: &mut Reader, now: Duration| {
+            let end = scaled(ns_of(now), RATE_HZ, NS_PER_SECOND);
+            ring.write((ring.end()..end).map(|_| SPEECH_FLOOR));
+            if converter {
+                let count = converter_request(SHORT_QUANTUM, ratio, &mut fraction);
+                ratio = reader.read_for_converter(now, &mut heard[..count], CAPACITY);
+                let (target, _) = ring.target(now).unwrap();
+                (now.saturating_add(SHORT_PERIOD), target - reader.next)
+            } else {
+                ratio = reader.read(now, &mut heard[..SHORT_QUANTUM]);
+                let (target, _) = ring.target(now).unwrap();
+                (
+                    now.saturating_add(SHORT_PERIOD.div_f64(ratio)),
+                    target - reader.next,
+                )
+            }
+        };
+        for _ in 0..WARMUP_READS {
+            (now, _) = step(&mut reader, now);
+        }
+        assert_eq!(reader.catch_up_left, 0);
+
+        ring.publish(-ADVANCE_MS * NS_PER_MS);
+        for _ in 0..READS_BEFORE_SLIP {
+            (now, _) = step(&mut reader, now);
+            assert_eq!(reader.catch_up_floor, OPENING_EXIT_MS);
+        }
+        now = now.saturating_add(SHORT_PERIOD.saturating_mul(missed));
+        let (mut lag, mut slipped) = (0, 0);
+        for read in 0..READS_AFTER_SLIP {
+            (now, lag) = step(&mut reader, now);
+            if read == 0 {
+                slipped = lag;
+            }
+        }
+        assert!(
+            slipped > bound,
+            "{missed} missed, converter {converter}: {slipped} frames after the slip"
+        );
+        assert!(
+            lag <= near_floor,
+            "{missed} missed, converter {converter}: the anchor correction stopped at {lag} frames of lag, not near {OPENING_EXIT_MS} ms"
+        );
+    }
+}
