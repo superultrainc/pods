@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Failed install rollback, interrupt, SIGPIPE, hint, and dependency cases; sourced by tests/packaging.sh.
+[[ -f ${fixture:-}/.pods-packaging-fixture ]] || { printf '%s: run tests/packaging.sh, which makes the fixture this part writes into\n' "${BASH_SOURCE[0]}" >&2; exit 1; }
 
 printf '%s\n' 'Testing that a failed install puts the legacy widget back'
 real_mv=$(command -v mv)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Uninstall and systemd unit ownership cases; sourced by tests/packaging.sh.
+[[ -f ${fixture:-}/.pods-packaging-fixture ]] || { printf '%s: run tests/packaging.sh, which makes the fixture this part writes into\n' "${BASH_SOURCE[0]}" >&2; exit 1; }
 
 printf '%s\n' 'Testing that uninstall leaves a separately managed daemon alone'
 printf '[Service]\nExecStart=/usr/bin/true\n' > "$fixture/separately-managed.service"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fixture guards, archive checksums, and third-party licence cases; sourced by tests/packaging.sh.
+[[ -f ${fixture:-}/.pods-packaging-fixture ]] || { printf '%s: run tests/packaging.sh, which makes the fixture this part writes into\n' "${BASH_SOURCE[0]}" >&2; exit 1; }
 
 printf '%s\n' 'Testing that the suite refuses to delete outside its fixture'
 # Every target sits inside the real fixture, so a guard that failed open could only delete there.

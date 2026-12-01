@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Source install, upgrade, rollback, and initial uninstall purge cases; sourced by tests/packaging.sh.
+[[ -f ${fixture:-}/.pods-packaging-fixture ]] || { printf '%s: run tests/packaging.sh, which makes the fixture this part writes into\n' "${BASH_SOURCE[0]}" >&2; exit 1; }
 
 printf '%s\n' 'Testing source checkout, legacy migration, and PATH idempotency'
 expect_error 'missing executable' "$install" --binary "$fixture/no-such-binary"
