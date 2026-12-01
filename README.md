@@ -233,8 +233,8 @@ installs the PipeWire and BlueZ packages if they are missing, and starts the
 `podsd.service` systemd user unit. Pass `sh -s -- --version 1.0.0` to choose a
 release, or `sh -s -- --version 1.0.0 --dry-run` to see its download URLs.
 
-For a home install, rerun the first command above without `--version`. The
-web bundle uses the latest GitHub release and keeps your pairing keys and
+To update a home install, rerun the first command above without `--version`.
+The web bundle uses the latest GitHub release and keeps your pairing keys and
 settings. If the home install already has different files for that release
 version, the installer refuses to replace them. Follow the home Uninstall
 steps without `--purge` before retrying.
@@ -249,9 +249,10 @@ package can trail GitHub releases. Update a package install with
 ### Your distro
 
 The installer is written for the releases below. It finds `pacman`,
-`apt-get`, `dnf` or `zypper` and installs three packages with it: PipeWire,
-its PulseAudio layer and BlueZ (`pipewire pipewire-pulse bluez` on Arch and
-Debian, `pipewire pipewire-pulseaudio bluez` on Fedora and openSUSE).
+`apt-get`, `dnf` or `zypper` and installs three packages with it (or with
+`omarchy pkg add` on Omarchy): PipeWire, its PulseAudio layer and BlueZ
+(`pipewire pipewire-pulse bluez` on Arch and Debian, `pipewire
+pipewire-pulseaudio bluez` on Fedora and openSUSE).
 
 - **Arch:** Omarchy, Arch, CachyOS
 - **Debian:** Ubuntu 24.04 or later, Linux Mint 22 or later, Debian 13 or later

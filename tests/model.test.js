@@ -550,3 +550,44 @@ Deno.test("Omarchy plugin model and contrast", () => {
   }
   console.log("model.test.js: all checks passed")
 })
+
+Deno.test("PodRow.qml paints every Text with a text-contrast ink", () => {
+  const source = Deno.readTextFileSync(new URL("../PodRow.qml", import.meta.url))
+  const textInks = new Set(["foreground", "quiet", "lowBatteryText"])
+  // Sample input: "Text {\n ... color: podRow.low ? podRow.colors.lowBatteryText : podRow.colors.foreground\n ... }".
+  const blocks = [...source.matchAll(/\bText\s*\{[^}]*\}/g)]
+  if (blocks.length < 3) throw new Error("PodRow.qml Text blocks shrank to " + blocks.length)
+  for (const [block] of blocks) {
+    const colorLine = block.match(/^\s*color:.*$/m)
+    if (!colorLine) throw new Error("PodRow.qml Text block has no color: line")
+    const roles = [...colorLine[0].matchAll(/podRow\.colors\.([A-Za-z0-9_]+)/g)].map(match => match[1])
+    if (roles.length === 0) throw new Error("PodRow.qml Text color uses no podRow.colors role: " + colorLine[0].trim())
+    for (const role of roles) {
+      if (!textInks.has(role)) throw new Error("PodRow.qml Text uses non-text ink: " + role)
+    }
+  }
+  if (!source.includes("podRow.low ? podRow.colors.lowBattery : podRow.colors.meterFill")) {
+    throw new Error("PodRow.qml meter bar no longer uses graphic ink lowBattery")
+  }
+  const panel = Deno.readTextFileSync(new URL("../Panel.qml", import.meta.url))
+  // Sample input: "    lowBatteryText: urgent," and "  readonly property color urgent: inkColor(inks.error)".
+  if (!/^\s*lowBatteryText: urgent,$/m.test(panel)) throw new Error("Panel.qml lowBatteryText is not the text ink urgent")
+  if (!/^\s*readonly property color urgent: inkColor\(inks\.error\)$/m.test(panel)) {
+    throw new Error("Panel.qml urgent is not inks.error, the 4.5:1 text ink")
+  }
+})
+
+Deno.test("Model.showsEarDetection hides Ear detection for an unknown model", () => {
+  const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
+  const Model = new Function(source + "; return { parseStatus, showsEarDetection }")()
+  const cases = [
+    ["known model connected", '{"schema_version":1,"connected":true,"model_int":10}', true],
+    ["unknown model connected", '{"schema_version":1,"connected":true,"model_int":0}', false],
+    ["missing model_int connected", '{"schema_version":1,"connected":true}', false],
+    ["known model disconnected", '{"schema_version":1,"connected":false,"model_int":10}', false],
+  ]
+  for (const [label, raw, expected] of cases) {
+    const actual = Model.showsEarDetection(Model.parseStatus(raw))
+    if (actual !== expected) throw new Error(label + ": expected " + expected + ", got " + actual)
+  }
+})

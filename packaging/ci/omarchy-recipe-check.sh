@@ -39,10 +39,10 @@ trap finish EXIT
 
 # The functions below run inside the containers, sent as text by declare -f.
 
-# build_steps <arch>: the negative controls first, then the package, in a container with the scratch folder writable.
+# build_steps <arch> <pkgrel>: the negative controls first, then the package, in a container with the scratch folder writable.
 build_steps() {
     set -euo pipefail
-    local arch=$1 version_paths version package listing bad owner
+    local arch=$1 pkgrel=$2 version_paths version package listing bad owner
     step='Install the build tools'
     trap 'status=$?; ((status == 0)) || printf "FAIL %s (exit %s)\n" "$step" "$status" >&2' EXIT
     if ! pacman -Syu --needed --noconfirm base-devel minisign > /tmp/pacman.log 2>&1; then
@@ -91,7 +91,7 @@ build_steps() {
         cat /tmp/work/signed.log >&2
         return 1
     fi
-    package="/tmp/work/signed/pods-$version-1-$arch.pkg.tar.zst"
+    package="/tmp/work/signed/pods-$version-$pkgrel-$arch.pkg.tar.zst"
     mapfile -t listing < <(cd /tmp/work/signed && runuser -u builder -- makepkg --packagelist)
     if [[ ${#listing[@]} != 1 || ${listing[0]} != "$package" || ! -f $package ]]; then
         printf 'makepkg: expected the one package %s, listed: %s\n' "$package" "${listing[*]}" >&2
@@ -158,10 +158,10 @@ expect_stop_in_prepare() {
     grep -F -e "$2" -e 'A failure occurred in prepare()' "$log"
 }
 
-# check_steps <channel> <version> <package file>: install and inspect in a fresh container, the scratch folder read-only.
+# check_steps <channel> <version> <pkgrel> <package file>: install and inspect in a fresh container, the scratch folder read-only.
 check_steps() {
     set -euo pipefail
-    local channel=$1 version=$2 package=/scratch/out/$3 output
+    local channel=$1 version=$2 pkgrel=$3 package=/scratch/out/$4 output
     step="Point pacman at $channel"
     trap 'status=$?; ((status == 0)) || printf "FAIL %s (exit %s)\n" "$step" "$status" >&2' EXIT
     if ! bash /opr-helpers/fast-ring-check.sh prepare "$channel" x86_64 --no-omarchy > /tmp/prepare.log 2>&1; then
@@ -184,7 +184,7 @@ check_steps() {
         return 1
     fi
     output=$(pacman -Q pods)
-    [[ $output == "pods $version-1" ]] || { printf 'pacman: installed %s\n' "$output" >&2; return 1; }
+    [[ $output == "pods $version-$pkgrel" ]] || { printf 'pacman: installed %s\n' "$output" >&2; return 1; }
     printf 'PASS %s: inspector result empty; %s\n' "$step" "$(pacman -Q glibc libpipewire pipewire-pulse bluez | tr '\n' ' ')"
 
     step="ldd -r /usr/bin/pods on $channel"
@@ -232,7 +232,19 @@ bundle=$(realpath -e -- "$1") || { printf 'bundle: no such file: %s\n' "$1" >&2;
 [[ -f $bundle && -r $bundle ]] || { printf 'bundle: not a readable file: %s\n' "$bundle" >&2; exit 2; }
 helpers=$(realpath -e -- "$2/helpers") || { printf 'Omarchy package repository: no helpers folder in %s\n' "$2" >&2; exit 2; }
 [[ -f $helpers/fast-ring-check.sh ]] || { printf 'Omarchy package repository: no fast-ring-check.sh in %s\n' "$helpers" >&2; exit 2; }
+# A colon would split the podman volume argument at the wrong place.
+if [[ $helpers == *:* ]]; then
+    printf 'refusing a colon in the Omarchy package repository path: %s\n' "$helpers" >&2
+    exit 2
+fi
 command -v podman > /dev/null || { printf 'podman: not found on PATH\n' >&2; exit 2; }
+# Sample line: pkgrel=1 in packaging/omarchy/pods/PKGBUILD.
+mapfile -t pkgrel_lines < <(grep -E '^pkgrel=' "$recipe/PKGBUILD" || true)
+if ((${#pkgrel_lines[@]} != 1)) || [[ ! ${pkgrel_lines[0]} =~ ^pkgrel=[0-9]+$ ]]; then
+    printf 'recipe: expected one numeric pkgrel in %s\n' "$recipe/PKGBUILD" >&2
+    exit 1
+fi
+pkgrel=${pkgrel_lines[0]#pkgrel=}
 printf 'PASS %s: %s, %s\n' "$step" "$bundle" "$helpers"
 
 step='Make the scratch folder'
@@ -251,13 +263,13 @@ cp -- "$recipe/PKGBUILD" "$recipe/90-pods-user-setup.hook" "$recipe/package-user
 printf 'PASS %s: %s\n' "$step" "$scratch"
 
 step='Negative controls, then the build'
-run_container rw build_steps "$arch"
+run_container rw build_steps "$arch" "$pkgrel"
 
 step='Read the build result'
 version=$(< "$scratch/out/version")
 # The build container wrote this file, so it is checked before use.
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'build: unusable version %q\n' "$version" >&2; exit 1; }
-package="pods-$version-1-$arch.pkg.tar.zst"
+package="pods-$version-$pkgrel-$arch.pkg.tar.zst"
 packages=("$scratch"/out/*.pkg.tar.zst)
 [[ ${#packages[@]} == 1 && ${packages[0]} == "$scratch/out/$package" ]] || {
     printf 'build: expected only %s in %s\n' "$package" "$scratch/out" >&2
@@ -267,7 +279,7 @@ printf 'PASS %s: %s\n' "$step" "$package"
 
 for channel in "${channels[@]}"; do
     step="Check on $channel"
-    run_container ro check_steps "$channel" "$version" "$package"
+    run_container ro check_steps "$channel" "$version" "$pkgrel" "$package"
 done
 step=''
 printf 'PASS the recipe builds, refuses a bad signature and installs cleanly on %s\n' "${channels[*]}"

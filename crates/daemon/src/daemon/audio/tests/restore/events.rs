@@ -477,29 +477,19 @@ fn an_emptied_list_is_told_only_once_its_second_read_is_answered() {
     assert_eq!(answered, [LIST; 2]);
 }
 
-/// What is told and read when a recorder event arrives before the second read of an emptied list is answered empty, and `listed` is read after it.
-fn after_a_recorder_event_before_the_second_answer(
-    kind: SubscriptionEventType,
-    listed: Vec<SourceOutputInfo>,
-) -> (Vec<AudioFact>, Vec<CommandTag>) {
-    on_paused_clock(async {
+#[test]
+fn an_emptied_list_answered_again_after_a_recorder_event_is_not_told() {
+    let (told, answered) = on_paused_clock(async {
         let mut server = with_a_recorder().await;
         server.empty().await;
         let (seq, command) = server.list_asked().await;
-        let event = recorder_event(kind);
+        let event = recorder_event(SubscriptionEventType::New);
         server.stream.write_all(&event).await.unwrap();
         server.answer(seq, &command).await;
-        server.recorders = listed;
+        server.recorders = vec![stream_on(MICROPHONE_INDEX, None)];
         server.answer_until_quiet().await;
         (server.told(), server.finish().await)
-    })
-}
-
-#[test]
-fn an_emptied_list_answered_again_after_a_recorder_event_is_not_told() {
-    let listed = vec![stream_on(MICROPHONE_INDEX, None)];
-    let (told, answered) =
-        after_a_recorder_event_before_the_second_answer(SubscriptionEventType::New, listed);
+    });
     assert_eq!(told, []);
     assert_eq!(answered, [LIST; 3]);
 }

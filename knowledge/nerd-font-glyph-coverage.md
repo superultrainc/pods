@@ -46,10 +46,9 @@ either.
 # What the plugin does
 
 The selected listening mode is marked with `nf-md-check`, which was measured
-working. The bar and hero mark is drawn in `AirPodsIcon.qml` with
-`QtQuick.Shapes`, the same choice the stock Tailscale plugin makes for its dot
-grid, and for the same reason: a mark that cannot depend on what the active
-theme's font happens to carry. Since 2026-08-20 it draws one of three product
+working. The bar and hero mark is drawn in `AirPodsIcon.qml` by rasterising an
+inline SVG `Image` at window device pixels, so the mark never depends on what
+the active theme's font happens to carry. Since 2026-08-20 it draws one of three product
 outlines taken from the chapter nav on apple.com/airpods, picked from
 `is_headset` and `is_pro_series`, and each outline is fitted to its measured ink
 box because Apple's artboards sit the art low and leave uneven margin. They are

@@ -49,6 +49,7 @@ through the final `echo`, while the daemon is stopped:
 "custom/pods": {
   "exec": "pods watch | jq --unbuffered --compact-output --from-file ~/.config/waybar/pods.jq; echo '{\"text\": \"\"}'",
   "return-type": "json",
+  "escape": true,
   "restart-interval": 5,
   "format": "{text}"
 }

@@ -14,6 +14,7 @@ Item {
   property bool connected: false
   property string deviceName: ""
   property string modelName: ""
+  property int modelInt: 0
   property bool isProSeries: false
   property bool isHeadset: false
   property bool supportsNoiseOff: true
@@ -107,6 +108,7 @@ Item {
     connected = false
     deviceName = ""
     modelName = ""
+    modelInt = 0
     isProSeries = false
     isHeadset = false
     mic = ""
@@ -121,6 +123,7 @@ Item {
     connected = status.connected
     deviceName = status.deviceName
     modelName = status.modelName
+    modelInt = status.modelInt
     isProSeries = status.isProSeries
     isHeadset = status.isHeadset
     supportsNoiseOff = status.supportsNoiseOff
@@ -292,6 +295,8 @@ Item {
         // Only the refused control lets go; the re-read here shows the daemon's value for it.
         root._holds = Model.releaseHold(root._holds, root._runningField, root._queued)
         root.refresh()
+        // Clear first so an identical refusal still fires onActionStatusChanged for the bar tooltip.
+        root.actionStatus = ""
         // The program that ran picks the fallback because daemonCurrent can change during the read.
         root.actionStatus = Model.commandFailureText(
           exitCode, commandProcess.command[0] === Model.SET_PROGRAM, commandErr.text)
