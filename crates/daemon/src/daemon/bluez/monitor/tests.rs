@@ -6,7 +6,7 @@ use std::task::Poll;
 
 use pods_core::policy::{MonitorFact, Sighting};
 use pods_proto::addr::BdAddr;
-use pods_proto::proximity::{ADVERT_LEN, APPLE_COMPANY_ID};
+use pods_proto::proximity::{ADVERT_LEN, APPLE_COMPANY_ID, AdvertData, SEALED_LEN};
 use proptest::prelude::*;
 use tokio::sync::mpsc;
 use tokio::task::yield_now;
@@ -40,19 +40,64 @@ fn manufacturer_data(company: u16, bytes: Vec<u8>) -> Variant<'static> {
     Variant::from(HashMap::from([(company, Variant::from(bytes))]))
 }
 
-fn read_entry(len: usize) -> Option<[u8; ADVERT_LEN]> {
-    apple_advert(&manufacturer_data(APPLE_COMPANY_ID, data(len)))
+fn read_entry(len: usize) -> Option<AdvertData> {
+    let mut bytes = data(len);
+    if let Some(first) = bytes.first_mut() {
+        *first = 0x07;
+    }
+    apple_advert(&manufacturer_data(APPLE_COMPANY_ID, bytes))
 }
 
 #[test]
 fn an_apple_entry_of_the_advert_length_or_more_is_read_by_its_first_bytes() {
-    let first: [u8; ADVERT_LEN] = data(ADVERT_LEN).try_into().unwrap();
-    let wanted = Some(first);
+    let mut leading = data(ADVERT_LEN);
+    leading[0] = 0x07;
+    let first: [u8; ADVERT_LEN] = leading.try_into().unwrap();
+    let wanted = Some(AdvertData::Pods(first));
     assert_eq!(read_entry(ADVERT_LEN), wanted);
     assert_eq!(read_entry(ADVERT_LEN + 4), wanted);
     for len in 0..ADVERT_LEN {
         assert_eq!(read_entry(len), None, "{len}");
     }
+}
+
+#[test]
+fn the_cases_own_advert_is_read_by_its_fixed_header() {
+    let mut entry = vec![0x07, 0x11, 0x06];
+    let sealed = data(SEALED_LEN);
+    entry.extend_from_slice(&sealed);
+    let wanted = Some(AdvertData::Case(sealed.try_into().unwrap()));
+    assert_eq!(
+        apple_advert(&manufacturer_data(APPLE_COMPANY_ID, entry.clone())),
+        wanted
+    );
+    let mut led = vec![0x12, 0x02, 0x64, 0x03];
+    led.extend_from_slice(&entry);
+    assert_eq!(
+        apple_advert(&manufacturer_data(APPLE_COMPANY_ID, led)),
+        wanted,
+        "behind Apple's 12 02 entry"
+    );
+    entry[1] = 0x12;
+    assert_eq!(
+        apple_advert(&manufacturer_data(APPLE_COMPANY_ID, entry.clone())),
+        None,
+        "another length byte"
+    );
+    entry[1] = 0x11;
+    entry.push(0);
+    assert_eq!(
+        apple_advert(&manufacturer_data(APPLE_COMPANY_ID, entry.clone())),
+        None,
+        "one byte long"
+    );
+    entry.pop();
+    entry.pop();
+    assert_eq!(
+        apple_advert(&manufacturer_data(APPLE_COMPANY_ID, entry)),
+        None,
+        "one byte short"
+    );
 }
 
 #[test]
@@ -84,8 +129,11 @@ fn the_one_monitor_matches_apple_proximity_adverts() {
     let monitor = objects.values().next().unwrap();
     let properties = &monitor["org.bluez.AdvertisementMonitor1"];
     assert_eq!(properties["Type"], Variant::from("or_patterns"));
-    let pattern = vec![(0_u8, 0xff_u8, vec![0x4c_u8, 0x00, 0x07])];
-    assert_eq!(properties["Patterns"], Variant::from(pattern));
+    let patterns = vec![
+        (0_u8, 0xff_u8, vec![0x4c_u8, 0x00, 0x07]),
+        (6_u8, 0xff_u8, vec![0x07, 0x11, 0x06]),
+    ];
+    assert_eq!(properties["Patterns"], Variant::from(patterns));
 }
 
 #[test]
@@ -170,9 +218,10 @@ fn a_change_during_the_first_read_wins_over_its_reply_and_later_ones_go_at_once(
     let mut monitor = Monitor::default();
     monitor.set_wanted(true);
     let path = |at: usize| format!("{ADAPTER}/dev_{at}");
-    let advert = |first: u8| {
+    let advert = |second: u8| {
         let mut bytes = data(ADVERT_LEN);
-        bytes[0] = first;
+        bytes[0] = 0x07;
+        bytes[1] = second;
         (
             manufacturer_data(APPLE_COMPANY_ID, bytes.clone()),
             <[u8; ADVERT_LEN]>::try_from(bytes).unwrap(),
@@ -192,23 +241,29 @@ fn a_change_during_the_first_read_wins_over_its_reply_and_later_ones_go_at_once(
         "neither reported nor under read"
     );
     assert_eq!(monitor.reading.len(), 1);
-    let read = Some((path(0), Some((address(), Some(older_bytes)))));
+    let read = Some((
+        path(0),
+        Some((address(), Some(AdvertData::Pods(older_bytes)))),
+    ));
     let kept = Sighting {
         address: address(),
-        data: newer_bytes,
+        data: AdvertData::Pods(newer_bytes),
     };
     assert_eq!(monitor.read_ended(read), Some(kept));
     assert_eq!(monitor.reading.len(), 0);
     let at_once = Sighting {
         address: address(),
-        data: latest_bytes,
+        data: AdvertData::Pods(latest_bytes),
     };
     assert_eq!(monitor.changed(&path(0), &latest), Some(at_once));
     assert!(monitor.begin_read(&path(1)));
-    let unchanged = Some((path(1), Some((address(), Some(older_bytes)))));
+    let unchanged = Some((
+        path(1),
+        Some((address(), Some(AdvertData::Pods(older_bytes)))),
+    ));
     let replied = Sighting {
         address: address(),
-        data: older_bytes,
+        data: AdvertData::Pods(older_bytes),
     };
     assert_eq!(
         monitor.read_ended(unchanged),
@@ -304,8 +359,22 @@ proptest! {
     #[test]
     fn arbitrary_entries_never_panic(company in prop_oneof![Just(APPLE_COMPANY_ID), any::<u16>()], bytes in proptest::collection::vec(any::<u8>(), 0..ENTRY_LONGEST)) {
         let read = apple_advert(&manufacturer_data(company, bytes.clone()));
-        let wanted = (company == APPLE_COMPANY_ID && bytes.len() >= ADVERT_LEN)
-            .then(|| <[u8; ADVERT_LEN]>::try_from(&bytes[..ADVERT_LEN]).unwrap());
+        // The monitor keeps the entry's first `ADVERT_LEN` bytes, then walks Apple's chain of type and length entries to the `07` one.
+        let kept = &bytes[..bytes.len().min(ADVERT_LEN)];
+        let mut at: usize = 0;
+        while at.saturating_add(2) <= kept.len() && kept[at] != 0x07 {
+            at = at.saturating_add(2).saturating_add(usize::from(kept[at.saturating_add(1)]));
+        }
+        let entry = kept.get(at..).unwrap_or(&[]);
+        let first: Option<&[u8; ADVERT_LEN]> = entry.first_chunk::<ADVERT_LEN>();
+        let wanted = match first {
+            Some(pods) => Some(AdvertData::Pods(*pods)),
+            None if entry.starts_with(&[0x07, 0x11, 0x06]) && entry.len() == SEALED_LEN.saturating_add(3) => {
+                Some(AdvertData::Case(entry[3..].try_into().unwrap()))
+            }
+            None => None,
+        };
+        let wanted = (company == APPLE_COMPANY_ID).then_some(wanted).flatten();
         prop_assert_eq!(read, wanted);
     }
 }

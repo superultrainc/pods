@@ -8,7 +8,10 @@ use std::time::Duration;
 
 use pods_core::policy::{MonitorFact, Sighting};
 use pods_proto::addr::BdAddr;
-use pods_proto::proximity::{ADVERT_LEN, APPLE_COMPANY_ID, MANUFACTURER_DATA, PROXIMITY_TYPE};
+use pods_proto::proximity::{
+    ADVERT_LEN, APPLE_COMPANY_ID, AdvertData, CASE_HEADER, MANUFACTURER_DATA, PROXIMITY_TYPE,
+    advert_data,
+};
 use tokio::sync::{Barrier, mpsc};
 use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
@@ -42,12 +45,17 @@ const OR_PATTERNS: &str = "or_patterns";
 
 const APPLE_LOW_HIGH: [u8; 2] = APPLE_COMPANY_ID.to_le_bytes();
 
-/// The one pattern: from the start of manufacturer data, Apple's company identifier little endian, then the proximity type.
-const PATTERN: (u8, u8, [u8; 3]) = (
-    0,
-    MANUFACTURER_DATA,
-    [APPLE_LOW_HIGH[0], APPLE_LOW_HIGH[1], PROXIMITY_TYPE],
-);
+/// Where the case's `07 11 06` begins in its manufacturer data: Apple's company identifier, then the `12 02` entry it leads with and that entry's two bytes.
+const CASE_ENTRY_AT: u8 = 6;
+/// The two patterns, each from its offset in manufacturer data: the pods' advert starts with Apple's company identifier little endian and the proximity type, the case's keeps the same type and its own length and prefix behind Apple's `12 02` entry.
+const PATTERNS: [(u8, u8, [u8; 3]); 2] = [
+    (
+        0,
+        MANUFACTURER_DATA,
+        [APPLE_LOW_HIGH[0], APPLE_LOW_HIGH[1], PROXIMITY_TYPE],
+    ),
+    (CASE_ENTRY_AT, MANUFACTURER_DATA, CASE_HEADER),
+];
 
 /// The BlueZ `RegisterMonitor` answers once it has read the application, which takes milliseconds; longer is a wedged BlueZ.
 const MANAGER_CALL_TIMEOUT_MS: u64 = 5000;
@@ -60,7 +68,7 @@ pub(super) type Objects =
 type Ended = Option<(String, Result<(), String>)>;
 
 /// What the first read of a reported path ends with: the path, then its address and its advert, or `None` when the read failed.
-type Read = (String, Option<(BdAddr, Option<[u8; ADVERT_LEN]>)>);
+type Read = (String, Option<(BdAddr, Option<AdvertData>)>);
 
 /// Outlives a system bus connection, so what the policy wants stays across a reconnect.
 #[derive(Debug, Default)]
@@ -83,7 +91,7 @@ pub(super) struct Monitor {
     /// The device paths the monitor reported, with their addresses, oldest first.
     reported: VecDeque<(String, BdAddr)>,
     /// The paths under a first read, at most `ADVERT_QUEUE`, each with its latest change, kept over the reply since BlueZ signals again any value newer than that change.
-    reading: Vec<(String, Option<[u8; ADVERT_LEN]>)>,
+    reading: Vec<(String, Option<AdvertData>)>,
 }
 
 pub(super) enum Event {
@@ -341,22 +349,22 @@ impl Monitor {
     }
 }
 
-/// What BlueZ reads through the application root: the one monitor with its type and pattern.
+/// What BlueZ reads through the application root: the one monitor with its type and patterns.
 pub(super) fn objects() -> Objects {
-    let (start, ad_type, content) = PATTERN;
+    let patterns: Vec<(u8, u8, Vec<u8>)> = PATTERNS
+        .iter()
+        .map(|&(start, ad_type, content)| (start, ad_type, content.to_vec()))
+        .collect();
     let properties = HashMap::from([
         ("Type", Variant::from(OR_PATTERNS)),
-        (
-            "Patterns",
-            Variant::from(vec![(start, ad_type, content.to_vec())]),
-        ),
+        ("Patterns", Variant::from(patterns)),
     ]);
     let monitor = HashMap::from([(MONITOR_INTERFACE, properties)]);
     HashMap::from([(ObjectPath::from_static_str_unchecked(MONITOR_PATH), monitor)])
 }
 
-/// Sample input: `{0x004c: <[0x07, 0x19, 0x01, 0x27, 0x20, ...]>}`, `ManufacturerData` as `a{qv}`; a shorter Apple entry or none is dropped.
-fn apple_advert(manufacturer_data: &Variant<'_>) -> Option<[u8; ADVERT_LEN]> {
+/// Sample input: `{0x004c: <[0x07, 0x19, 0x01, 0x27, 0x20, ...]>}` or `{0x004c: <[0x12, 0x02, 0x64, 0x03, 0x07, 0x11, 0x06, ...]>}`, `ManufacturerData` as `a{qv}`; an entry that is neither the pods' `ADVERT_LEN` bytes or more nor the case's own advert is dropped.
+fn apple_advert(manufacturer_data: &Variant<'_>) -> Option<AdvertData> {
     let entries = <&Dict<'_, '_>>::try_from(manufacturer_data).ok()?;
     let bytes: &Array<'_> = entries.get(&APPLE_COMPANY_ID).ok()??;
     let mut data = [0_u8; ADVERT_LEN];
@@ -365,7 +373,7 @@ fn apple_advert(manufacturer_data: &Variant<'_>) -> Option<[u8; ADVERT_LEN]> {
         *slot = u8::try_from(byte).ok()?;
         taken = taken.saturating_add(1);
     }
-    (taken == ADVERT_LEN).then_some(data)
+    advert_data(data.get(..taken)?)
 }
 
 /// Sample input: `{"Address": <"02:00:00:00:00:01">, "ManufacturerData": <{0x004c: <[0x07, ...]>}>, ...}`, the reply of `GetAll` on `Device1`.

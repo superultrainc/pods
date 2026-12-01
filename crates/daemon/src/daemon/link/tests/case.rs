@@ -7,6 +7,7 @@ use pods_core::state::State;
 use pods_proto::addr::BdAddr;
 use pods_proto::battery::{Batteries, Charge};
 use pods_proto::keys::{Key, ProximityKeys};
+use pods_proto::proximity::AdvertData;
 use pods_samples::advert::{HEADER_LEN, Keys, SEALED_LEN, advert_of};
 use pods_samples::{IDENTITY_KEY, PAYLOAD_KEY};
 use tokio::sync::{mpsc, watch};
@@ -136,7 +137,7 @@ fn advert(identity: [u8; 16], header: [u8; HEADER_LEN], payload: [u8; SEALED_LEN
     let advert = advert_of(header, payload, &keys, RANDOM);
     Fact::Advert(Sighting {
         address: advert.address.parse().unwrap(),
-        data: advert.data,
+        data: AdvertData::Pods(advert.data),
     })
 }
 

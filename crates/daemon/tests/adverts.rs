@@ -13,6 +13,10 @@ mod support;
 mod case;
 
 #[cfg(test)]
+#[path = "adverts/case_advert.rs"]
+mod case_advert;
+
+#[cfg(test)]
 #[path = "adverts/pairs.rs"]
 mod pairs;
 
@@ -68,7 +72,7 @@ mod tests {
     const CASE_UNKNOWN: u8 = 0x4f;
     const OTHER_IDENTITY: [u8; 16] = [0x11; 16];
     /// The most an advert may take to reach the status document, polling included.
-    const SEEN_WITHIN: Duration = Duration::from_secs(1);
+    pub(super) const SEEN_WITHIN: Duration = Duration::from_secs(1);
     /// Long enough for a monitor call the daemon wrongly makes to reach the fake BlueZ.
     pub(super) const QUIET: Duration = Duration::from_millis(500);
     /// The adapters offering monitors in the two adapter case.
@@ -100,7 +104,9 @@ mod tests {
     const RSS_GROWTH_MAX_KIB: u64 = 1024;
     /// The adverts timed one by one, for the range of an advert to a surface.
     const TIMED: u8 = 5;
-    const APPLE_PATTERN: (u8, u8, [u8; 3]) = (0, 0xff, [0x4c, 0x00, 0x07]);
+    /// The pods' pattern from the start of manufacturer data, and the case's from six bytes in, behind Apple's `12 02` entry.
+    const APPLE_PATTERNS: [(u8, u8, [u8; 3]); 2] =
+        [(0, 0xff, [0x4c, 0x00, 0x07]), (6, 0xff, [0x07, 0x11, 0x06])];
 
     /// Started, and the monitor read by the fake BlueZ.
     fn listening() -> Rig {
@@ -117,10 +123,12 @@ mod tests {
     }
 
     fn apple_monitor() -> Registered {
-        let (start, ad_type, content) = APPLE_PATTERN;
         Registered {
             kind: "or_patterns".to_owned(),
-            patterns: vec![(start, ad_type, content.to_vec())],
+            patterns: APPLE_PATTERNS
+                .iter()
+                .map(|&(start, ad_type, content)| (start, ad_type, content.to_vec()))
+                .collect(),
         }
     }
 
@@ -169,7 +177,7 @@ mod tests {
     }
 
     /// The four surfaces in turn: `pods status`, the state file, the D-Bus interface and `pods ctl status`.
-    fn surfaces(rig: &Rig) -> [Value; 4] {
+    pub(super) fn surfaces(rig: &Rig) -> [Value; 4] {
         let status = picked(&rig.cli_status());
         let state_file = wait_for("the state file showing the status", || {
             let text = fs::read_to_string(rig.session().state_file()).ok()?;

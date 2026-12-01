@@ -1,14 +1,13 @@
-//! The proximity advert the pods broadcast while no link is up: a header in the clear, then one block sealed under the payload key.
-
-use aes::Aes128;
-use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
-use zeroize::Zeroizing;
+//! The proximity advert the pods broadcast while no link is up: a header in the clear, then one block sealed under the payload key; the case sends the same type as one fixed header and a sealed block.
 
 use crate::addr::BdAddr;
-use crate::battery::Charge;
+use crate::battery::{Charge, decrypted_charge};
 use crate::ear::EarReport;
 use crate::error::{ParseError, Parser};
 use crate::keys::Key;
+use aes::Aes128;
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
+use zeroize::Zeroizing;
 
 /// Apple's Bluetooth SIG company identifier, carried first in manufacturer-specific data.
 pub const APPLE_COMPANY_ID: u16 = 0x004c;
@@ -18,7 +17,12 @@ pub const MANUFACTURER_DATA: u8 = 0xff;
 /// The C++ `proximityPairingBytes`: a longer advert is read by its first `ADVERT_LEN` bytes, a shorter one is refused.
 pub const ADVERT_LEN: usize = 27;
 /// One AES block: the sealed end of the `ADVERT_LEN` bytes, and what `resolves` encrypts.
-const SEALED_LEN: usize = 16;
+pub const SEALED_LEN: usize = 16;
+/// The case's own advert: `CASE_HEADER` then one block of the same `SEALED_LEN`.
+const CASE_ADVERT_LEN: usize = CASE_HEADER_LEN + SEALED_LEN;
+/// The case advert's bytes ahead of its block: type, length and `06`.
+pub const CASE_HEADER: [u8; CASE_HEADER_LEN] = [PROXIMITY_TYPE, 0x11, 0x06];
+const CASE_HEADER_LEN: usize = 3;
 /// `data[0]`, Apple's proximity pairing type.
 pub const PROXIMITY_TYPE: u8 = 0x07;
 /// `data[2]` of an advert in pairing mode, which the C++ skips as laid out differently.
@@ -51,6 +55,23 @@ pub struct Advert {
     pub lid: Lid,
     pub connection: ConnectionState,
     pub sealed: [u8; SEALED_LEN],
+}
+
+/// One proximity advert after Apple's company identifier, as BlueZ reported it: the pods' or the case's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdvertData {
+    Pods([u8; ADVERT_LEN]),
+    /// The one block the case seals; the rest of its advert is the fixed `07 11 06`.
+    Case([u8; SEALED_LEN]),
+}
+
+/// What the case's opened block holds: its lid, its own charge, and the charge of each bud docked in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaseBlock {
+    pub lid: Lid,
+    pub case: Charge,
+    pub left: Option<Charge>,
+    pub right: Option<Charge>,
 }
 
 /// Numbered as the C++ `BleInfo::LidState`.
@@ -136,6 +157,99 @@ pub fn parse(data: &[u8]) -> Result<Advert, ParseError> {
         lid,
         connection,
         sealed,
+    })
+}
+
+/// Sample input: `07 11 06` then 16 sealed bytes, the case's whole advert; any other length or header is refused.
+pub fn case_sealed(data: &[u8]) -> Result<[u8; SEALED_LEN], ParseError> {
+    let Some((header, rest)) = data.split_first_chunk::<CASE_HEADER_LEN>() else {
+        return Err(ParseError::TooShort {
+            parser: Parser::Proximity,
+            need: CASE_ADVERT_LEN,
+            got: data.len(),
+        });
+    };
+    let [kind, ..] = *header;
+    if *header != CASE_HEADER {
+        return Err(ParseError::UnknownValue {
+            parser: Parser::Proximity,
+            field: "case advert header",
+            value: kind,
+        });
+    }
+    let Ok(sealed) = <&[u8; SEALED_LEN]>::try_from(rest) else {
+        return Err(ParseError::WrongLength {
+            parser: Parser::Proximity,
+            expected: CASE_ADVERT_LEN,
+            got: data.len(),
+        });
+    };
+    Ok(*sealed)
+}
+
+/// Sample input: `[0x07, 0x19, ...]` of `ADVERT_LEN` bytes or more, the pods', or `[0x12, 0x02, 0x64, 0x03, 0x07, 0x11, 0x06, ...]`, the case's `07` entry behind Apple's `12 02` one; anything else reads as none.
+#[must_use]
+pub fn advert_data(bytes: &[u8]) -> Option<AdvertData> {
+    if bytes.first() == Some(&PROXIMITY_TYPE) {
+        if let Some(pods) = bytes.first_chunk::<ADVERT_LEN>() {
+            return Some(AdvertData::Pods(*pods));
+        }
+        return case_sealed(bytes).ok().map(AdvertData::Case);
+    }
+    // The case leads its manufacturer data with Apple's `12 02` entry, so a `07` entry is found by walking the chain.
+    let mut rest = bytes;
+    while let Some(&[kind, length]) = rest.first_chunk::<2>() {
+        let (entry, after) = rest.split_at_checked(usize::from(length).saturating_add(2))?;
+        if kind == PROXIMITY_TYPE {
+            return advert_data(entry);
+        }
+        rest = after;
+    }
+    None
+}
+
+/// The case's block once opened: `18 20 0A 46 D4 D4 5B 02 00 00 00 00 DF DD 3F 00`, the lid shut, the case at 70 and both buds at 84 and charging.
+pub fn read_case(opened: &[u8; SEALED_LEN]) -> Result<CaseBlock, ParseError> {
+    let [
+        _,
+        _,
+        lid,
+        case,
+        left,
+        right,
+        _,
+        _,
+        eight,
+        _,
+        ten,
+        eleven,
+        _,
+        _,
+        _,
+        _,
+    ] = *opened;
+    let refused = |field, value| ParseError::UnknownValue {
+        parser: Parser::Proximity,
+        field,
+        value,
+    };
+    // Only bytes 8, 10 and 11 have read zero on every firmware, so they tell our case from another one's.
+    if [eight, ten, eleven] != [0; 3] {
+        return Err(refused(
+            "case block fixed byte",
+            [eight, ten, eleven].into_iter().max().unwrap_or(0),
+        ));
+    }
+    let case = decrypted_charge(case).ok_or_else(|| refused("case charge", case))?;
+    Ok(CaseBlock {
+        lid: if lid & LID_CLOSED != 0 {
+            Lid::Closed
+        } else {
+            Lid::Open
+        },
+        case,
+        left: decrypted_charge(left),
+        right: decrypted_charge(right),
     })
 }
 

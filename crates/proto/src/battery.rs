@@ -219,8 +219,8 @@ fn known_level(level: u8) -> Option<u8> {
     (level <= MAX_LEVEL).then_some(level)
 }
 
-// 0xDA: high bit set so charging, low seven bits 0x5A so 90 percent.
-fn decrypted_charge(byte: u8) -> Option<Charge> {
+// 0xDA: high bit set so charging, low seven bits 0x5A so 90 percent; 0xFF and the rest above 100 read as no reading.
+pub(crate) fn decrypted_charge(byte: u8) -> Option<Charge> {
     known_level(byte & LEVEL_MASK).map(|level| Charge {
         level,
         charging: byte & CHARGING_BIT != 0,

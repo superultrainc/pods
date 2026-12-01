@@ -3,7 +3,7 @@
 use super::*;
 use crate::battery::BatteryReport;
 use crate::model::{Model, Product, product, product_of_modalias};
-use pods_samples::advert::{HEADER_LEN, Keys, PRODUCT_AT, address_of, advert_of};
+use pods_samples::advert::{HEADER_LEN, Keys, PRODUCT_AT, address_of, advert_of, case_advert_of};
 use pods_samples::{IDENTITY_KEY, PAYLOAD_KEY};
 use proptest::prelude::*;
 
@@ -272,6 +272,135 @@ fn an_opened_block_feeds_parse_decrypted() {
     assert_eq!(report.batteries.case, charge(40, false));
 }
 
+/// The case's opened block: the lid shut, the case at 70, both buds at 84 and charging, then its variant and counter.
+const CASE_BLOCK: [u8; 16] = [
+    0x18, 0x20, 0x0a, 0x46, 0xd4, 0xd4, 0x5b, 0x02, 0, 0, 0, 0, 0xdf, 0xdd, 0x3f, 0,
+];
+
+fn case_advert(block: [u8; 16]) -> Vec<u8> {
+    let mut data = vec![0x07, 0x11, 0x06];
+    data.extend_from_slice(&block);
+    data
+}
+
+#[test]
+fn a_case_advert_yields_its_sealed_block_and_any_other_entry_is_refused() {
+    assert_eq!(case_sealed(&case_advert(CASE_BLOCK)).unwrap(), CASE_BLOCK);
+    let mut longer = case_advert(CASE_BLOCK);
+    longer.push(0);
+    assert!(case_sealed(&longer).is_err(), "one byte long");
+    let mut other = case_advert(CASE_BLOCK);
+    other[1] = 0x12;
+    assert!(case_sealed(&other).is_err(), "another length byte");
+    assert!(case_sealed(&[0x07, 0x11]).is_err(), "cut inside the header");
+}
+
+#[test]
+fn advert_data_tells_the_pods_entry_from_the_cases() {
+    assert_eq!(advert_data(&sample()), Some(AdvertData::Pods(sample())));
+    assert_eq!(
+        advert_data(&case_advert(CASE_BLOCK)),
+        Some(AdvertData::Case(CASE_BLOCK))
+    );
+    let mut longer = case_advert(CASE_BLOCK);
+    longer.extend_from_slice(&[0; 8]);
+    assert_eq!(
+        advert_data(&longer),
+        Some(AdvertData::Pods(
+            <[u8; ADVERT_LEN]>::try_from(&longer[..ADVERT_LEN]).unwrap()
+        )),
+        "the pods' length wins"
+    );
+    assert_eq!(advert_data(&case_advert(CASE_BLOCK)[..18]), None);
+    assert_eq!(advert_data(&[]), None);
+    let mut led = vec![0x12, 0x02, 0x64, 0x03];
+    led.extend_from_slice(&case_advert(CASE_BLOCK));
+    assert_eq!(
+        advert_data(&led),
+        Some(AdvertData::Case(CASE_BLOCK)),
+        "behind Apple's 12 02 entry"
+    );
+    assert_eq!(advert_data(&led[..7]), None, "cut inside the chain");
+    led.truncate(4);
+    assert_eq!(advert_data(&led), None, "no 07 entry at all");
+}
+
+#[test]
+fn the_case_block_reads_its_lid_and_charges() {
+    let charge = |level, charging| Some(Charge { level, charging });
+    assert_eq!(
+        read_case(&CASE_BLOCK).unwrap(),
+        CaseBlock {
+            lid: Lid::Closed,
+            case: Charge {
+                level: 70,
+                charging: false,
+            },
+            left: charge(84, true),
+            right: charge(84, true),
+        }
+    );
+    let mut open_lid = CASE_BLOCK;
+    open_lid[2] = 0x02;
+    assert_eq!(read_case(&open_lid).unwrap().lid, Lid::Open);
+    let mut worn = CASE_BLOCK;
+    worn[3] = 0xc6;
+    worn[4] = 0xff;
+    worn[5] = 0xff;
+    let block = read_case(&worn).unwrap();
+    assert_eq!((block.left, block.right), (None, None), "no bud docked");
+    assert_eq!(
+        block.case,
+        Charge {
+            level: 70,
+            charging: true
+        }
+    );
+}
+
+#[test]
+fn a_block_without_the_fixed_zeros_or_without_a_case_charge_is_refused() {
+    for at in [8, 10, 11] {
+        let mut other = CASE_BLOCK;
+        other[at] = 1;
+        assert!(read_case(&other).is_err(), "byte {at}");
+    }
+    let mut no_case = CASE_BLOCK;
+    no_case[3] = 0xff;
+    assert!(read_case(&no_case).is_err(), "the case absent");
+    let mut past_full = CASE_BLOCK;
+    past_full[3] = 0x65;
+    assert!(read_case(&past_full).is_err(), "101 percent");
+}
+
+#[test]
+fn a_block_our_key_opens_reads_and_another_cases_does_not() {
+    let ours = case_advert_of(CASE_BLOCK, &keys());
+    let opened = open(&case_sealed(&ours).unwrap(), &Key::from_bytes(PAYLOAD_KEY));
+    assert_eq!(
+        read_case(&opened).unwrap().case,
+        Charge {
+            level: 70,
+            charging: false
+        }
+    );
+    let theirs = case_advert_of(
+        CASE_BLOCK,
+        &Keys {
+            identity: IDENTITY_KEY,
+            payload: [0x22; 16],
+        },
+    );
+    let opened = open(
+        &case_sealed(&theirs).unwrap(),
+        &Key::from_bytes(PAYLOAD_KEY),
+    );
+    assert!(
+        read_case(&opened).is_err(),
+        "opened with our key it is noise"
+    );
+}
+
 proptest! {
     #[test]
     fn arbitrary_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..64)) {
@@ -284,5 +413,11 @@ proptest! {
         let key = Key::from_bytes(key);
         std::hint::black_box(resolves(BdAddr::from(octets), &key));
         std::hint::black_box(open(&[0; 16], &key));
+    }
+
+    #[test]
+    fn any_case_block_never_panics(block in any::<[u8; 16]>()) {
+        std::hint::black_box(read_case(&block).is_ok());
+        std::hint::black_box(case_sealed(&block).is_ok());
     }
 }

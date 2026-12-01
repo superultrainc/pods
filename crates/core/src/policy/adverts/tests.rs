@@ -6,7 +6,8 @@ use pods_proto::battery::{Batteries, Charge};
 use pods_proto::ear::EarReport;
 use pods_proto::keys::Key;
 use pods_proto::model::Model;
-use pods_samples::advert::{HEADER_LEN, Keys, SEALED_LEN, advert_of};
+use pods_proto::proximity::{AdvertData, advert_data};
+use pods_samples::advert::{HEADER_LEN, Keys, SEALED_LEN, advert_of, case_advert_of};
 use pods_samples::{IDENTITY_KEY, PAYLOAD_KEY};
 
 use super::{MonitorFact, Sighting};
@@ -40,7 +41,7 @@ fn sighting_from(header: [u8; HEADER_LEN], identity: [u8; 16]) -> Sighting {
     let advert = advert_of(header, PAYLOAD, &made, RANDOM);
     Sighting {
         address: advert.address.parse().unwrap(),
-        data: advert.data,
+        data: AdvertData::Pods(advert.data),
     }
 }
 
@@ -274,7 +275,7 @@ fn in_open_case(both_charging: bool) -> Sighting {
     let advert = advert_of(header, payload, &made, RANDOM);
     Sighting {
         address: advert.address.parse().unwrap(),
-        data: advert.data,
+        data: AdvertData::Pods(advert.data),
     }
 }
 
@@ -355,7 +356,7 @@ fn a_payload_key_change_between_adverts_is_not_a_wear_edge() {
     let worn = advert_of(HEADER, PAYLOAD, &renewed, RANDOM);
     let sighting = Sighting {
         address: worn.address.parse().unwrap(),
-        data: worn.data,
+        data: AdvertData::Pods(worn.data),
     };
     assert!(
         policy.advert(&mut state, &sighting, None, now).is_none(),
@@ -473,8 +474,8 @@ fn an_advert_from_our_pods_sets_what_the_cpp_sets_but_the_exact_case() {
 
 #[test]
 fn an_advert_that_does_not_resolve_parse_or_find_keys_changes_nothing() {
-    let mut not_proximity = ours();
-    not_proximity.data[0] = 0x10;
+    let mut header = HEADER;
+    header[0] = 0x10;
     let mut linked = Policy::new(Some(keys()));
     drop(linked.step(&State::default(), Fact::Link(up()), Duration::ZERO));
     let rows = [
@@ -486,7 +487,7 @@ fn an_advert_that_does_not_resolve_parse_or_find_keys_changes_nothing() {
         (
             "not a proximity advert",
             Policy::new(Some(keys())),
-            not_proximity,
+            sighting_from(header, IDENTITY_KEY),
         ),
         ("no keys held", Policy::default(), ours()),
         ("the link up", linked, ours()),
@@ -494,6 +495,74 @@ fn an_advert_that_does_not_resolve_parse_or_find_keys_changes_nothing() {
     for (row, policy, sighting) in rows {
         assert_eq!(advertised(policy, sighting), State::default(), "{row}");
     }
+}
+
+/// The case's opened block: the lid shut, the case at 70, both buds at 84 and charging, then its variant and counter.
+const CASE_BLOCK: [u8; SEALED_LEN] = [
+    0x18, 0x20, 0x0a, 0x46, 0xd4, 0xd4, 0x5b, 0x02, 0, 0, 0, 0, 0xdf, 0xdd, 0x3f, 0,
+];
+/// The case's absent marker for a bud that is not docked.
+const NOT_DOCKED: u8 = 0xff;
+/// A static random address, the kind the case sends from, which no identity key resolves.
+const CASE_ADDRESS: &str = "CC:00:00:00:00:01";
+
+fn case_sighting(block: [u8; SEALED_LEN], payload: [u8; 16]) -> Sighting {
+    let made = Keys {
+        identity: IDENTITY_KEY,
+        payload,
+    };
+    Sighting {
+        address: CASE_ADDRESS.parse().unwrap(),
+        data: advert_data(&case_advert_of(block, &made)).unwrap(),
+    }
+}
+
+#[test]
+fn the_cases_own_advert_sets_the_case_and_the_docked_buds_and_dials_nothing() {
+    let (mut policy, mut state) = listening();
+    assert!(!see_advert(
+        &mut policy,
+        &mut state,
+        case_sighting(CASE_BLOCK, PAYLOAD_KEY),
+        0
+    ));
+    assert_eq!(policy.take_case_reading(), Some(charge(70, false)));
+    assert_eq!(policy.take_case_reading(), None, "taken once");
+    assert_eq!(
+        state.batteries,
+        Batteries {
+            left: Some(charge(84, true)),
+            right: Some(charge(84, true)),
+            case: Some(charge(70, false)),
+            headset: None,
+        }
+    );
+    assert_eq!(state.lid_state, LidState::Closed);
+    assert_eq!(state.advert_device, Some(device()));
+    assert_eq!(state.ear, EarReport::default(), "the case reports no ears");
+    assert_eq!(state.model, Model::Unknown, "the case names no model");
+}
+
+#[test]
+fn a_case_without_docked_buds_leaves_the_bud_readings_alone() {
+    let mut worn = CASE_BLOCK;
+    worn[4] = NOT_DOCKED;
+    worn[5] = NOT_DOCKED;
+    let (mut policy, mut state) = listening();
+    see_advert(&mut policy, &mut state, ours(), 0);
+    see_advert(&mut policy, &mut state, case_sighting(worn, PAYLOAD_KEY), 1);
+    assert_eq!(state.batteries.left, Some(charge(80, true)));
+    assert_eq!(state.batteries.right, Some(charge(60, false)));
+    assert_eq!(state.batteries.case, Some(charge(70, false)));
+}
+
+#[test]
+fn another_cases_advert_changes_nothing() {
+    let theirs = case_sighting(CASE_BLOCK, [0x22; 16]);
+    assert_eq!(
+        advertised(Policy::new(Some(keys())), theirs),
+        State::default()
+    );
 }
 
 #[test]
@@ -544,7 +613,7 @@ fn the_clear_nibble_fills_a_case_the_payload_cannot_read_without_blurring_a_read
         let advert = advert_of(header, unread, &made, RANDOM);
         let sighting = Sighting {
             address: advert.address.parse().unwrap(),
-            data: advert.data,
+            data: AdvertData::Pods(advert.data),
         };
         let mut state = State::default();
         state.batteries.case = held;

@@ -117,7 +117,9 @@ the default fields and an error.
 
 **`connected` false does not mean nothing is known.** `connected` is the AAP
 control link. While that link is down, the daemon can still read battery, case,
-lid and ear state from the pods' BLE proximity adverts. It uses the saved
+lid and ear state from the pods' BLE proximity adverts, and the case, the lid
+and each docked bud from the case's own advert, which keeps coming after the
+pods fall silent in a shut case. It uses the saved
 proximity keys to recognise the AirPods and read adverts delivered by BlueZ.
 The `advert_intake` field reports whether the BLE monitor is `listening`,
 `paused` or `unavailable`. The daemon derives in-case evidence from the

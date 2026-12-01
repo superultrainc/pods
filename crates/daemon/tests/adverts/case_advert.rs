@@ -1,0 +1,117 @@
+//! The case's own advert, `07 11` then one sealed block, through the built daemon: the case and each docked bud on every surface while the pods themselves send nothing.
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+use pods_fake::Profile;
+use pods_samples::IDENTITY_KEY;
+use pods_samples::advert::{CASE_ADVERT_LEN, Keys, SEALED_LEN, case_advert_of};
+use serde_json::{Value, json};
+
+use super::support::advert::{keyed, keys};
+use super::support::bluez::monitor::registration;
+use super::support::rig::{Rig, assert_gap};
+use super::support::wait_for;
+use super::tests::{QUIET, SEEN_WITHIN, picked, surfaces, wait_intake};
+
+/// The case's opened block: the lid shut, the case at 70, both buds at 84 and charging, then its variant and counter.
+const CASE_BLOCK: [u8; SEALED_LEN] = [
+    0x18, 0x20, 0x0a, 0x46, 0xd4, 0xd4, 0x5b, 0x02, 0, 0, 0, 0, 0xdf, 0xdd, 0x3f, 0,
+];
+/// A payload key of another case, so ours opens its block into noise.
+const OTHER_PAYLOAD: [u8; 16] = [0x22; 16];
+/// A static random address, the kind the case sends from, which no identity key resolves.
+const CASE_ADDRESS: &str = "CC:00:00:00:00:01";
+/// Apple's `12 02` entry the case leads its manufacturer data with, as captured, with its two payload bytes.
+const LEADING: [u8; 4] = [0x12, 0x02, 0x64, 0x03];
+
+/// The case's manufacturer data as BlueZ reports it: Apple's `12 02` entry, then the case's own.
+fn led(entry: [u8; CASE_ADVERT_LEN]) -> Vec<u8> {
+    let mut data = LEADING.to_vec();
+    data.extend_from_slice(&entry);
+    data
+}
+
+/// What the case advert sets: no ear state and no model, as the pods sent nothing.
+fn docked() -> Value {
+    json!({
+        "advert_intake": "listening",
+        "case": {"available": true, "charging": false, "level": 70},
+        "lid_state": 1,
+        "left": {"available": true, "charging": true, "in_ear": false, "level": 84},
+        "model_name": "",
+        "right": {"available": true, "charging": true, "in_ear": false, "level": 84},
+    })
+}
+
+/// A keyed rig whose saved keys name its one pair of pods, as a kept case percent needs the AirPods it came from.
+fn keyed_pods() -> Rig {
+    let mut rig = keyed();
+    let device = rig.add_pods(Profile::default());
+    rig.session().store_sample_keys(Some(device.address));
+    rig
+}
+
+/// The keyed rig with its daemon up and reading adverts.
+fn listening() -> Rig {
+    let mut rig = keyed_pods();
+    rig.start();
+    wait_intake(&rig, "listening");
+    rig
+}
+
+#[test]
+fn the_cases_own_advert_shows_the_closed_case_and_the_docked_buds_on_every_surface() {
+    let rig = listening();
+    let sent = Instant::now();
+    let _the_case = rig.bluez().advertise(
+        CASE_ADDRESS,
+        &led(case_advert_of(CASE_BLOCK, &keys(IDENTITY_KEY))),
+    );
+    rig.wait_status("the case advert in the status", |status| {
+        picked(status) == docked()
+    });
+    assert_gap(
+        "a case advert to the status",
+        sent,
+        Instant::now(),
+        &(Duration::ZERO..=SEEN_WITHIN),
+    );
+    let [status, state_file, mut over_dbus, ctl] = surfaces(&rig);
+    assert_eq!(status, docked());
+    assert_eq!(state_file, docked());
+    assert_eq!(over_dbus["advert_intake_property"], "listening");
+    over_dbus
+        .as_object_mut()
+        .unwrap()
+        .remove("advert_intake_property");
+    assert_eq!(over_dbus, docked());
+    assert_eq!(ctl, docked());
+    wait_for("case.json holding the exact 70", || {
+        let text = fs::read_to_string(rig.session().case_file()).ok()?;
+        text.contains("\"level\":70").then_some(())
+    });
+    assert!(!rig.status()["connected"].as_bool().unwrap());
+    rig.no_dial_for(QUIET);
+    assert_eq!(rig.bluez().calls(), registration(rig.adapter()));
+    rig.finish();
+}
+
+#[test]
+fn another_cases_advert_changes_nothing() {
+    let rig = listening();
+    let before = picked(&rig.status());
+    let theirs = led(case_advert_of(
+        CASE_BLOCK,
+        &Keys {
+            identity: IDENTITY_KEY,
+            payload: OTHER_PAYLOAD,
+        },
+    ));
+    let _theirs = rig.bluez().advertise(CASE_ADDRESS, &theirs);
+    rig.holds_for(SEEN_WITHIN, "the status as it was", |status| {
+        picked(status) == before
+    });
+    assert_eq!(rig.bluez().calls(), registration(rig.adapter()));
+    rig.finish();
+}

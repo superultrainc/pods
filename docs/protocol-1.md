@@ -106,7 +106,8 @@ directory or a symbolic link, which stay in place. `notifications` and
 The last case battery percent the AirPods sent is kept in `case.json` beside
 the state file. Only its owner can read it. It holds the percent, the charging
 flag, the AirPods it came from and the second it was dated. Only an exact
-percent from the AirPods writes it. A restore never dates it again. The same
+percent from the AirPods writes it, from the control link or from either
+advert. A restore never dates it again. The same
 percent and charging flag are dated again by the first exact report at or
 after ten minutes. Worn AirPods do not report their case. When the case would
 otherwise show no reading, the daemon restores the kept one for the same
@@ -323,7 +324,14 @@ A reply carries the request's `id` and `ok`.
   `down` while it cannot reach it. Its
   `advert_intake` is `listening` once BlueZ accepted the daemon's advert
   monitor, which reads the AirPods' battery, case, lid and ear state from their
-  adverts while no link is up; `unavailable` while the monitor is wanted,
+  adverts while no link is up. Two adverts are read: the pods' own, `07 19`,
+  and the case's, whose `07 11 06` and one block sealed under the payload key
+  follow Apple's `12 02` entry in the same manufacturer data and carry the
+  case's charge, its lid and the charge of each bud docked in it. The pods
+  fall silent a few seconds after the lid shuts; the case
+  keeps advertising, so a closed case on its own shows all three batteries.
+  A block whose bytes 8, 10 and 11 do not open to zero belongs to another
+  case and sets nothing; `unavailable` while the monitor is wanted,
   because the AirPods' keys are kept and no link is up, and BlueZ has not
   accepted it because no adapter offered advert monitors or BlueZ refused each
   try; and `paused` otherwise, while the link is up, the AirPods' keys are not

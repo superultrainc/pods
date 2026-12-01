@@ -1,4 +1,4 @@
-//! A proximity advert for tests: a header, one block sealed under the payload key, and an address that resolves under the identity key.
+//! A proximity advert for tests: a header, one block sealed under the payload key, and an address that resolves under the identity key; the case's advert is a fixed header and the sealed block alone.
 
 // The fixtures pair a proximity header and sealed payload with a resolvable private address.
 
@@ -13,6 +13,8 @@ pub const PRODUCT_AT: usize = 3;
 pub const SEALED_LEN: usize = 16;
 /// `proximityPairingBytes`.
 pub const ADVERT_LEN: usize = HEADER_LEN + SEALED_LEN;
+/// The case's advert after Apple's company identifier: its fixed three bytes, then `SEALED_LEN`.
+pub const CASE_ADVERT_LEN: usize = 3 + SEALED_LEN;
 /// The two top bits of the first written octet of a resolvable private address, `01`.
 const ADDRESS_KIND: u8 = 0b1100_0000;
 const RESOLVABLE: u8 = 0b0100_0000;
@@ -46,6 +48,16 @@ pub fn advert_of(
     front.copy_from_slice(&header);
     back.copy_from_slice(&encrypt(&keys.payload, payload));
     Advert { address, data }
+}
+
+/// The case's advert, `07 11 06` then `block` sealed under `keys.payload`; the address is the case's own, which no identity key resolves.
+#[must_use]
+pub fn case_advert_of(block: [u8; SEALED_LEN], keys: &Keys) -> [u8; CASE_ADVERT_LEN] {
+    let mut data = [0; CASE_ADVERT_LEN];
+    let (front, back) = data.split_at_mut(CASE_ADVERT_LEN - SEALED_LEN);
+    front.copy_from_slice(&[0x07, 0x11, 0x06]);
+    back.copy_from_slice(&encrypt(&keys.payload, block));
+    data
 }
 
 /// The address `identity` makes of `random` as written, whatever kind its two top bits name: `random`, then its hash.
@@ -86,7 +98,9 @@ fn encrypt(key: &[u8; 16], block: [u8; 16]) -> [u8; 16] {
 
 #[cfg(test)]
 mod tests {
-    use super::{ADVERT_LEN, HEADER_LEN, Keys, PRODUCT_AT, advert_of};
+    use super::{
+        ADVERT_LEN, CASE_ADVERT_LEN, HEADER_LEN, Keys, PRODUCT_AT, advert_of, case_advert_of,
+    };
 
     /// The sample of `onDeviceDiscovered`: `07 19 01 27 20 21 88 8F 11 00 04`.
     const HEADER: [u8; HEADER_LEN] = [
@@ -136,6 +150,14 @@ mod tests {
         let advert = advert_of(HEADER, FIPS_PLAIN, &KEYS, SAMPLE_RANDOM);
         assert_eq!(advert.data[..HEADER_LEN], HEADER);
         assert_eq!(advert.data[PRODUCT_AT..PRODUCT_AT + 2], [0x27, 0x20]);
+    }
+
+    #[test]
+    fn a_case_advert_is_its_fixed_header_then_the_sealed_block() {
+        let advert = case_advert_of(FIPS_PLAIN, &KEYS);
+        assert_eq!(advert.len(), CASE_ADVERT_LEN);
+        assert_eq!(advert[..3], [0x07, 0x11, 0x06]);
+        assert_eq!(advert[3..CASE_ADVERT_LEN], FIPS_SEALED);
     }
 
     #[test]

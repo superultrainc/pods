@@ -1,12 +1,12 @@
-//! The pods' adverts while no link is up: when the advert monitor is wanted, and what an advert from our own pods sets.
+//! The pods' adverts while no link is up: when the advert monitor is wanted, and what an advert from our own pods or case sets.
 
 use std::time::Duration;
 
 use pods_proto::addr::BdAddr;
-use pods_proto::battery::{BatteryReport, Charge};
+use pods_proto::battery::{Batteries, BatteryReport, Charge};
 use pods_proto::keys::ProximityKeys;
 use pods_proto::model::{Product, product};
-use pods_proto::proximity::{self, ADVERT_LEN, ConnectionState, Lid};
+use pods_proto::proximity::{self, ADVERT_LEN, AdvertData, ConnectionState, Lid, SEALED_LEN};
 
 use super::Effect;
 use crate::case_memory;
@@ -19,11 +19,11 @@ const MANUAL_HOLD_CLEAR_MS: u64 = 10_000;
 /// The log line of a wear edge that dials nothing, followed by its reason: `link: worn, no connect: cooldown`.
 pub const WORN_NO_CONNECT_LINE: &str = "link: worn, no connect";
 
-/// An advert as BlueZ reported it: where it came from, and the first `ADVERT_LEN` bytes after Apple's company identifier.
+/// An advert as BlueZ reported it: where it came from, and the bytes after Apple's company identifier, the pods' or the case's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sighting {
     pub address: BdAddr,
-    pub data: [u8; ADVERT_LEN],
+    pub data: AdvertData,
 }
 
 /// What BlueZ made of the monitor's registration.
@@ -95,7 +95,16 @@ impl Adverts {
         if active_device.is_some_and(|device| saved.device != Some(device)) {
             return None;
         }
-        let (in_case, connection, case_reading) = read(state, &saved.keys, sighting)?;
+        let (in_case, connection, case_reading) = match &sighting.data {
+            // The case says nothing about ears, so its advert dials nothing.
+            AdvertData::Case(sealed) => {
+                let case = read_case(state, &saved.keys, sealed)?;
+                self.case_reading = Some(case);
+                state.advert_device = saved.device;
+                return None;
+            }
+            AdvertData::Pods(data) => read(state, &saved.keys, sighting.address, data)?,
+        };
         self.case_reading = case_reading;
         state.advert_device = saved.device;
         if state.connected || state.advert_intake != AdvertIntake::Listening {
@@ -192,12 +201,13 @@ impl Adverts {
 fn read(
     state: &mut State,
     keys: &ProximityKeys,
-    sighting: &Sighting,
+    address: BdAddr,
+    data: &[u8; ADVERT_LEN],
 ) -> Option<(bool, ConnectionState, Option<Charge>)> {
-    if !proximity::resolves(sighting.address, &keys.identity) {
+    if !proximity::resolves(address, &keys.identity) {
         return None;
     }
-    let advert = proximity::parse(&sighting.data).ok()?;
+    let advert = proximity::parse(data).ok()?;
     if let Product::AirPods(model) = product(advert.product) {
         state.model = model;
     }
@@ -227,13 +237,33 @@ fn read(
         state.batteries.case = Some(coarse_case(state.batteries.case, tenths));
     }
     state.ear = advert.ear;
-    state.lid_state = match advert.lid {
+    state.lid_state = lid_state(advert.lid);
+    let in_case = advert.this_pod_in_case && (advert.lid == Lid::Closed || both_charging);
+    Some((in_case, advert.connection, exact_case))
+}
+
+/// Updates the case and each docked bud from the case's own advert, which only our payload key opens into its fixed zeros, and returns the case as the exact reading.
+fn read_case(state: &mut State, keys: &ProximityKeys, sealed: &[u8; SEALED_LEN]) -> Option<Charge> {
+    let block = proximity::read_case(&proximity::open(sealed, &keys.payload)).ok()?;
+    state.batteries.apply(&BatteryReport {
+        batteries: Batteries {
+            left: block.left,
+            right: block.right,
+            case: Some(block.case),
+            headset: None,
+        },
+        ..BatteryReport::default()
+    });
+    state.lid_state = lid_state(block.lid);
+    Some(block.case)
+}
+
+fn lid_state(lid: Lid) -> LidState {
+    match lid {
         Lid::Open => LidState::Open,
         Lid::Closed => LidState::Closed,
         Lid::Unknown => LidState::Unknown,
-    };
-    let in_case = advert.this_pod_in_case && (advert.lid == Lid::Closed || both_charging);
-    Some((in_case, advert.connection, exact_case))
+    }
 }
 
 /// Assumes the clear nibble is the percent's tens digit, so a held reading in the same ten keeps its level and takes only the charging flag.
