@@ -356,12 +356,14 @@ fn a_recovered_case_removal_logs_saved_again() {
             .any(|line| line.starts_with(&cannot_remove))
             .then_some(())
     });
+    let lines_before_removal = rig.daemon().log().split_inclusive('\n').count();
     fs::remove_dir(&case_file).unwrap();
     let recovery_prefix = format!("case: {} ", case_file.display());
     let recovered = wait_for("the case recovery line in the log", || {
         rig.daemon()
             .log()
             .split_inclusive('\n')
+            .skip(lines_before_removal)
             .find_map(|line| {
                 line.strip_suffix('\n')
                     .filter(|text| text.starts_with(&recovery_prefix))
@@ -372,6 +374,6 @@ fn a_recovered_case_removal_logs_saved_again() {
         recovered,
         format!("case: {} is saved again", case_file.display())
     );
-    assert!(!case_file.exists(), "case.json remained after recovery");
+    assert!(!case_file.exists(), "the recovered save wrote case.json");
     rig.finish();
 }
