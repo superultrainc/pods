@@ -10,13 +10,15 @@ use pods_pwrig::{Recorder, Server};
 use pods_samples::MODEL_NUMBER;
 
 use super::audio::{FakeAudio, Recorder as Listed, RecorderId};
-use super::pipewire::{node_name, record, start, wait_node};
+use super::pipewire::{link_pair, node_name, record, start, wait_node};
 use super::recording::{JudgedCapture, frames_at};
 use super::rig::{Device, Rig};
 use super::uplink::{read_up_to_now, rig_with_audio, starts, stops, wait_mic};
 use super::{HANG_LIMIT, wait_for};
 
 pub(crate) const CAPTURE: Listed = Listed::Named("superwhisper-capture");
+pub(crate) const GRAPH_RATE: u32 = 48_000;
+pub(crate) const RECORDER_QUANTUM: u32 = GRAPH_RATE / (1_000 / pods_mic::FRAME_MS);
 pub(crate) const HOST_STOP: u8 = STOP_REASON_HOST;
 pub(crate) const LEFT: &str = "dictation: stop sent (left)";
 pub(crate) const NO_RECORDER: &str = "mic: recorders (dictation 0, other 0)";
@@ -34,8 +36,6 @@ impl Fixture {
     }
 
     pub(crate) fn with_recorder_quantum() -> Self {
-        const GRAPH_RATE: u32 = 48_000;
-        const RECORDER_QUANTUM: u32 = GRAPH_RATE / (1_000 / pods_mic::FRAME_MS);
         Self::with_server(|rig| {
             Server::start_with_quantum(&rig.session().runtime_dir(), RECORDER_QUANTUM)
         })
@@ -130,21 +130,30 @@ impl Fixture {
     }
 }
 
+/// Spawns both recorders, prepares their ports and links both back to back.
 pub(crate) fn judged_capture<'server>(
     rig: &Rig,
     server: &'server Server,
 ) -> JudgedCapture<'server> {
-    let witness = witness(rig, server);
-    JudgedCapture::new(record(rig, server, "dictation.wav"), witness)
+    let source = node_name();
+    let dir = rig.session().dir.path();
+    let capture = Recorder::superwhisper(server, &source, &dir.join("dictation.wav"));
+    let witness = Recorder::witness(server, &source, &dir.join("witness.wav"));
+    link_pair(server, &source, capture.node(), witness.node());
+    JudgedCapture::new(capture, witness)
 }
 
-/// The second recorder hears the same buffers under its own node name.
-pub(crate) fn witness<'server>(rig: &Rig, server: &'server Server) -> Recorder<'server> {
+/// Spawns the witness, prepares both nodes' ports and links an existing capture alongside it.
+pub(crate) fn relink_judged_capture<'server>(
+    rig: &Rig,
+    server: &'server Server,
+    capture: Recorder<'server>,
+) -> JudgedCapture<'server> {
     let source = node_name();
     let file = rig.session().dir.path().join("witness.wav");
     let witness = Recorder::witness(server, &source, &file);
-    server.link(&source, witness.node());
-    witness
+    link_pair(server, &source, capture.node(), witness.node());
+    JudgedCapture::new(capture, witness)
 }
 
 // Sample input: `dictation: opening 115 ms behind, caught up after 1180 ms`.

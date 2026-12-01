@@ -28,8 +28,7 @@ mod tests {
     };
     use super::support::pipewire::{node_name, record, wait_node};
     use super::support::recording::{
-        CaptureError, JudgedCapture, assert_marks, assert_sounds, counts_after_leaving, pace,
-        retry_rig_miss,
+        CaptureError, assert_marks, assert_sounds, counts_after_leaving, pace, retry_rig_miss,
     };
     use super::support::uplink::{assert_no_sink_call, move_sink, read_up_to_now};
     use super::support::{HANG_LIMIT, pause, wait_for};

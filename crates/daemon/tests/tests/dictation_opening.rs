@@ -21,7 +21,7 @@ fn reconnected_recorder() -> Option<CaptureError> {
     use pods_samples::uplink::{audio_sdu, tone_unit};
     use pods_trap::Answer;
 
-    use super::super::support::dictation::witness;
+    use super::super::support::dictation::relink_judged_capture;
     use super::super::support::doap::route;
     use super::super::support::pipewire::{links_of, node_name, start, wait_node};
     use super::super::support::recording::LEFT;
@@ -81,7 +81,7 @@ fn reconnected_recorder() -> Option<CaptureError> {
             .any(|line| line.starts_with(LEFT))
             .then_some(())
     });
-    server.link(&source, recorder.node());
+    let recorder = relink_judged_capture(&rig, &server, recorder);
     wait_for("the second span to start", || {
         (log().lines().filter(|line| *line == LINKED).count() == 2).then_some(())
     });
@@ -90,7 +90,6 @@ fn reconnected_recorder() -> Option<CaptureError> {
     device.pods.send(&audio_sdu(0, &units));
     read_up_to_now(&rig, &device);
 
-    let recorder = JudgedCapture::new(recorder, witness(&rig, &server));
     audio.add_recorder(&source, CAPTURE);
     wait_for("dictation mode set", || doap.mode_seen().then_some(()));
     let marked = Instant::now();
