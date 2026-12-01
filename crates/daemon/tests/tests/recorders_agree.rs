@@ -4,7 +4,9 @@ use std::f64::consts::TAU;
 
 use pods_samples::opus::MARK_HZ;
 
-use super::super::support::recording::{RECORDER_RATE, recorders_disagree};
+use super::super::support::recording::{
+    RECORDER_RATE, judge_marks, recorders_disagree, retry_rig_miss, span_of,
+};
 
 /// The silence before the first word, on a whole 2.5 ms analysis window of the capture's grid.
 const LEAD: usize = 1_000;
@@ -116,4 +118,20 @@ fn a_late_word_with_stops_a_cycle_apart_is_judged() {
 fn a_cycle_the_capture_lost_is_a_rig_miss() {
     let lost = words(BETWEEN.saturating_sub(CYCLE));
     assert!(recorders_disagree(&lost, &witnessed(&heard())).is_some());
+}
+
+#[test]
+#[should_panic(expected = "attempt 1: both recorders failed")]
+fn a_cut_both_recorders_heard_fails_on_the_first_attempt() {
+    let mut cut = heard();
+    cut[LEAD.saturating_add(WORD).saturating_sub(CYCLE)..LEAD.saturating_add(WORD)].fill(0);
+    let witness = witnessed(&cut);
+    let mut ran = false;
+    retry_rig_miss(|| {
+        assert!(
+            !std::mem::replace(&mut ran, true),
+            "a shared cut was retried"
+        );
+        judge_marks(&cut, &witness, &[span_of(WORD); 2]).err()
+    });
 }
