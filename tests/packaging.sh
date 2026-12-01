@@ -435,8 +435,8 @@ printf 'legacy plugin\n' > "$plugin/io.github.thisisgm.omapods/manifest.json"
 printf 'ExecStart=%%h/.local/bin/librepods daemon\n' > "$(dirname -- "$shadow")/librepods.service"
 mkdir -p -- "$HOME/.local/bin"
 printf 'old binary\n' > "$HOME/.local/bin/librepods"
-printf 'shadow unit\n' > "$shadow"
-printf 'default shadow unit\n' > "$default_shadow"
+cp -- "$root/packaging/systemd/podsd.service" "$shadow"
+cp -- "$root/packaging/systemd/podsd.service" "$default_shadow"
 printf 'custom desktop\n' > "$XDG_DATA_HOME/applications/me.kavishdevar.librepods.desktop"
 printf 'export KEEP=1\n' > "$HOME/.bashrc"
 printf 'read-only zshrc\n' > "$HOME/.zshrc"
@@ -1079,6 +1079,66 @@ done
 [[ -f $XDG_RUNTIME_DIR/podsd.service.active ]]
 "$uninstall" --purge
 [[ ! -e $XDG_STATE_HOME/pods && ! -e $unit && ! -f $XDG_RUNTIME_DIR/podsd.service.active ]]
+
+printf '%s\n' 'Testing that uninstall leaves a plain unit the installer did not write'
+foreign_unit=$'[Service]\nExecStart=/usr/bin/pods daemon'
+"$install" --binary "$fixture/pods-good"
+printf '%s\n' "$foreign_unit" > "$unit"
+touch "$XDG_RUNTIME_DIR/pods.sock"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$uninstall" > result.log 2>&1
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
+[[ -f $unit && ! -L $unit ]]
+printf '%s\n' "$foreign_unit" | cmp -- - "$unit"
+[[ -f $XDG_RUNTIME_DIR/podsd.service.enabled && -f $XDG_RUNTIME_DIR/podsd.service.active && -e $XDG_RUNTIME_DIR/pods.sock ]]
+[[ ! -e $app ]]
+grep -Fq "leaving $unit alone, as the installer did not write it" result.log
+remove_fixture_file "$unit"
+# A foreign unit at the primary path hides the installer's shadow copy, so only the shadow goes.
+"$install" --binary "$fixture/pods-good"
+mkdir -p -- "${shadow%/*}"
+cp -- "$root/packaging/systemd/podsd.service" "$shadow"
+printf '%s\n' "$foreign_unit" > "$unit"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$uninstall" > result.log 2>&1
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
+[[ ! -e $shadow && -f $unit && ! -L $unit ]]
+printf '%s\n' "$foreign_unit" | cmp -- - "$unit"
+[[ -f $XDG_RUNTIME_DIR/podsd.service.enabled && -f $XDG_RUNTIME_DIR/podsd.service.active && -e $XDG_RUNTIME_DIR/pods.sock ]]
+grep -Fq "leaving $unit alone, as the installer did not write it" result.log
+# A stopped custom daemon lets --purge clear the data while leaving the foreign unit in place.
+remove_fixture_file "$XDG_RUNTIME_DIR/podsd.service.active"
+mkdir -p -- "$XDG_STATE_HOME/pods"
+printf 'keys\n' > "$XDG_STATE_HOME/pods/keys.json"
+run_start=$(wc -l < "$TEST_COMMANDS")
+"$uninstall" --purge > result.log 2>&1
+run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+if grep -Eq '^systemctl --user (disable|stop) ' <<< "$run_commands"; then exit 1; fi
+[[ -f $unit && ! -L $unit && ! -e $XDG_STATE_HOME/pods ]]
+printf '%s\n' "$foreign_unit" | cmp -- - "$unit"
+grep -Fq "leaving $unit alone, as the installer did not write it" result.log
+for path in "$unit" "$XDG_RUNTIME_DIR"/{podsd.service.enabled,pods.sock}; do
+    remove_fixture_file "$path"
+done
+
+printf '%s\n' 'Testing that install refuses a plain unit the installer did not write'
+mkdir -p -- "${unit%/*}" "${shadow%/*}"
+printf '%s\n' "$foreign_unit" > "$unit"
+home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
+expect_error "podsd.service at $unit is not the unit the installer writes. Move it aside before installing" \
+    env PODS_SKIP_PACKAGES=0 "$install" --binary "$fixture/pods-good"
+[[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
+remove_fixture_file "$unit"
+printf '%s\n' "$foreign_unit" > "$shadow"
+home_before=$(home_snapshot)
+commands_before=$(wc -l < "$TEST_COMMANDS")
+expect_error "podsd.service at $shadow is not the unit the installer writes. Move it aside before installing" \
+    env PODS_SKIP_PACKAGES=0 "$install" --binary "$fixture/pods-good"
+[[ $(home_snapshot) == "$home_before" && $(wc -l < "$TEST_COMMANDS") == "$commands_before" ]]
+remove_fixture_file "$shadow"
 
 printf '%s\n' 'Testing that uninstall removes the socket only after it stopped its own daemon'
 PODS_SKIP_SERVICE=1 "$install" --binary "$fixture/pods-good"
