@@ -270,6 +270,30 @@ Deno.test("a change to one control is never lost to a change to another", () => 
   assertEq(root.pending.oneBudANC, true, "the refusal keeps the other control's hold")
 })
 
+Deno.test("an Adaptive level goes out only in Adaptive mode", () => {
+  const started = []
+  const root = {
+    Model: Core, PodsModel: Plasma, daemonUp: true, status: Core.parseStatus(statusLine()), pending: null,
+    errorText: "", running: null, queued: [],
+    settleTimer: stubTimer(), settlePoll: stubTimer(), errorTimer: stubTimer(),
+    runner: { connectSource(command) { started.push(command) } },
+  }
+  const widget = loadWidget(root)
+  const prefix = 'PATH="$HOME/.local/bin:$PATH" pods '
+  widget.setAdaptive(75)
+  assertEq(started, [], "other mode sends nothing")
+  root.status = Core.parseStatus(statusLine({ noise_mode: 3 }))
+  widget.setAdaptive(75)
+  assertEq(started, [prefix + "set adaptive_level 75"], "Adaptive mode sends the snapped level")
+  started.length = 0
+  root.running = null
+  root.pending = null
+  root.queued = []
+  root.status = Core.parseStatus(statusLine({ noise_mode: 3, connected: false }))
+  widget.setAdaptive(75)
+  assertEq(started, [], "disconnected sends nothing")
+})
+
 Deno.test("errors delegate to Model.js and inline messages escape markup", () => {
   assertEq(Plasma.commandFailureText(Core, 69, "anything"), "Pods is not running", "down")
   assertEq(
