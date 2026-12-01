@@ -104,10 +104,6 @@ function stepAdaptive(level, steps) {
   return snapAdaptive(snapAdaptive(level) + steps * ADAPTIVE_STEP)
 }
 
-function showsEarDetection(status) {
-  return status.connected && status.modelInt > 0
-}
-
 function subtitle(core, daemonUp, status) {
   if (!daemonUp) return core.DAEMON_DOWN_TEXT
   if (!status.ok) return status.lastError

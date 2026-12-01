@@ -570,3 +570,18 @@ Deno.test("PodRow.qml paints every Text with a text-contrast ink", () => {
     throw new Error("PodRow.qml meter bar no longer uses graphic ink lowBattery")
   }
 })
+
+Deno.test("Model.showsEarDetection hides Ear detection for an unknown model", () => {
+  const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
+  const Model = new Function(source + "; return { parseStatus, showsEarDetection }")()
+  const cases = [
+    ["known model connected", '{"schema_version":1,"connected":true,"model_int":10}', true],
+    ["unknown model connected", '{"schema_version":1,"connected":true,"model_int":0}', false],
+    ["missing model_int connected", '{"schema_version":1,"connected":true}', false],
+    ["known model disconnected", '{"schema_version":1,"connected":false,"model_int":10}', false],
+  ]
+  for (const [label, raw, expected] of cases) {
+    const actual = Model.showsEarDetection(Model.parseStatus(raw))
+    if (actual !== expected) throw new Error(label + ": expected " + expected + ", got " + actual)
+  }
+})

@@ -19,7 +19,7 @@ Item {
     readonly property var modes: PodsModel.availableModes(Model, status)
     readonly property bool showSwitches: status.connected
         && (status.supportsConversationalAwareness || status.supportsOneBudANC)
-    readonly property bool showEar: PodsModel.showsEarDetection(status)
+    readonly property bool showEar: Model.showsEarDetection(status)
     readonly property var earOptions: Model.earChoices(status.isHeadset)
     // The system tray already draws an applet header with the icon; avoid doubling it there.
     readonly property bool inTray: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading) !== 0
