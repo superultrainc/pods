@@ -236,7 +236,7 @@ pub fn read_case(opened: &[u8; SEALED_LEN]) -> Result<CaseBlock, ParseError> {
         field,
         value,
     };
-    // Only bytes 8, 10 and 11 have read zero on every firmware, so they tell our case from another one's.
+    // On AirPods Pro 2 (USB-C), bytes 8, 10 and 11 were zero after decryption.
     if [eight, ten, eleven] != [0; 3] {
         return Err(refused(
             "case block fixed byte",
