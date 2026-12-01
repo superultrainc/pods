@@ -54,7 +54,7 @@ impl Rig {
         })
     }
 
-    /// Waits for `up`, for the single-threaded follower to finish every prior sink refresh (proven by a client event answered in socket order after them), then for the driver to apply it.
+    /// Waits for `up`, for the follower to finish every prior sink refresh (proven by a client event answered after them in socket order, unless the caller left a client refresh in flight, such as a restore's), then for the driver to apply it.
     pub(crate) fn wait_sink_told(&self) {
         self.wait_audio_server("up");
         let audio = self.audio.as_ref().expect("the fake audio server runs");
