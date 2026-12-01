@@ -112,8 +112,8 @@ function stepAdaptive(level, steps) {
 function wheelSteps(carried, deltaX, deltaY, inverted) {
   var delta = (deltaY || -deltaX) * (inverted ? -1 : 1)
   var total = carried + delta
-  var steps = Math.trunc(total / WHEEL_NOTCH) || 0
-  return { steps: steps, remainder: (total - steps * WHEEL_NOTCH) || 0 }
+  var steps = Math.trunc(total / WHEEL_NOTCH)
+  return { steps: steps, remainder: total - steps * WHEEL_NOTCH }
 }
 
 function subtitle(core, daemonUp, status) {
