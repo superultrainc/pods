@@ -23,7 +23,7 @@ Item {
     readonly property var earOptions: Model.earChoices(status.isHeadset)
     // The system tray already draws an applet header with the icon; avoid doubling it there.
     readonly property bool inTray: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading) !== 0
-    // Waits this long after the slider stops so a drag sends one change, not twenty.
+    // Debounces key and wheel steps and waits briefly after release so one level goes out.
     readonly property int sliderDelayMs: 180
 
     Layout.minimumWidth: Kirigami.Units.gridUnit * 19
@@ -191,10 +191,16 @@ Item {
                         from: 0
                         to: PodsModel.ADAPTIVE_MAX
                         // No stepSize: Breeze would draw twenty tick marks; the model snaps instead.
-                        value: full.status.adaptiveNoiseLevel
                         Accessible.name: Model.LABEL_ADAPTIVE_NOISE
-                        onMoved: sliderTimer.restart()
-                        onPressedChanged: if (!pressed) sliderTimer.restart()
+                        onMoved: if (!pressed) sliderTimer.restart()
+                        onPressedChanged: pressed ? sliderTimer.stop() : sliderTimer.restart()
+
+                        // RestoreNone keeps the user's level when a press or waiting send pauses the binding.
+                        Binding on value {
+                            value: full.status.adaptiveNoiseLevel
+                            when: !adaptiveSlider.pressed && !sliderTimer.running
+                            restoreMode: Binding.RestoreNone
+                        }
 
                         Timer {
                             id: sliderTimer
