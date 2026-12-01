@@ -336,3 +336,29 @@ the same for `Model.js`), in the run's config folder. That service keeps one
 waiting change, the last one made, and drops it when the running change is
 refused, so `pods.log` holds the one line `set noise anc`. Every later commit
 of the branch already sends the waiting changes, so its files give three lines.
+
+## a_repeated_refusal_fires_action_status_again
+
+The `pods` stub refuses every change with the same sentence as the daemon
+writes for pods out of the ear:
+
+```bash
+cat > "$run/bin/pods" <<STUB
+#!/bin/sh
+echo "\$*" >> "$run/pods.log"
+echo 'The AirPods are not in an ear.' >&2
+exit 1
+STUB
+publish "$current"
+rm -f -- "$run/pods.log" "$run/pods-ctl.log"
+"${sandbox[@]}" PATH="$run/bin:/usr/bin" PODS_HARNESS_CHANGE="noise anc,noise transparency" PODS_HARNESS_SECONDS=5 \
+  qs --no-color -p "$run/config" > "$run/out" 2>&1
+grep -F 'harness {' "$run/out" | grep -c -F '"actionStatus":"The AirPods are not in an ear."'
+cat "$run/pods.log"
+```
+
+Passes when `pods.log` holds `set noise anc` and `set noise transparency`
+and the count of `harness {` lines holding that `actionStatus` is 2. Both
+refusals carry the same text inside the 2.2 s status lifetime; without
+clearing `actionStatus` before assigning it, QML skips the second change
+signal and the count is 1.
