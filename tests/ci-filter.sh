@@ -28,6 +28,8 @@ run_line='        run: |'
 script_indent='          '
 missing_commit=0000000000000000000000000000000000000001
 output_names=(rust pw_ffi pw_sanitize plugin packaging licenses slow home_manager)
+strict_update='apt-get -o APT::Update::Error-Mode=any update'
+expected_apt_updates=5
 
 fail() {
     printf 'ci-filter test: %s\n' "$*" >&2
@@ -89,7 +91,25 @@ expect_output() {
     }
 }
 
+# Sample line is '      - run: sudo apt-get -o APT::Update::Error-Mode=any update && sudo apt-get install ...'.
+check_strict_apt_updates() {
+    local line line_no=0 update_count=0
+    while IFS= read -r line || [[ -n $line ]]; do
+        line_no=$((line_no + 1))
+        [[ $line =~ ^[[:blank:]]*# ]] && continue
+        if [[ $line == *apt-get*update* ]]; then
+            update_count=$((update_count + 1))
+            if [[ $line != *"$strict_update"* || $line == *'apt-get update'* ]]; then
+                fail "line $line_no runs apt-get update without Error-Mode=any: $line"
+            fi
+        fi
+    done < "$workflow"
+    [[ $update_count -eq $expected_apt_updates ]] || fail "expected $expected_apt_updates apt-get update calls in $workflow, found $update_count"
+}
+
 cd -- "$fixture"
+printf '%s\n' 'Testing strict apt-get update calls in ci.yml'
+check_strict_apt_updates
 filter_script > filter.sh || fail "could not read the filter step from $workflow"
 grep -Fq 'git -c core.quotepath=false diff' filter.sh || fail "could not read the filter step from $workflow"
 ! grep -Eq '(^|\|)tests/\*\.js(\||\))' filter.sh || fail 'filter must not keep the shadowed tests/*.js pattern'
