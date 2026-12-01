@@ -4,6 +4,9 @@
 var ADAPTIVE_STEP = 5
 var ADAPTIVE_MAX = 100
 
+// One wheel notch in eighths of a degree; touchpads send smaller deltas that add up to it.
+var WHEEL_NOTCH = 120
+
 // Plasma runs executable sources through sh, so every command is built from validated ASCII words only.
 var PODS_PREFIX = "PATH=\"$HOME/.local/bin:$PATH\" pods"
 var STATUS_COMMAND = PODS_PREFIX + " status"
@@ -105,8 +108,12 @@ function stepAdaptive(level, steps) {
   return snapAdaptive(snapAdaptive(level) + steps * ADAPTIVE_STEP)
 }
 
-function showsEarDetection(status) {
-  return status.connected && status.modelInt > 0
+// Follows Plasma's slider direction rule so both surfaces move the same way with natural scrolling.
+function wheelSteps(carried, deltaX, deltaY, inverted) {
+  var delta = (deltaY || -deltaX) * (inverted ? -1 : 1)
+  var total = carried + delta
+  var steps = Math.trunc(total / WHEEL_NOTCH)
+  return { steps: steps, remainder: total - steps * WHEEL_NOTCH }
 }
 
 function subtitle(core, daemonUp, status) {
