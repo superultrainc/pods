@@ -176,6 +176,13 @@ run_filter pull_request "$base" "$head"
 expect_output packaging=true
 expect_output rust=false
 
+printf '%s\n' 'Testing a change to a sourced packaging test part'
+head=$(commit_change packaging-part tests/packaging/10-archive-and-licenses.sh)
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for tests/packaging/10-archive-and-licenses.sh'; }
+expect_output packaging=true
+expect_output rust=false
+
 printf '%s\n' 'Testing a change to the Omarchy recipe or its check script'
 for path in packaging/omarchy/pods/PKGBUILD packaging/omarchy/pods/.omarchy/package.json packaging/omarchy/pods/package-user-setup \
     packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh; do
