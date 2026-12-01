@@ -192,20 +192,31 @@ Item {
                         to: PodsModel.ADAPTIVE_MAX
                         // No stepSize: Breeze would draw twenty tick marks; the model snaps instead.
                         Accessible.name: Model.LABEL_ADAPTIVE_NOISE
-                        onMoved: if (!pressed) sliderTimer.restart()
-                        onPressedChanged: pressed ? sliderTimer.stop() : sliderTimer.restart()
+                        // True until the timer sends the level; restart() drops the timer's running for a moment, so the binding cannot use it.
+                        property bool unsent: false
+                        onMoved: if (!pressed) sendLater()
+                        onPressedChanged: pressed ? sliderTimer.stop() : sendLater()
 
-                        // RestoreNone keeps the user's level when a press or waiting send pauses the binding.
+                        function sendLater() {
+                            unsent = true
+                            sliderTimer.restart()
+                        }
+
+                        // RestoreNone keeps the user's level when a press or an unsent level pauses the binding.
                         Binding on value {
                             value: full.status.adaptiveNoiseLevel
-                            when: !adaptiveSlider.pressed && !sliderTimer.running
+                            when: !adaptiveSlider.pressed && !adaptiveSlider.unsent
                             restoreMode: Binding.RestoreNone
                         }
 
                         Timer {
                             id: sliderTimer
                             interval: full.sliderDelayMs
-                            onTriggered: full.applet.setAdaptive(adaptiveSlider.value)
+                            onTriggered: {
+                                full.applet.setAdaptive(adaptiveSlider.value)
+                                // Cleared after the send, so the binding takes the level the send put in status.
+                                adaptiveSlider.unsent = false
+                            }
                         }
                     }
                 }
