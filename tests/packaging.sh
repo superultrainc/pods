@@ -562,7 +562,7 @@ if grep -Fqx -- "$marker" "$HOME/.bashrc"; then exit 1; fi
 mkdir -p -- "$XDG_STATE_HOME/pods" "$fixture/outside-state"
 printf 'inside\n' > "$XDG_STATE_HOME/pods/keys.json"
 ln -s -- "$XDG_STATE_HOME/pods" "$fixture/outside-state/pods"
-expect_error 'refusing to remove state link outside HOME' env XDG_STATE_HOME="$fixture/outside-state" "$uninstall" --purge
+expect_error 'refusing to purge through a state link' env XDG_STATE_HOME="$fixture/outside-state" "$uninstall" --purge
 [[ -L $fixture/outside-state/pods && -f $XDG_STATE_HOME/pods/keys.json ]]
 remove_fixture_tree "$fixture/outside-state"
 remove_fixture_tree "$XDG_STATE_HOME/pods"
