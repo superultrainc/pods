@@ -29,6 +29,7 @@ jobs:
       packaging: ${{ steps.filter.outputs.packaging }}
       licenses: ${{ steps.filter.outputs.licenses }}
       slow: ${{ steps.filter.outputs.slow }}
+      home_manager: ${{ steps.filter.outputs.home_manager }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -43,10 +44,10 @@ jobs:
           HAS_SLOW_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-slow') }}
         run: |
           if [ "$EVENT_NAME" != pull_request ]; then
-            printf 'rust=true\npw_ffi=true\npw_sanitize=true\nplugin=true\npackaging=true\nlicenses=true\nslow=true\n' >> "$GITHUB_OUTPUT"
+            printf 'rust=true\npw_ffi=true\npw_sanitize=true\nplugin=true\npackaging=true\nlicenses=true\nslow=true\nhome_manager=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          rust=false pw_ffi=false pw_sanitize=false plugin=false packaging=false licenses=false slow=false
+          rust=false pw_ffi=false pw_sanitize=false plugin=false packaging=false licenses=false slow=false home_manager=false
           if [ "$HAS_SLOW_LABEL" = true ]; then slow=true; fi
           # Read before the loop, so a failed git diff stops this step instead of leaving every list unmatched.
           changed=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
@@ -79,9 +80,13 @@ jobs:
               crates/daemon/tests/*_slow.rs|crates/daemon/tests/support/*|.config/nextest.toml)
                 slow=true ;;
             esac
+            case "$path" in
+              flake.nix|flake.lock|packaging/nix/*|tests/home-manager.nix|tests/home-manager.sh|.github/workflows/ci.yml)
+                home_manager=true ;;
+            esac
           done <<< "$changed"
-          printf 'rust=%s\npw_ffi=%s\npw_sanitize=%s\nplugin=%s\npackaging=%s\nlicenses=%s\nslow=%s\n' \
-            "$rust" "$pw_ffi" "$pw_sanitize" "$plugin" "$packaging" "$licenses" "$slow" >> "$GITHUB_OUTPUT"
+          printf 'rust=%s\npw_ffi=%s\npw_sanitize=%s\nplugin=%s\npackaging=%s\nlicenses=%s\nslow=%s\nhome_manager=%s\n' \
+            "$rust" "$pw_ffi" "$pw_sanitize" "$plugin" "$packaging" "$licenses" "$slow" "$home_manager" >> "$GITHUB_OUTPUT"
 
   fast:
     needs: [changes]
@@ -285,9 +290,23 @@ jobs:
       - run: rustup toolchain install nightly-2026-11-20 --profile minimal
       - run: cargo +nightly-2026-11-20 nextest run -p pods-pw --locked --target x86_64-unknown-linux-gnu
 
+  home-manager:
+    needs: [changes]
+    if: needs.changes.outputs.home_manager == 'true'
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >-
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo
+          docker.io/nixos/nix@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470
+          bash tests/home-manager.sh
+
   ci-ok:
     if: always()
-    needs: [changes, fast, clippy, test, slow, pw-ffi, sanitize]
+    needs: [changes, fast, clippy, test, slow, pw-ffi, sanitize, home-manager]
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
