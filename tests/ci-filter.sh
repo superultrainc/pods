@@ -92,6 +92,7 @@ expect_output() {
 cd -- "$fixture"
 filter_script > filter.sh || fail "could not read the filter step from $workflow"
 grep -Fq 'git diff' filter.sh || fail "could not read the filter step from $workflow"
+! grep -Eq '(^|\|)tests/\*\.js(\||\))' filter.sh || fail 'filter must not keep the shadowed tests/*.js pattern'
 git init --quiet --initial-branch=main repo
 printf 'base\n' > repo/README.md
 git -C repo add README.md
@@ -110,6 +111,26 @@ for path in crates/daemon/tests/support/mod.rs crates/daemon/tests/support/audio
     run_filter pull_request "$base" "$head"
     [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
     expect_output slow=true
+done
+
+printf '%s\n' 'Testing ignored-test files and ci.yml that start the slow job'
+for path in .github/workflows/ci.yml crates/daemon/tests/adapter.rs crates/daemon/tests/adverts/wear.rs \
+    crates/daemon/tests/adverts/pairs.rs crates/xtask/tests/capture/analysed.rs \
+    crates/xtask/tests/opus_baseline.rs; do
+    head=$(commit_change "slow-${path//[\/.]/-}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output slow=true
+done
+
+printf '%s\n' 'Testing paths read by the plugin checks'
+for path in packaging/icons/pods-pro-symbolic.svg crates/daemon/src/daemon/tray/item.rs \
+    crates/daemon/src/daemon/tray/menu.rs crates/core/tests/fixtures/status-disconnected.json \
+    tests/model.test.js; do
+    head=$(commit_change "plugin-${path//[\/.]/-}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output plugin=true
 done
 
 printf '%s\n' 'Testing changes that do not start the slow job'

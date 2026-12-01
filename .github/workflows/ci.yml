@@ -65,7 +65,7 @@ jobs:
                 pw_sanitize=true ;;
             esac
             case "$path" in
-              manifest.json|*.qml|*.js|preview.png|packaging/gnome-extension/*|packaging/plasma-widget/*|crates/daemon/src/daemon/tray/labels.rs|docs/ui-labels.md|tests/*.js|tests/*.json|.github/workflows/ci.yml)
+              manifest.json|*.qml|*.js|preview.png|packaging/gnome-extension/*|packaging/plasma-widget/*|packaging/icons/*|crates/daemon/src/daemon/tray/*|crates/core/tests/fixtures/*|docs/ui-labels.md|tests/*.json|.github/workflows/ci.yml)
                 plugin=true ;;
             esac
             case "$path" in
@@ -77,7 +77,7 @@ jobs:
                 licenses=true ;;
             esac
             case "$path" in
-              crates/daemon/tests/*_slow.rs|crates/daemon/tests/support/*|.config/nextest.toml)
+              crates/daemon/tests/*_slow.rs|crates/daemon/tests/support/*|crates/daemon/tests/adapter.rs|crates/daemon/tests/adverts/wear.rs|crates/daemon/tests/adverts/pairs.rs|crates/xtask/tests/capture/analysed.rs|crates/xtask/tests/opus_baseline.rs|.config/nextest.toml|.github/workflows/ci.yml)
                 slow=true ;;
             esac
             case "$path" in
