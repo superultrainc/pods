@@ -60,8 +60,10 @@ installed_units=()
 for path in "$unit" "${shadow_units[@]}"; do
     if [[ -L $path ]]; then
         printf 'pods: leaving linked unit %s alone, as another tool manages it\n' "$path" >&2
-    elif [[ -f $path ]]; then
+    elif web_unit "$path"; then
         installed_units+=("$path")
+    elif [[ -f $path ]]; then
+        printf 'pods: leaving %s alone, as the installer did not write it\n' "$path" >&2
     fi
 done
 stopped=0
