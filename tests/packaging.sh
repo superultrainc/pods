@@ -1409,9 +1409,12 @@ mkdir -- "$fixture/outside-bin"
 ln -s -- "$fixture/outside-bin" "$HOME/.local/bin"
 printf '[Service]\nExecStart=%%h/.local/bin/librepods daemon\n' > "$legacy_unit"
 printf 'old binary\n' > "$fixture/outside-bin/librepods"
+ln -s -- librepods "$fixture/outside-bin/librepods-ctl"
 "$install" --binary "$fixture/pods-good"
 [[ ! -e $legacy_unit && $(< "$fixture/outside-bin/librepods") == 'old binary' ]]
+[[ $(readlink -- "$fixture/outside-bin/librepods-ctl") == librepods ]]
 "$uninstall"
+remove_fixture_file "$fixture/outside-bin/librepods-ctl"
 remove_fixture_file "$HOME/.local/bin"
 mv -T -- "$fixture/bin-aside" "$HOME/.local/bin"
 
