@@ -421,3 +421,56 @@ fn a_missed_cycle_does_not_end_an_anchor_correction_early() {
         );
     }
 }
+
+#[test]
+fn only_a_read_late_by_more_than_half_its_length_renews_the_budget() {
+    const SHORT_QUANTUM: usize = 683;
+    const WARMUP_READS: usize = 20;
+    const ADVANCE_MS: i64 = 12;
+    const READS_BEFORE_LATE: usize = 4;
+    // One sample at 64 kHz, so every time below lands on a whole sample.
+    const SAMPLE_NS: u64 = 15_625;
+    for quantum in [SHORT_QUANTUM, QUANTUM] {
+        let frames = i64::try_from(quantum).unwrap();
+        let period = Duration::from_nanos(u64::try_from(quantum).unwrap() * SAMPLE_NS);
+        for late in [frames / 2, frames / 2 + 1] {
+            let ring = Arc::new(Ring::new());
+            let (mut reader, resync) = Reader::new(Arc::clone(&ring), Arc::default());
+            ring.start_run(Path::Dictation);
+            ring.publish(0);
+            resync.request();
+            let mut now = Duration::from_millis(u64::from(DOAP_LATENCY_MS)) + period;
+            let mut heard = vec![0.0; quantum];
+            let mut read = |reader: &mut Reader, now: Duration| {
+                let end = scaled(ns_of(now), RATE_HZ, NS_PER_SECOND);
+                ring.write((ring.end()..end).map(|_| SPEECH_FLOOR));
+                reader.read(now, &mut heard);
+            };
+            for _ in 0..WARMUP_READS {
+                read(&mut reader, now);
+                now += period;
+            }
+            ring.publish(-ADVANCE_MS * NS_PER_MS);
+            read(&mut reader, now);
+            now += period;
+            let fresh = reader.catch_up_left;
+            assert!(fresh > 0, "{quantum}: the anchor advance armed no budget");
+            for _ in 1..READS_BEFORE_LATE {
+                read(&mut reader, now);
+                now += period;
+            }
+            assert!(
+                reader.catch_up_left < fresh,
+                "{quantum}: no fast read spent the budget"
+            );
+
+            now += Duration::from_nanos(u64::try_from(late).unwrap() * SAMPLE_NS);
+            read(&mut reader, now);
+            assert_eq!(
+                reader.catch_up_left == fresh,
+                late > frames / 2,
+                "{quantum} frame read {late} frames late"
+            );
+        }
+    }
+}
