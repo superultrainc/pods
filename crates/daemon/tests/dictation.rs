@@ -56,6 +56,12 @@ mod tests {
         doap.mark(MARK_FRAMES);
         // Both recorders link before the list, so no link lands inside the steps timed from the mode.
         let recorder = fixture.judged_capture();
+        if doap.mode_seen() {
+            let error = recorder.setup_race("dictation mode set before capture was listed");
+            fixture.no_uplink();
+            fixture.finish();
+            return Some(error);
+        }
         fixture.list(CAPTURE);
         wait_for("dictation mode set", || doap.mode_seen().then_some(()));
         let mode = Instant::now();
@@ -69,22 +75,30 @@ mod tests {
         doap.mark(MARK_FRAMES);
         recorder.wait_more(MARK_LENGTH.saturating_add(MAX_TAIL));
         let lengths = [MARK_LENGTH; 2];
-        let recording = recorder.finish(&lengths);
+        let stopped = recorder.stop();
         fixture.stopped(1);
-        assert_eq!(counts_after_leaving(&fixture.rig).underruns, 0);
+        let counts = counts_after_leaving(&fixture.rig);
+        let log = fixture.rig.daemon().log();
         let timing = opening(&mut fixture);
+        let recording = match stopped.judge(&lengths, counts, &log) {
+            Ok(recording) => recording,
+            Err(error) => {
+                fixture.no_uplink();
+                fixture.finish();
+                return Some(error);
+            }
+        };
+        let delivery = recording.delivery().describe();
+        assert_eq!(counts.underruns, 0, "{delivery}");
         let (behind, _) = timing;
         assert!(
             Duration::from_millis(u64::from(behind)) <= TRIMMED_OPENING_LIMIT,
-            "{behind} ms"
+            "{behind} ms ({delivery})"
         );
         fixture.no_uplink();
         fixture.finish();
-        recording
-            .inspect(|recording| {
-                assert_marks(recording, &lengths, timing);
-            })
-            .err()
+        assert_marks(&recording, &lengths, timing);
+        None
     }
 
     #[test]
@@ -98,6 +112,12 @@ mod tests {
         let mut fixture = Fixture::with_recorder_quantum();
         let doap = fixture.device.pods.doap();
         let recorder = fixture.judged_capture();
+        if doap.mode_seen() {
+            let error = recorder.setup_race("dictation mode set before capture was listed");
+            fixture.no_uplink();
+            fixture.finish();
+            return Some(error);
+        }
         fixture.list(CAPTURE);
         wait_for("dictation mode set", || doap.mode_seen().then_some(()));
         let mode = Instant::now();
@@ -110,34 +130,42 @@ mod tests {
         doap.mark(MARK_FRAMES);
         recorder.wait_more(MARK_LENGTH.saturating_add(MAX_TAIL));
         let lengths = [MARK_LENGTH];
-        let recording = recorder.finish(&lengths);
+        let stopped = recorder.stop();
         fixture.stopped(1);
-        assert_eq!(counts_after_leaving(&fixture.rig).underruns, 0);
+        let counts = counts_after_leaving(&fixture.rig);
+        let log = fixture.rig.daemon().log();
         let timing = opening(&mut fixture);
+        let recording = match stopped.judge(&lengths, counts, &log) {
+            Ok(recording) => recording,
+            Err(error) => {
+                fixture.no_uplink();
+                fixture.finish();
+                return Some(error);
+            }
+        };
+        let delivery = recording.delivery().describe();
+        assert_eq!(counts.underruns, 0, "{delivery}");
         let (behind, caught_up) = timing;
         let fastest = Duration::from_millis(u64::from(behind)).div_f64(FAST_RATIO - 1.0);
         assert!(
             fastest > CATCH_UP_SLACK,
-            "{behind} ms behind is too close to measure a catch-up"
+            "{behind} ms behind is too close to measure a catch-up ({delivery})"
         );
         let floor = fastest.saturating_sub(CATCH_UP_SLACK);
         let limit = fastest.saturating_add(CATCH_UP_SLACK);
         let Some(caught_up) = caught_up else {
-            panic!("the reader was still catching up at the tail");
+            panic!("the reader was still catching up at the tail ({delivery})");
         };
         assert!(
             (floor..=limit).contains(&Duration::from_millis(u64::from(caught_up))),
-            "{behind} ms behind caught up in {caught_up} ms (expected {}..{} ms)",
+            "{behind} ms behind caught up in {caught_up} ms (expected {}..{} ms, {delivery})",
             floor.as_millis(),
             limit.as_millis()
         );
         fixture.no_uplink();
         fixture.finish();
-        recording
-            .inspect(|recording| {
-                assert_marks(recording, &lengths, timing);
-            })
-            .err()
+        assert_marks(&recording, &lengths, timing);
+        None
     }
 
     #[test]

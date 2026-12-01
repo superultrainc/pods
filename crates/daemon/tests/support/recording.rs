@@ -415,10 +415,6 @@ impl<'server> JudgedCapture<'server> {
         }
     }
 
-    pub(crate) fn finish(self, lengths: &[Duration]) -> Result<VerifiedRecording, CaptureError> {
-        self.stop().judge(lengths, Counts::default(), "")
-    }
-
     pub(crate) fn setup_race(self, reason: &str) -> CaptureError {
         self.timing_miss(&format!("setup race: {reason}"))
     }
