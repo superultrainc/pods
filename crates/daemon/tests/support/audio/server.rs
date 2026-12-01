@@ -334,14 +334,6 @@ impl State {
         }
     }
 
-    pub(super) fn announce_client_change(&mut self) {
-        self.announce(
-            SubscriptionEventFacility::Client,
-            SubscriptionEventType::Changed,
-            None,
-        );
-    }
-
     pub(super) fn announce_server_change(&mut self) {
         self.announce(
             SubscriptionEventFacility::Server,
