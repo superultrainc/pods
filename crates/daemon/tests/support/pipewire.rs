@@ -116,6 +116,7 @@ fn listed_ports(server: &Server, node: &str, flag: &str) -> Vec<String> {
         .collect()
 }
 
+// Sample input: `{"id":57,"info":{"params":{"EnumFormat":[{"mediaType":"audio","format":"S16LE","rate":16000,"channels":1}]}}}`.
 fn prepare_ports(server: &Server, name: &str, (direction, flag): (&str, &str)) -> Vec<String> {
     let node = server.wait_node(name, HANG_LIMIT);
     let mut format = node
