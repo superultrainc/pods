@@ -92,18 +92,32 @@ jobs:
             case "$MANAGER" in
               pacman) pacman -Sy --noconfirm --needed curl tar zstd coreutils diffutils findutils python util-linux pipewire pipewire-pulse bluez ;;
               apt)
-                # Rewrite stock Ubuntu URIs to apt mirror+file lists while leaving Signed-By intact.
-                if [ -w /etc/apt/sources.list.d/ubuntu.sources ]; then
-                  if grep -Fq ports.ubuntu.com /etc/apt/sources.list.d/ubuntu.sources; then
-                    printf "%s\tpriority:%s\n" http://ports.ubuntu.com/ubuntu-ports/ 1 http://mirror.leaseweb.net/ubuntu-ports/ 2 > /etc/apt/mirrors.txt
+                apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=15)
+                ubuntu_sources=${UBUNTU_SOURCES:-/etc/apt/sources.list.d/ubuntu.sources}
+                if [ -f "$ubuntu_sources" ]; then
+                  if grep -Fq ports.ubuntu.com "$ubuntu_sources"; then
+                    mirrors=(http://ports.ubuntu.com/ubuntu-ports/ http://mirror.leaseweb.net/ubuntu-ports/)
                   else
-                    printf "%s\tpriority:%s\n" http://azure.archive.ubuntu.com/ubuntu/ 1 http://archive.ubuntu.com/ubuntu/ 2 > /etc/apt/mirrors.txt
+                    mirrors=(http://azure.archive.ubuntu.com/ubuntu/ http://archive.ubuntu.com/ubuntu/)
                   fi
-                  sed -i -E "s|^URIs: https?://.*|URIs: mirror+file:/etc/apt/mirrors.txt|" /etc/apt/sources.list.d/ubuntu.sources
+                  # Try each mirror in turn so indexes and packages come from one mirror with stock by-hash.
+                  update_status=1
+                  for mirror in "${mirrors[@]}"; do
+                    # Match any active URIs line so the second pass also replaces the mirror written by the first.
+                    sed -i "s|^URIs: .*|URIs: $mirror|" "$ubuntu_sources"
+                    update_status=0
+                    apt-get -o APT::Update::Error-Mode=any "${apt_opts[@]}" update || update_status=$?
+                    if [ "$update_status" -eq 0 ]; then
+                      break
+                    fi
+                  done
+                  if [ "$update_status" -ne 0 ]; then
+                    exit "$update_status"
+                  fi
+                else
+                  apt-get -o APT::Update::Error-Mode=any "${apt_opts[@]}" update
                 fi
-                # apt 2.8 hangs when a by-hash index fetch falls over to the next mirror, so fetch indexes by name.
-                apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::By-Hash=no update
-                DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y --no-install-recommends curl tar zstd coreutils diffutils findutils python3 util-linux pipewire pipewire-pulse bluez
+                DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y --no-install-recommends curl tar zstd coreutils diffutils findutils python3 util-linux pipewire pipewire-pulse bluez
                 ;;
               dnf) dnf install -y --allowerasing curl tar zstd coreutils diffutils findutils python3 util-linux /usr/bin/script pipewire pipewire-pulseaudio bluez ;;
               zypper) zypper --non-interactive install curl tar zstd coreutils diffutils findutils python3 util-linux pipewire pipewire-pulseaudio bluez ;;
