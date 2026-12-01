@@ -906,9 +906,9 @@ STUB
 chmod 0755 -- "$handover"/{omarchy,pacman,curl}/*
 export HANDOVER_LOG="$handover/calls.log"
 all_stubs="$handover/omarchy:$handover/pacman:$handover/curl:$handover/base"
-listed='omarchy superwhisper-bin 1.3.1-1
+listed='omarchy sample-bin 1.3.1-1
 omarchy pods 1.0.0-1
-omarchy flea 0.4.3-1 [installed]'
+omarchy widget 0.4.3-1 [installed]'
 sentence='Pods installs from the Omarchy package, and updates come with omarchy update.'
 shell=$(command -v sh)
 # Usage: web_run PATH [NAME=VALUE ...] [-- INSTALLER ARGUMENTS], always without PODS_BASE_URL.
@@ -951,7 +951,7 @@ printf 'omarchy pkg add pods\n' | cmp -- - "$HANDOVER_LOG"
 expect_todays_path "$all_stubs" PODS_TEST_LISTING='extra pods 3.3.0-1'
 expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy pods-extra 1.0-1'
 expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy pod 1.0-1'
-expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy superwhisper-bin 1.3.1-1'
+expect_todays_path "$all_stubs" PODS_TEST_LISTING='omarchy sample-bin 1.3.1-1'
 expect_todays_path "$all_stubs" PODS_TEST_LISTING="$listed" PODS_TEST_SYNC_FAIL=1
 expect_todays_path "$handover/omarchy:$handover/curl:$handover/base" PODS_TEST_LISTING="$listed"
 expect_todays_path "$handover/pacman:$handover/curl:$handover/base" PODS_TEST_LISTING="$listed"
