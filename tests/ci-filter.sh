@@ -144,6 +144,15 @@ for path in packaging/omarchy/pods/PKGBUILD packaging/omarchy/pods/.omarchy/pack
     expect_output rust=false
 done
 
+printf '%s\n' 'Testing a change to a file the Home Manager evaluation reads'
+for path in flake.nix packaging/nix/home-manager.nix packaging/nix/package.nix Cargo.lock crates/daemon/Cargo.toml \
+    tests/home-manager.nix tests/home-manager.sh; do
+    head=$(commit_change "home-manager-${path//[\/.]/-}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output home_manager=true
+done
+
 printf '%s\n' 'Testing a push, which runs every check'
 run_filter push '' ''
 [[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a push'; }
