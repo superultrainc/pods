@@ -29,7 +29,7 @@ no_timeout_seconds=0
 timeout_exit=124
 apt_error_exit=100
 usage_exit=2
-strict_update_cmd='apt-get -o APT::Update::Error-Mode=any update'
+strict_update_command='apt-get -o APT::Update::Error-Mode=any update'
 
 fail() {
     printf 'apt-install test: %s\n' "$*" >&2
@@ -59,12 +59,12 @@ while [[ ${1:-} == [A-Za-z_]*=* ]]; do
     export "$1"
     shift
 done
-cmd=${1:-}
-case $cmd in
+command_name=${1:-}
+case $command_name in
     timeout|apt-get)
-        resolved=$(command -v "$cmd")
-        [[ $resolved == "$TEST_STUBS/$cmd" ]] || {
-            printf 'sudo stub refused %s outside %s: %s\n' "$cmd" "$TEST_STUBS" "$resolved" >&2
+        resolved=$(command -v "$command_name")
+        [[ $resolved == "$TEST_STUBS/$command_name" ]] || {
+            printf 'sudo stub refused %s outside %s: %s\n' "$command_name" "$TEST_STUBS" "$resolved" >&2
             exit 98
         }
         ;;
@@ -84,10 +84,10 @@ cat > stubs/timeout <<'STUB'
 set -euo pipefail
 printf 'timeout%s\n' "$(printf ' %s' "$@")" >> "$TEST_COMMANDS"
 shift
-cmd=${1:-}
-resolved=$(command -v "$cmd")
-[[ $resolved == "$TEST_STUBS/$cmd" ]] || {
-    printf 'timeout stub refused %s outside %s: %s\n' "$cmd" "$TEST_STUBS" "$resolved" >&2
+command_name=${1:-}
+resolved=$(command -v "$command_name")
+[[ $resolved == "$TEST_STUBS/$command_name" ]] || {
+    printf 'timeout stub refused %s outside %s: %s\n' "$command_name" "$TEST_STUBS" "$resolved" >&2
     exit 98
 }
 exec "$@"
@@ -133,9 +133,9 @@ STUB
 chmod 0755 -- stubs/sudo stubs/timeout stubs/apt-get
 
 # Every real system tool must be shadowed inside the fixture before the helper runs once.
-for stub_cmd in sudo timeout apt-get; do
-    resolved=$(PATH="$fixture/stubs:$PATH" command -v "$stub_cmd")
-    [[ $resolved == "$fixture/stubs/$stub_cmd" ]] || fail "$stub_cmd resolved to $resolved, not $fixture/stubs/$stub_cmd"
+for stub_name in sudo timeout apt-get; do
+    resolved=$(PATH="$fixture/stubs:$PATH" command -v "$stub_name")
+    [[ $resolved == "$fixture/stubs/$stub_name" ]] || fail "$stub_name resolved to $resolved, not $fixture/stubs/$stub_name"
 done
 
 [[ -x $helper ]] || fail "missing executable helper: $helper"
@@ -160,9 +160,10 @@ run_helper() {
     printf '0\n' > "$TEST_UPDATE_COUNT"
     printf '0\n' > "$TEST_DOWNLOAD_COUNT"
     status=0
-    PATH="$fixture/stubs:$PATH" APT_MIRROR_LIST=$list_path \
-        STUB_UPDATE_STATUSES=$update_statuses STUB_DOWNLOAD_STATUSES=$download_statuses \
-        STUB_INSTALL_STATUS=$install_status \
+    # BASH_ENV runs inside the helper's shell and could put the real sudo ahead of the stubs.
+    env -u BASH_ENV PATH="$fixture/stubs:$PATH" APT_MIRROR_LIST="$list_path" \
+        STUB_UPDATE_STATUSES="$update_statuses" STUB_DOWNLOAD_STATUSES="$download_statuses" \
+        STUB_INSTALL_STATUS="$install_status" \
         bash "$helper" "$@" > step.out 2> step.err || status=$?
 }
 
@@ -181,9 +182,9 @@ run_helper "$mirrors_file" '0' '0' 0 pipewire pipewire-bin
 [[ ! -s step.err ]] || fail 'unexpected stderr on healthy first try'
 [[ $(< "$mirrors_file") == "$original_mirrors" ]] || fail 'healthy first try altered the mirror list'
 expected_healthy=$(printf '%s\n' \
-    "sudo timeout $first_try_seconds $strict_update_cmd" \
-    "timeout $first_try_seconds $strict_update_cmd" \
-    "$strict_update_cmd" \
+    "sudo timeout $first_try_seconds $strict_update_command" \
+    "timeout $first_try_seconds $strict_update_command" \
+    "$strict_update_command" \
     "sudo DEBIAN_FRONTEND=noninteractive timeout $first_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire pipewire-bin" \
     "timeout $first_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire pipewire-bin" \
     'apt-get install --yes --no-install-recommends --download-only pipewire pipewire-bin' \
@@ -197,7 +198,7 @@ run_helper "$mirrors_file" "$timeout_exit 0" '0' 0 pipewire ffmpeg
 ((status == 0)) || fail "expected exit 0 after update timeout recovery, got $status"
 grep -Fq 'retrying without it' step.err || fail 'missing retry notice on stderr after update timeout'
 [[ $(< "$mirrors_file") == "$expected_mirrors_after_drop" ]] || fail 'priority:1 was not dropped cleanly after update timeout'
-grep -Fxq "sudo timeout $last_try_seconds $strict_update_cmd" commands.log || fail "second try update did not use $last_try_seconds s"
+grep -Fxq "sudo timeout $last_try_seconds $strict_update_command" commands.log || fail "second try update did not use $last_try_seconds s"
 grep -Fxq "sudo DEBIAN_FRONTEND=noninteractive timeout $last_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg" commands.log || fail "second try download did not use $last_try_seconds s"
 ! grep -Fxq "sudo DEBIAN_FRONTEND=noninteractive timeout $first_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg" commands.log || fail 'first try ran download after update failed'
 grep -Fxq 'sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --no-download pipewire ffmpeg' commands.log || fail 'missing untimed install after update timeout recovery'
@@ -208,9 +209,23 @@ run_helper "$mirrors_file" '0 0' "$timeout_exit 0" 0 pipewire ffmpeg
 ((status == 0)) || fail "expected exit 0 after download timeout recovery, got $status"
 grep -Fq 'retrying without it' step.err || fail 'missing retry notice on stderr after download timeout'
 [[ $(< "$mirrors_file") == "$expected_mirrors_after_drop" ]] || fail 'priority:1 was not dropped cleanly after download timeout'
-grep -Fxq "sudo timeout $last_try_seconds $strict_update_cmd" commands.log || fail "second try update did not use $last_try_seconds s"
-grep -Fxq "sudo DEBIAN_FRONTEND=noninteractive timeout $last_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg" commands.log || fail "second try download did not use $last_try_seconds s"
-grep -Fxq 'sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --no-download pipewire ffmpeg' commands.log || fail 'missing untimed install after download timeout recovery'
+expected_retry=$(printf '%s\n' \
+    "sudo timeout $first_try_seconds $strict_update_command" \
+    "timeout $first_try_seconds $strict_update_command" \
+    "$strict_update_command" \
+    "sudo DEBIAN_FRONTEND=noninteractive timeout $first_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg" \
+    "timeout $first_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg" \
+    'apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg' \
+    "sudo sed -i /\\tpriority:1\$/d $mirrors_file" \
+    "sudo timeout $last_try_seconds $strict_update_command" \
+    "timeout $last_try_seconds $strict_update_command" \
+    "$strict_update_command" \
+    "sudo DEBIAN_FRONTEND=noninteractive timeout $last_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg" \
+    "timeout $last_try_seconds apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg" \
+    'apt-get install --yes --no-install-recommends --download-only pipewire ffmpeg' \
+    'sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --no-download pipewire ffmpeg' \
+    'apt-get install --yes --no-install-recommends --no-download pipewire ffmpeg')
+[[ $(< commands.log) == "$expected_retry" ]] || fail 'unexpected command sequence after download timeout recovery'
 
 printf '%s\n' 'Testing first-try apt error (exit 100) followed by recovery'
 write_mirrors
@@ -218,7 +233,7 @@ run_helper "$mirrors_file" '0 0' "$apt_error_exit 0" 0 minisign
 ((status == 0)) || fail "expected exit 0 after apt error recovery, got $status"
 grep -Fq 'retrying without it' step.err || fail 'missing retry notice on stderr after apt error'
 [[ $(< "$mirrors_file") == "$expected_mirrors_after_drop" ]] || fail 'priority:1 was not dropped cleanly after apt error'
-grep -Fxq "sudo timeout $last_try_seconds $strict_update_cmd" commands.log || fail "second try update did not use $last_try_seconds s"
+grep -Fxq "sudo timeout $last_try_seconds $strict_update_command" commands.log || fail "second try update did not use $last_try_seconds s"
 grep -Fxq "sudo DEBIAN_FRONTEND=noninteractive timeout $last_try_seconds apt-get install --yes --no-install-recommends --download-only minisign" commands.log || fail "second try download did not use $last_try_seconds s"
 grep -Fxq 'sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --no-download minisign' commands.log || fail 'missing untimed install after apt error recovery'
 
@@ -242,9 +257,9 @@ printf '%s\n' 'Testing no mirror list (arm64 path, healthy)'
 run_helper "$absent_mirrors" '0' '0' 0 pipewire zstd
 ((status == 0)) || fail "expected exit 0 with no mirror list, got $status"
 expected_arm=$(printf '%s\n' \
-    "sudo timeout $no_timeout_seconds $strict_update_cmd" \
-    "timeout $no_timeout_seconds $strict_update_cmd" \
-    "$strict_update_cmd" \
+    "sudo timeout $no_timeout_seconds $strict_update_command" \
+    "timeout $no_timeout_seconds $strict_update_command" \
+    "$strict_update_command" \
     "sudo DEBIAN_FRONTEND=noninteractive timeout $no_timeout_seconds apt-get install --yes --no-install-recommends --download-only pipewire zstd" \
     "timeout $no_timeout_seconds apt-get install --yes --no-install-recommends --download-only pipewire zstd" \
     'apt-get install --yes --no-install-recommends --download-only pipewire zstd' \
