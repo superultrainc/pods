@@ -102,26 +102,9 @@ pub(super) enum Event {
 }
 
 impl Monitor {
-    /// With no connection: the next connection's sweep registers the monitor if it is wanted.
-    pub(super) fn set_wanted(&mut self, wanted: bool) {
-        self.wanted = wanted;
-    }
-
-    pub(super) fn want(&mut self, wanted: bool, connection: &Connection) -> Option<MonitorFact> {
-        self.wanted = wanted;
-        if wanted {
-            return self.cause(connection);
-        }
-        self.stop_calls();
-        for adapter in &self.managers {
-            let task = unregister(connection.clone(), adapter.clone());
-            self.calls.spawn(async move {
-                // An unregistration nobody waits on: a refusal means there was nothing to drop.
-                task.await.ok();
-                None
-            });
-        }
-        None
+    /// Keys are held now; the monitor stays wanted across link and bus changes.
+    pub(super) const fn enable(&mut self) {
+        self.wanted = true;
     }
 
     /// While wanted, a reason to register again: the first try at once, a refused one again every `MONITOR_RETRY_MS`.

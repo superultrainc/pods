@@ -18,6 +18,17 @@ impl Driver {
             .is_some_and(|kept| kept.restore(next, device, now))
     }
 
+    /// A recent case advert supersedes the older case reading relayed by a connected bud.
+    pub(super) fn prefer_case_advert(&mut self, next: &mut State, now: Duration) {
+        if next.connected
+            && let Some(device) = self.machine.active_device()
+            && let Some(charge) = self.policy.recent_case_charge(device, now)
+        {
+            next.batteries.case = Some(charge);
+            let _ = self.machine.take_case_reading();
+        }
+    }
+
     /// Keeps each case percent the pods send, forgets one a nibble rules out, and fills a blank case from a fresh one.
     pub(super) fn keep_case(&mut self, next: &mut State) {
         let device = self.machine.active_device().or(next.advert_device);

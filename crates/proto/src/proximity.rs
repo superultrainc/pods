@@ -29,6 +29,8 @@ pub const PROXIMITY_TYPE: u8 = 0x07;
 const PAIRING_MODE: u8 = 0x00;
 const STATUS_PRIMARY_LEFT: u8 = 0x20;
 const STATUS_THIS_POD_IN_CASE: u8 = 0x40;
+/// One docked bud may clear its own flag while both buds are in the case.
+const STATUS_BOTH_IN_CASE: u8 = 0x04;
 /// The primary bud's in ear bit when the pod sending is in the case, else the secondary's.
 const STATUS_EAR_HIGH: u8 = 0x08;
 const STATUS_EAR_LOW: u8 = 0x02;
@@ -37,7 +39,7 @@ const CASE_TENTHS: u8 = 0x0f;
 const CASE_CHARGING: u8 = 0x40;
 const PERCENT_PER_TENTH: u8 = 10;
 const FULL: u8 = 100;
-/// `data[8]`: the lid, read only from a pod in the case.
+/// `data[8]`: the lid, read when the sender is docked or both buds are docked.
 const LID_CLOSED: u8 = 0x08;
 /// The two top bits of a resolvable private address, read first; theirs are `01`.
 const ADDRESS_KIND: u8 = 0b1100_0000;
@@ -134,7 +136,8 @@ pub fn parse(data: &[u8]) -> Result<Advert, ParseError> {
     } else {
         (STATUS_EAR_LOW, STATUS_EAR_HIGH)
     };
-    let lid = match (this_pod_in_case, lid & LID_CLOSED != 0) {
+    let lid_current = this_pod_in_case || status & STATUS_BOTH_IN_CASE != 0;
+    let lid = match (lid_current, lid & LID_CLOSED != 0) {
         (false, _) => Lid::Unknown,
         (true, false) => Lid::Open,
         (true, true) => Lid::Closed,

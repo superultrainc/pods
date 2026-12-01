@@ -139,7 +139,7 @@ fn an_advert_in_pairing_mode_is_refused() {
 fn the_status_maps_ear_bits_to_primary_and_secondary() {
     let both = STATUS_PRIMARY_LEFT | STATUS_THIS_POD_IN_CASE;
     // The status bits no field reads, set together to show they change nothing.
-    let unread = !(both | STATUS_EAR_HIGH | STATUS_EAR_LOW);
+    let unread = !(both | STATUS_BOTH_IN_CASE | STATUS_EAR_HIGH | STATUS_EAR_LOW);
     // Each row names the side, case placement and bits assigned to the two ears.
     for (status, primary_left, in_case, primary_bit, secondary_bit) in [
         (0, false, false, STATUS_EAR_LOW, STATUS_EAR_HIGH),
@@ -194,8 +194,9 @@ fn the_case_reads_its_tenths_up_to_full_and_its_charging_flag() {
 }
 
 #[test]
-fn the_lid_is_read_only_from_a_pod_in_the_case() {
+fn the_lid_is_read_only_from_a_docked_pod() {
     let in_case = STATUS_THIS_POD_IN_CASE;
+    let both_in_case = STATUS_BOTH_IN_CASE;
     let lid = |status: u8, byte: u8| {
         let mut data = with(STATUS_AT, status);
         data[LID_AT] = byte;
@@ -203,6 +204,8 @@ fn the_lid_is_read_only_from_a_pod_in_the_case() {
     };
     assert_eq!(lid(in_case, 0x00), Lid::Open);
     assert_eq!(lid(in_case, 0x08), Lid::Closed);
+    assert_eq!(lid(both_in_case, 0x00), Lid::Open);
+    assert_eq!(lid(both_in_case, 0x08), Lid::Closed);
     assert_eq!(lid(0x00, 0x08), Lid::Unknown);
     assert_eq!(lid(0x00, 0x00), Lid::Unknown);
 }

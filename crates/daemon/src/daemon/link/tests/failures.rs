@@ -314,7 +314,7 @@ fn the_monitor_wanted_at_start_reaches_the_watcher_behind_a_full_request_queue()
             },
             device: None,
         };
-        let (monitor, mut wanted) = watch::channel(false);
+        let (monitor, wanted) = watch::channel(());
         let outlets = Outlets {
             monitor,
             ..unread_outlets()
@@ -331,7 +331,6 @@ fn the_monitor_wanted_at_start_reaches_the_watcher_behind_a_full_request_queue()
         // The driver routes the policy's start before its first wait.
         yield_now().await;
         assert!(wanted.has_changed().unwrap());
-        assert!(*wanted.borrow_and_update());
         let mut swept = 0_usize;
         while let Ok(Request::Sweep) = watcher.try_recv() {
             swept = swept.saturating_add(1);

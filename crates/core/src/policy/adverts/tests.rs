@@ -10,7 +10,7 @@ use pods_proto::proximity::{AdvertData, advert_data};
 use pods_samples::advert::{HEADER_LEN, Keys, SEALED_LEN, advert_of, case_advert_of};
 use pods_samples::{IDENTITY_KEY, PAYLOAD_KEY};
 
-use super::{MonitorFact, Sighting};
+use super::{CASE_ADVERT_FRESH_MS, MonitorFact, Sighting};
 use crate::link::{SavedKeys, Signal};
 use crate::policy::sleep::RESUME_SETTLE_MS;
 use crate::policy::tests::{device, sample_keys as keys};
@@ -230,12 +230,10 @@ fn a_manual_disconnect_needs_ten_continuous_seconds_both_out() {
 }
 
 #[test]
-fn the_link_pauses_auto_connect_until_intake_is_listening_again() {
+fn the_link_ignores_wear_adverts_until_down_then_requires_a_new_edge() {
     let (mut policy, mut state) = listening();
     let start = Duration::ZERO;
-    let link = Fact::Link(up());
-    policy.apply(&mut state, &link);
-    drop(policy.step(&state, link, start));
+    drop(policy.step(&state, Fact::Link(up()), start));
     assert!(
         policy
             .advert(&mut state, &out_of_ear(false), None, start)
@@ -243,22 +241,13 @@ fn the_link_pauses_auto_connect_until_intake_is_listening_again() {
     );
     assert!(policy.advert(&mut state, &ours(), None, start).is_none());
     drop(policy.step(&state, Fact::Link(link_down()), start));
-    assert!(
-        policy
-            .advert(&mut state, &out_of_ear(false), None, start)
-            .is_none()
-    );
     assert!(policy.advert(&mut state, &ours(), None, start).is_none());
-    policy.apply(&mut state, &Fact::Monitor(MonitorFact::Registered));
     assert!(
         policy
             .advert(&mut state, &out_of_ear(false), None, start)
             .is_none()
     );
-    assert!(
-        policy.advert(&mut state, &ours(), None, start).is_some(),
-        "listening again"
-    );
+    assert!(policy.advert(&mut state, &ours(), None, start).is_some());
 }
 
 fn in_open_case(both_charging: bool) -> Sighting {
@@ -423,17 +412,6 @@ fn link_down() -> Signal {
     Signal::Down
 }
 
-fn lost() -> Signal {
-    Signal::Lost {
-        device: device(),
-        down_at: None,
-        worn_on_link: false,
-    }
-}
-
-/// A name, the keys held at start, the facts stepped, and the monitor and keys effects of the last one.
-type Row = (&'static str, Option<SavedKeys>, Vec<Fact>, Vec<Effect>);
-
 /// The state after `policy` applies `fact` to a fresh one.
 fn applied(policy: &Policy, fact: &Fact) -> State {
     let mut state = State::default();
@@ -566,6 +544,68 @@ fn another_cases_advert_changes_nothing() {
 }
 
 #[test]
+fn a_pods_advert_out_of_the_case_keeps_the_lid_the_case_reported() {
+    let (mut policy, mut state) = listening();
+    see_advert(
+        &mut policy,
+        &mut state,
+        case_sighting(CASE_BLOCK, PAYLOAD_KEY),
+        0,
+    );
+    assert_eq!(state.lid_state, LidState::Closed);
+    see_advert(&mut policy, &mut state, out_of_ear(false), 2_000);
+    assert_eq!(
+        state.lid_state,
+        LidState::Closed,
+        "the case reported two seconds ago"
+    );
+    let mut open = CASE_BLOCK;
+    open[2] = 0x02;
+    see_advert(
+        &mut policy,
+        &mut state,
+        case_sighting(open, PAYLOAD_KEY),
+        4_000,
+    );
+    assert_eq!(state.lid_state, LidState::Open);
+    see_advert(&mut policy, &mut state, out_of_ear(false), 4_500);
+    assert_eq!(state.lid_state, LidState::Open);
+}
+
+#[test]
+fn the_pods_report_the_lid_again_once_the_case_has_been_quiet() {
+    let (mut policy, mut state) = listening();
+    see_advert(
+        &mut policy,
+        &mut state,
+        case_sighting(CASE_BLOCK, PAYLOAD_KEY),
+        0,
+    );
+    see_advert(
+        &mut policy,
+        &mut state,
+        ours(),
+        CASE_ADVERT_FRESH_MS.saturating_sub(1),
+    );
+    assert_eq!(state.lid_state, LidState::Closed);
+    let expires = Duration::from_millis(CASE_ADVERT_FRESH_MS);
+    assert_eq!(
+        policy.recent_case_charge(device(), expires.saturating_sub(Duration::from_millis(1))),
+        Some(charge(70, false)),
+    );
+    assert_eq!(policy.recent_case_charge(device(), expires), None);
+    see_advert(&mut policy, &mut state, ours(), CASE_ADVERT_FRESH_MS);
+    assert_eq!(state.lid_state, LidState::Open);
+    see_advert(
+        &mut policy,
+        &mut state,
+        out_of_ear(false),
+        CASE_ADVERT_FRESH_MS,
+    );
+    assert_eq!(state.lid_state, LidState::Unknown);
+}
+
+#[test]
 fn the_clear_nibble_fills_a_case_the_payload_cannot_read_without_blurring_a_reading_in_the_same_ten()
  {
     let mut unread = PAYLOAD;
@@ -656,86 +696,25 @@ fn a_headset_takes_its_one_battery_and_no_case() {
 }
 
 #[test]
-fn the_monitor_is_wanted_while_keys_are_held_and_the_link_is_not_up() {
-    let monitor = |wanted| vec![Effect::Monitor(wanted)];
-    let keyed = || Fact::Link(Signal::Keys(keys()));
-    let down = State::default();
-    let rows: [Row; 7] = [
-        (
-            "keys at start, the link up",
-            Some(keys()),
-            vec![Fact::Link(up())],
-            monitor(false),
-        ),
-        (
-            "then down, the device still held",
-            Some(keys()),
-            vec![Fact::Link(up()), Fact::Link(link_down())],
-            monitor(true),
-        ),
-        (
-            "then the device reset",
-            Some(keys()),
-            vec![
-                Fact::Link(up()),
-                Fact::Link(link_down()),
-                Fact::Link(lost()),
-            ],
-            Vec::new(),
-        ),
-        (
-            "lost with none wanted yet",
-            None,
-            vec![Fact::Link(lost())],
-            Vec::new(),
-        ),
-        (
-            "no keys, the link up",
-            None,
-            vec![Fact::Link(up())],
-            Vec::new(),
-        ),
-        (
-            "keys while the link is down",
-            None,
-            vec![keyed()],
-            vec![Effect::StoreKeys(keys()), Effect::Monitor(true)],
-        ),
-        (
-            "keys again while the link is down",
-            Some(keys()),
-            vec![keyed()],
-            vec![Effect::StoreKeys(keys())],
-        ),
-    ];
-    for (row, held, facts, wanted) in rows {
-        let mut policy = Policy::new(held);
-        let mut last = Vec::new();
-        for fact in facts {
-            last = policy.step(&down, fact, Duration::ZERO);
-        }
-        let last: Vec<Effect> = last
-            .into_iter()
-            .filter(|effect| matches!(effect, Effect::Monitor(_) | Effect::StoreKeys(_)))
-            .collect();
-        assert_eq!(last, wanted, "{row}");
-    }
-    assert_eq!(Policy::new(Some(keys())).start(), monitor(true));
+fn the_monitor_starts_with_keys_even_if_the_link_is_up() {
+    let state = State::default();
+    assert_eq!(Policy::new(Some(keys())).start(), [Effect::Monitor]);
     assert_eq!(Policy::default().start(), []);
-}
-
-#[test]
-fn keys_that_arrive_with_the_link_up_ask_for_nothing_more() {
-    let mut policy = Policy::default();
-    drop(policy.step(&State::default(), Fact::Link(up()), Duration::ZERO));
-    let effects = policy.step(
-        &State::default(),
-        Fact::Link(Signal::Keys(keys())),
-        Duration::ZERO,
-    );
-    assert_eq!(effects, [Effect::StoreKeys(keys())]);
-    let effects = policy.step(&State::default(), Fact::Link(link_down()), Duration::ZERO);
-    assert!(effects.contains(&Effect::Monitor(true)), "{effects:?}");
+    for link_up in [false, true] {
+        let mut policy = Policy::default();
+        if link_up {
+            drop(policy.step(&state, Fact::Link(up()), Duration::ZERO));
+        }
+        let reply = || Fact::Link(Signal::Keys(keys()));
+        assert_eq!(
+            policy.step(&state, reply(), Duration::ZERO),
+            [Effect::StoreKeys(keys()), Effect::Monitor],
+        );
+        assert_eq!(
+            policy.step(&state, reply(), Duration::ZERO),
+            [Effect::StoreKeys(keys())],
+        );
+    }
 }
 
 #[test]
@@ -743,7 +722,7 @@ fn a_wake_asks_for_the_monitor_again_only_while_it_is_wanted() {
     let settle = Duration::from_millis(RESUME_SETTLE_MS);
     let before = settle.saturating_sub(Duration::from_millis(1));
     for (held, wanted) in [
-        (Some(keys()), vec![Effect::Wake, Effect::Monitor(true)]),
+        (Some(keys()), vec![Effect::Wake, Effect::Monitor]),
         (None, vec![Effect::Wake]),
     ] {
         let mut policy = Policy::new(held);
@@ -758,7 +737,7 @@ fn a_wake_asks_for_the_monitor_again_only_while_it_is_wanted() {
 }
 
 #[test]
-fn the_intake_reads_the_monitor_while_wanted_and_paused_from_the_link_up() {
+fn monitor_intake_is_reported_only_after_keys_have_been_held() {
     let intake = |policy: &Policy, fact: Fact| applied(policy, &fact).advert_intake;
     let keyed = Policy::new(Some(keys()));
     assert_eq!(
@@ -773,17 +752,7 @@ fn the_intake_reads_the_monitor_while_wanted_and_paused_from_the_link_up() {
         advert_intake: AdvertIntake::Unavailable,
         ..State::default()
     };
-    let mut linked = Policy::new(Some(keys()));
-    drop(linked.step(&State::default(), Fact::Link(up()), Duration::ZERO));
-    for (row, policy) in [("no keys", Policy::default()), ("the link up", linked)] {
-        let mut state = unavailable.clone();
-        policy.apply(&mut state, &Fact::Monitor(MonitorFact::Registered));
-        assert_eq!(state, unavailable, "{row}");
-    }
-    let mut listening = State {
-        advert_intake: AdvertIntake::Listening,
-        ..State::default()
-    };
-    keyed.apply(&mut listening, &Fact::Link(up()));
-    assert_eq!(listening.advert_intake, AdvertIntake::Paused);
+    let mut unkeyed = unavailable.clone();
+    Policy::default().apply(&mut unkeyed, &Fact::Monitor(MonitorFact::Registered));
+    assert_eq!(unkeyed, unavailable);
 }

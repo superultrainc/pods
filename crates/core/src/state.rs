@@ -424,9 +424,9 @@ impl AudioServer {
 pub enum AdvertIntake {
     /// BlueZ accepted the monitor.
     Listening,
-    /// Neither of the others: the link is up, no keys are held, or BlueZ has not accepted the registration yet.
+    /// No keys are held, or BlueZ has not yet accepted the registration.
     Paused,
-    /// While the monitor is wanted (keys held, no link up) and not accepted because no adapter offered it or each registration was refused.
+    /// BlueZ offered no monitor or refused each registration attempt.
     Unavailable,
 }
 

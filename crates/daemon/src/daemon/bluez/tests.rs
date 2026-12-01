@@ -199,7 +199,7 @@ fn a_lost_bus_is_dialled_again_the_retry_after_even_when_a_sweep_is_asked_meanwh
     let waited = on_paused_clock(async {
         let (inputs, _driver) = mpsc::channel(1);
         let (asks, mut requests) = mpsc::channel(1);
-        let (_wants, mut wanted) = watch::channel(false);
+        let (_wants, mut wanted) = watch::channel(());
         tokio::spawn(async move {
             sleep(SWEEP_ASKED).await;
             asks.send(Request::Sweep).await.unwrap();

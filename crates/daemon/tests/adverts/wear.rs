@@ -340,9 +340,7 @@ fn a_case_advert_during_the_handshake_releases_the_disconnect_hold() {
     let case = ours(IN_CASE_HEADER, PAYLOAD);
     let advertiser = rig.bluez().advertise(&case.address, &case.data);
     rig.wait_status("the case advert", |status| status["lid_state"] == 1);
-    // The monitor reads the advert again once the link is down, and it must not be the case.
-    advertiser.update(&ours(BOTH_OUT_HEADER, PAYLOAD).data);
-    rig.wait_status("the out-of-ear advert", |status| status["lid_state"] != 1);
+    advertiser.lose();
     device.pods.send(&features_ack());
     rig.wait_logged("link: features to up");
     rig.link_down(&device);
@@ -379,6 +377,7 @@ fn ten_seconds_out_before_the_link_comes_back_release_the_disconnect_hold() {
     rig.wait_status("the out-of-ear advert past the hold", |status| {
         picked(status)["case"]["level"] == 70
     });
+    advertiser.lose();
     let output = rig.client(&["do", "connect"]);
     assert!(output.status.success(), "do connect: {output:?}");
     rig.wait_filled();
@@ -487,7 +486,7 @@ fn hold_disconnect(rig: &Rig, device: &Device) {
     rig.bluez().hold_replies(false);
 }
 
-/// Once the monitor listens again, the out-of-ear advert read, then the worn one.
+/// Reads a new out-of-ear advert, then the worn one.
 fn out_then_worn(rig: &Rig) -> (Advertiser, Advert) {
     wait_intake(rig, "listening");
     let out = ours(BOTH_OUT_HEADER, PAYLOAD);

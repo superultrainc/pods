@@ -1,12 +1,12 @@
-//! The pods' adverts while no link is up: when the advert monitor is wanted, and what an advert from our own pods or case sets.
+//! BLE case readings with or without a link, and bud readings and wear edges while the link is down.
 
 use std::time::Duration;
 
 use pods_proto::addr::BdAddr;
-use pods_proto::battery::{Batteries, BatteryReport, Charge};
+use pods_proto::battery::{BatteryReport, Charge};
 use pods_proto::keys::ProximityKeys;
 use pods_proto::model::{Product, product};
-use pods_proto::proximity::{self, ADVERT_LEN, AdvertData, ConnectionState, Lid, SEALED_LEN};
+use pods_proto::proximity::{self, ADVERT_LEN, AdvertData, ConnectionState, Lid};
 
 use super::Effect;
 use crate::case_memory;
@@ -15,6 +15,8 @@ use crate::state::{AdvertIntake, LidState, State};
 
 const CONNECT_COOLDOWN_MS: u64 = 30_000;
 const MANUAL_HOLD_CLEAR_MS: u64 = 10_000;
+/// The case advertises about every two seconds; allow missed adverts.
+const CASE_ADVERT_FRESH_MS: u64 = 10_000;
 
 /// The log line of a wear edge that dials nothing, followed by its reason: `link: worn, no connect: cooldown`.
 pub const WORN_NO_CONNECT_LINE: &str = "link: worn, no connect";
@@ -46,7 +48,6 @@ impl MonitorFact {
     }
 }
 
-/// The monitor is wanted while keys are held and the link is not up.
 #[derive(Debug, Default)]
 pub(super) struct Adverts {
     keys: Option<SavedKeys>,
@@ -60,6 +61,7 @@ pub(super) struct Adverts {
     case_reading: Option<Charge>,
     /// Why the last wear edge dialed nothing, until the policy logs it.
     skipped: Option<&'static str>,
+    case_seen: Option<(Duration, Charge)>,
 }
 
 impl Adverts {
@@ -80,7 +82,21 @@ impl Adverts {
     }
 
     pub(super) const fn wanted(&self) -> bool {
-        self.keys.is_some() && !self.link_up
+        self.keys.is_some()
+    }
+
+    pub(super) fn recent_case_charge(&self, device: BdAddr, now: Duration) -> Option<Charge> {
+        if self.device() == Some(device) {
+            self.recent_case(now)
+        } else {
+            None
+        }
+    }
+
+    fn recent_case(&self, now: Duration) -> Option<Charge> {
+        self.case_seen
+            .filter(|(at, _)| now.saturating_sub(*at) < Duration::from_millis(CASE_ADVERT_FRESH_MS))
+            .map(|(_, charge)| charge)
     }
 
     pub(super) fn read(
@@ -90,20 +106,35 @@ impl Adverts {
         active_device: Option<BdAddr>,
         now: Duration,
     ) -> Option<BdAddr> {
-        let saved = self.keys.as_ref().filter(|_| !self.link_up)?;
+        let saved = self.keys.as_ref()?;
         // Legacy keys without an address can supply readings only while no device holds the link.
         if active_device.is_some_and(|device| saved.device != Some(device)) {
             return None;
         }
         let (in_case, connection, case_reading) = match &sighting.data {
-            // The case says nothing about ears, so its advert dials nothing.
             AdvertData::Case(sealed) => {
-                let case = read_case(state, &saved.keys, sealed)?;
-                self.case_reading = Some(case);
+                let block =
+                    proximity::read_case(&proximity::open(sealed, &saved.keys.payload)).ok()?;
+                state.batteries.case = Some(block.case);
+                // While the link is up, only it updates the buds.
+                if !self.link_up {
+                    state.batteries.left = block.left.or(state.batteries.left);
+                    state.batteries.right = block.right.or(state.batteries.right);
+                }
+                state.lid_state = lid_state(block.lid);
+                self.case_reading = Some(block.case);
+                self.case_seen = Some((now, block.case));
                 state.advert_device = saved.device;
                 return None;
             }
-            AdvertData::Pods(data) => read(state, &saved.keys, sighting.address, data)?,
+            AdvertData::Pods(data) if !self.link_up => read(
+                state,
+                &saved.keys,
+                sighting.address,
+                data,
+                self.recent_case(now).is_some(),
+            )?,
+            AdvertData::Pods(_) => return None,
         };
         self.case_reading = case_reading;
         state.advert_device = saved.device;
@@ -174,7 +205,7 @@ impl Adverts {
         }
     }
 
-    /// `Effect::Monitor` exactly when the signal changes whether the monitor is wanted.
+    /// Starts the monitor when the first keys arrive.
     pub(super) fn follow(&mut self, signal: &Signal) -> Option<Effect> {
         let was = self.wanted();
         match signal {
@@ -188,12 +219,12 @@ impl Adverts {
             Signal::Keys(keys) => {
                 if self.keys.as_ref() != Some(keys) {
                     self.interrupt_wear_observation();
+                    self.case_seen = None;
                 }
                 self.keys = Some(keys.clone());
             }
         }
-        let now = self.wanted();
-        (now != was).then_some(Effect::Monitor(now))
+        (!was && self.wanted()).then_some(Effect::Monitor)
     }
 }
 
@@ -203,6 +234,7 @@ fn read(
     keys: &ProximityKeys,
     address: BdAddr,
     data: &[u8; ADVERT_LEN],
+    case_lid_recent: bool,
 ) -> Option<(bool, ConnectionState, Option<Charge>)> {
     if !proximity::resolves(address, &keys.identity) {
         return None;
@@ -237,25 +269,11 @@ fn read(
         state.batteries.case = Some(coarse_case(state.batteries.case, tenths));
     }
     state.ear = advert.ear;
-    state.lid_state = lid_state(advert.lid);
+    if !case_lid_recent {
+        state.lid_state = lid_state(advert.lid);
+    }
     let in_case = advert.this_pod_in_case && (advert.lid == Lid::Closed || both_charging);
     Some((in_case, advert.connection, exact_case))
-}
-
-/// Updates the case and each docked bud from the case's own advert, which only our payload key opens into its fixed zeros, and returns the case as the exact reading.
-fn read_case(state: &mut State, keys: &ProximityKeys, sealed: &[u8; SEALED_LEN]) -> Option<Charge> {
-    let block = proximity::read_case(&proximity::open(sealed, &keys.payload)).ok()?;
-    state.batteries.apply(&BatteryReport {
-        batteries: Batteries {
-            left: block.left,
-            right: block.right,
-            case: Some(block.case),
-            headset: None,
-        },
-        ..BatteryReport::default()
-    });
-    state.lid_state = lid_state(block.lid);
-    Some(block.case)
 }
 
 fn lid_state(lid: Lid) -> LidState {

@@ -118,8 +118,8 @@ pub(super) struct Outlets {
     pub(super) audio: mpsc::Sender<AudioRequest>,
     pub(super) keys: mpsc::Sender<SavedKeys>,
     pub(super) media: media::Outlet,
-    /// Whether the advert monitor is wanted; a watch, so the latest is never dropped, and each `true` registers it anew.
-    pub(super) monitor: watch::Sender<bool>,
+    /// Each request registers the advert monitor anew; a watch keeps it off the bounded queue.
+    pub(super) monitor: watch::Sender<()>,
     /// The last case reading and its device, which the case file keeps for the next start.
     pub(super) case: watch::Sender<Option<CaseMemory>>,
     /// The latest source request; a watch, so turns of the setting while an open hangs never drop the last.
@@ -451,6 +451,7 @@ impl Driver {
         let mut next = last.clone();
         let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
+        self.prefer_case_advert(&mut next, now);
         reports::log_asked_again(before, &actions, &next);
         if external_disconnect
             || actions.iter().any(|action| {
@@ -574,7 +575,7 @@ impl Driver {
             Effect::Audio(request) => audio::offer(&self.outlets.audio, request),
             Effect::StoreKeys(keys) => keys::offer(&self.outlets.keys, keys),
             Effect::Media(request) => self.outlets.media.offer(request),
-            Effect::Monitor(wanted) => drop(self.outlets.monitor.send_replace(wanted)),
+            Effect::Monitor => self.outlets.monitor.send_replace(()),
             Effect::Uplink(request) => {
                 if request == UplinkRequest::Start {
                     self.outlets.tap.arm();

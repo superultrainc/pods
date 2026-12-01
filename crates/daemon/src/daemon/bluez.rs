@@ -79,7 +79,7 @@ type Managed = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVar
 pub(super) async fn watch(
     inputs: mpsc::Sender<Input>,
     mut requests: mpsc::Receiver<Request>,
-    mut monitor_wanted: watch::Receiver<bool>,
+    mut monitor_wanted: watch::Receiver<()>,
 ) {
     let mut errors = ErrorLog::default();
     let mut calls = Calls::default();
@@ -155,7 +155,7 @@ impl Watcher<'_> {
     async fn run(
         &mut self,
         requests: &mut mpsc::Receiver<Request>,
-        monitor_wanted: &mut watch::Receiver<bool>,
+        monitor_wanted: &mut watch::Receiver<()>,
     ) -> ControlFlow<()> {
         let mut streams = Vec::new();
         let calls_rule = format!("type='method_call',path_namespace='{APP_PATH}'");
@@ -199,8 +199,8 @@ impl Watcher<'_> {
                     self.call(device, call, when_worn, for_audio).await?;
                 }
                 Next::Wanted => {
-                    let wanted = *monitor_wanted.borrow_and_update();
-                    let fact = self.monitor.want(wanted, &self.connection);
+                    self.monitor.enable();
+                    let fact = self.monitor.cause(&self.connection);
                     tell(self.inputs, fact).await?;
                 }
                 Next::CallEnded(call, result) => call_ended(self.inputs, call, result).await?,
@@ -550,7 +550,7 @@ struct Waits<'a> {
     retry: &'a mut Option<Pin<Box<Sleep>>>,
     calls: &'a mut Calls,
     monitor: &'a mut Monitor,
-    monitor_wanted: &'a mut watch::Receiver<bool>,
+    monitor_wanted: &'a mut watch::Receiver<()>,
 }
 
 async fn next(
@@ -609,7 +609,7 @@ enum Retry {
 async fn wait_to_retry(
     inputs: &mpsc::Sender<Input>,
     requests: &mut mpsc::Receiver<Request>,
-    monitor_wanted: &mut watch::Receiver<bool>,
+    monitor_wanted: &mut watch::Receiver<()>,
     calls: &mut Calls,
     monitor: &mut Monitor,
 ) -> ControlFlow<()> {
@@ -638,7 +638,7 @@ async fn wait_to_retry(
             Retry::Due => return ControlFlow::Continue(()),
             Retry::DriverGone => return ControlFlow::Break(()),
             Retry::Request(Request::Sweep) => {}
-            Retry::Wanted => monitor.set_wanted(*monitor_wanted.borrow_and_update()),
+            Retry::Wanted => monitor.enable(),
             Retry::Request(Request::Call { call, .. }) => {
                 not_made(inputs, call, "the system bus is out of reach").await?;
             }

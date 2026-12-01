@@ -41,7 +41,7 @@ pub(in crate::daemon) fn unread_outlets() -> Outlets {
     let (audio, _unread) = audio::queue();
     let (keys, _unstored) = keys::queue();
     let (media, _unread) = media::queue();
-    let (monitor, _unwatched) = watch::channel(false);
+    let (monitor, _unwatched) = watch::channel(());
     let (case, _unkept) = watch::channel(None);
     let (mic, _unread) = watch::channel(crate::daemon::mic::Request::CLOSE);
     Outlets {

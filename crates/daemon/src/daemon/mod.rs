@@ -152,7 +152,7 @@ async fn serve(paths: Paths) -> ExitCode {
     let audio = audio::run(link.clone(), audio_queue, runtime_dir, state, card_id);
     let adapter = tokio::spawn(audio);
     let (keys, pairs) = keys::queue();
-    let (monitor, monitor_wanted) = watch::channel(false);
+    let (monitor, monitor_wanted) = watch::channel(());
     let (system_bus, sleep_bus) = watch::channel(None);
     let (case, readings) = watch::channel(startup.case);
     let driver = tokio::spawn(link::drive(

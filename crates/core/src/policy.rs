@@ -18,7 +18,7 @@ use pods_proto::battery::Charge;
 use pods_proto::uplink::UplinkState;
 
 use crate::link::{SavedKeys, Signal};
-use crate::state::{AdvertIntake, State};
+use crate::state::State;
 use adverts::Adverts;
 pub use adverts::{MonitorFact, Sighting, WORN_NO_CONNECT_LINE};
 use audio::{AudioFact, AudioRequest, Card};
@@ -66,8 +66,8 @@ pub enum Effect {
     /// A pair the pods answered with; the driver hands it to the writer of `keys.json`.
     StoreKeys(SavedKeys),
     Media(MediaRequest),
-    /// Whether the BlueZ advert monitor is wanted; `true` again after a wake asks for it anew.
-    Monitor(bool),
+    /// Ask BlueZ for the advert monitor, again after a wake.
+    Monitor,
     /// Written on the open channel; a closed channel drops it.
     Uplink(UplinkRequest),
     Mic(MicRequest),
@@ -107,13 +107,19 @@ impl Policy {
     /// What is due before any fact: the advert monitor, when keys are held.
     #[must_use]
     pub fn start(&self) -> Vec<Effect> {
-        Vec::from_iter(self.adverts.wanted().then_some(Effect::Monitor(true)))
+        Vec::from_iter(self.adverts.wanted().then_some(Effect::Monitor))
     }
 
     /// The device whose adverts the saved keys resolve, when the keys record one.
     #[must_use]
     pub fn keyed_device(&self) -> Option<BdAddr> {
         self.adverts.device()
+    }
+
+    /// The case's own fresh charge reading for this pair, ahead of the buds' report.
+    #[must_use]
+    pub fn recent_case_charge(&self, device: BdAddr, now: Duration) -> Option<Charge> {
+        self.adverts.recent_case_charge(device, now)
     }
 
     /// The case percent the last advert decrypted, once; the nibble's tenths never count as one.
@@ -164,7 +170,6 @@ impl Policy {
     /// Folds monitor state and model confirmations into `state` before `step` sees them.
     pub fn apply(&self, state: &mut State, fact: &Fact) {
         match fact {
-            Fact::Link(Signal::Up { .. }) => state.advert_intake = AdvertIntake::Paused,
             Fact::Monitor(monitor) if self.adverts.wanted() => {
                 state.advert_intake = monitor.intake();
             }
@@ -179,7 +184,8 @@ impl Policy {
                 state.mic_models.confirm(&state.model_number);
             }
             Fact::Link(
-                Signal::Down
+                Signal::Up { .. }
+                | Signal::Down
                 | Signal::Lost { .. }
                 | Signal::Keys(_)
                 | Signal::Awareness(_)
@@ -327,7 +333,7 @@ impl Policy {
         if !self.suspend.close(now) {
             return Vec::new();
         }
-        let again = self.adverts.wanted().then_some(Effect::Monitor(true));
+        let again = self.adverts.wanted().then_some(Effect::Monitor);
         [Effect::Wake].into_iter().chain(again).collect()
     }
 

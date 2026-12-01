@@ -116,12 +116,12 @@ missing optional keys use their individual fallbacks. A parse failure returns
 the default fields and an error.
 
 **`connected` false does not mean nothing is known.** `connected` is the AAP
-control link. While that link is down, the daemon can still read battery, case,
-lid and ear state from the pods' BLE proximity adverts, and the case, the lid
-and each docked bud from the case's own advert, which keeps coming after the
-pods fall silent in a shut case. It uses the saved
-proximity keys to recognise the AirPods and read adverts delivered by BlueZ.
-The `advert_intake` field reports whether the BLE monitor is `listening`,
+control link. The case's own BLE advert supplies its lid and charge even
+when the buds are connected. With the link down, the daemon also reads
+bud battery and ear state from the buds' adverts, and docked bud batteries
+from the case's advert, which continues after the buds fall silent in a shut
+case. Saved proximity keys identify the AirPods in the adverts BlueZ
+delivers. `advert_intake` reports whether the BLE monitor is `listening`,
 `paused` or `unavailable`. The daemon derives in-case evidence from the
 transmitting pod's in-case flag. It also requires either a closed lid or
 both buds reporting that they are charging. The Omarchy panel shows the

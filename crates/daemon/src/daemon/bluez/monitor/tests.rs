@@ -173,7 +173,7 @@ fn the_reported_paths_keep_the_newest_up_to_the_bound_and_each_once() {
     let read = |at: usize| Some((path(at), Some((address(), None))));
     assert_eq!(monitor.read_ended(read(0)), None);
     assert_eq!(monitor.address_of(&path(0)), None, "not wanted");
-    monitor.set_wanted(true);
+    monitor.enable();
     for at in 0..=ADVERT_DEVICES_MAX {
         assert_eq!(monitor.read_ended(read(at)), None);
         assert_eq!(monitor.read_ended(read(at)), None);
@@ -197,7 +197,7 @@ fn one_read_per_path_at_most_the_queue_bound_and_none_unwanted() {
     let mut monitor = Monitor::default();
     let path = |at: usize| format!("{ADAPTER}/dev_{at}");
     assert!(!monitor.begin_read(&path(0)), "not wanted");
-    monitor.set_wanted(true);
+    monitor.enable();
     assert!(monitor.begin_read(&path(0)));
     assert!(!monitor.begin_read(&path(0)), "already under read");
     for at in 1..ADVERT_QUEUE {
@@ -216,7 +216,7 @@ fn one_read_per_path_at_most_the_queue_bound_and_none_unwanted() {
 #[test]
 fn a_change_during_the_first_read_wins_over_its_reply_and_later_ones_go_at_once() {
     let mut monitor = Monitor::default();
-    monitor.set_wanted(true);
+    monitor.enable();
     let path = |at: usize| format!("{ADAPTER}/dev_{at}");
     let advert = |second: u8| {
         let mut bytes = data(ADVERT_LEN);
@@ -284,7 +284,7 @@ fn acceptance() -> (String, Result<(), String>) {
 fn refused_tries(accepted_first: bool) -> Vec<(Option<MonitorFact>, bool)> {
     block_on(async {
         let mut monitor = Monitor::default();
-        monitor.set_wanted(true);
+        monitor.enable();
         if accepted_first {
             assert_eq!(
                 monitor.ended(Some(acceptance())),
@@ -322,7 +322,7 @@ fn the_fifth_refused_try_reads_unavailable_unless_an_adapter_accepted() {
 fn an_acceptance_ending_the_last_try_still_reads_registered() {
     block_on(async {
         let mut monitor = Monitor::default();
-        monitor.set_wanted(true);
+        monitor.enable();
         for _ in 1..MONITOR_TRIES {
             assert_eq!(monitor.ended(Some(refusal())), None);
             monitor.retry = None;
@@ -340,7 +340,7 @@ fn an_acceptance_ending_the_last_try_still_reads_registered() {
 fn a_call_or_read_ended_before_bluez_is_forgotten_is_never_joined() {
     block_on(async {
         let mut monitor = Monitor::default();
-        monitor.set_wanted(true);
+        monitor.enable();
         let call = monitor.calls.spawn(async { Some(acceptance()) });
         let path = format!("{ADAPTER}/dev_0");
         let read = monitor

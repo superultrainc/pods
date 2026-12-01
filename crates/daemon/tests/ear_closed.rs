@@ -37,7 +37,7 @@ mod tests {
         0x07, 0x19, 0x01, 0x27, 0x20, 0x20, 0x88, 0x47, 0x00, 0x00, 0x04,
     ];
 
-    /// The sample keys stored, the fake audio server holding the pods' sink as its default, then the pods linked and the advert monitor dropped.
+    /// The sample keys stored, the fake audio server holding the pods' sink as its default, then the pods linked.
     fn linked_with_keys() -> (Rig, Device) {
         let mut rig = keyed();
         let audio = rig.start_audio();
@@ -50,7 +50,7 @@ mod tests {
         rig.link_up(&device);
         rig.wait_filled();
         rig.wait_sink_told();
-        rig.bluez().wait_monitors(0, HANG_LIMIT);
+        rig.bluez().wait_monitors(1, HANG_LIMIT);
         (rig, device)
     }
 
@@ -64,25 +64,13 @@ mod tests {
         });
     }
 
-    /// Closes the channel and waits for the advert monitor, which is wanted again once the link has left up.
-    fn close_and_listen(rig: &Rig, device: &Device) {
-        rig.close_channel(device);
-        rig.bluez().wait_monitors(1, HANG_LIMIT);
-    }
-
-    /// Hangs up and waits for the advert monitor alone, a step the close itself takes, so no status poll delays what follows.
-    fn hang_up_and_listen(rig: &Rig, device: &Device) {
-        rig.hang_up_channel(device);
-        rig.bluez().wait_monitors(1, HANG_LIMIT);
-    }
-
     #[test]
     fn a_bud_out_in_an_advert_while_the_channel_is_closed_pauses_and_both_back_resume() {
         let (rig, device) = linked_with_keys();
         let player = rig.player("one", Playback::Playing);
         device.pods.set_ear(InEar, InEar);
         wait_worn(&rig, 2);
-        close_and_listen(&rig, &device);
+        rig.close_channel(&device);
         let one_out = ours(HEADER, PAYLOAD);
         let advertiser = rig.bluez().advertise(&one_out.address, &one_out.data);
         wait_worn(&rig, 1);
@@ -105,7 +93,7 @@ mod tests {
         device.pods.set_ear(OutOfEar, OutOfEar);
         // The adapter serves one request at a time, so this second read follows the first pause's report to the driver.
         player.wait_reads(2, HANG_LIMIT);
-        close_and_listen(&rig, &device);
+        rig.close_channel(&device);
         let both_in = ours(BOTH_IN_HEADER, PAYLOAD);
         let _advertiser = rig.bluez().advertise(&both_in.address, &both_in.data);
         player.wait_asked(Asked::Play, HANG_LIMIT);
@@ -142,7 +130,6 @@ mod tests {
         set(rig.session(), "ear_detection", prefers);
         let player = rig.player("one", Playback::Playing);
         rig.disconnect();
-        rig.bluez().wait_monitors(1, HANG_LIMIT);
         let both_in = ours(BOTH_IN_HEADER, PAYLOAD);
         let advertiser = rig.bluez().advertise(&both_in.address, &both_in.data);
         wait_worn(&rig, 2);
@@ -178,7 +165,7 @@ mod tests {
         player.hold_asked(true);
         device.pods.set_ear(InEar, OutOfEar);
         player.wait_asked(Asked::Pause, HANG_LIMIT);
-        hang_up_and_listen(&rig, &device);
+        rig.close_channel(&device);
         // Still in the daemon's wait for the pause's answer, which would report the player either way once it ends.
         rig.assert_not_logged("the close while the pause is unanswered", &pause_ended(1));
         player.hold_asked(false);
@@ -201,7 +188,7 @@ mod tests {
         device.pods.set_ear(InEar, OutOfEar);
         first.wait_asked(Asked::Pause, HANG_LIMIT);
         second.wait_reads(1, HANG_LIMIT);
-        hang_up_and_listen(&rig, &device);
+        rig.close_channel(&device);
         // Answered `Playing` inside the daemon's wait, so only the close keeps the pause from the second player.
         rig.assert_not_logged(
             "the close while the status read is pending",
@@ -233,7 +220,7 @@ mod tests {
         device.pods.set_ear(InEar, InEar);
         device.pods.set_ear(InEar, OutOfEar);
         device.pods.wait_sent(HANG_LIMIT).unwrap();
-        hang_up_and_listen(&rig, &device);
+        rig.close_channel(&device);
         rig.assert_not_logged(
             "the close while the first pause is unanswered",
             &pause_ended(1),

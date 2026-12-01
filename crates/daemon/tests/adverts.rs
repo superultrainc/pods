@@ -33,8 +33,6 @@ mod tests {
 
     use pods_fake::Profile;
     use pods_samples::advert::{HEADER_LEN, SEALED_LEN, advert_of};
-    use pods_trap::Answer;
-    use rustix::io::Errno;
     use serde_json::{Value, json};
     use zbus::OwnedVariant;
 
@@ -331,26 +329,6 @@ mod tests {
     }
 
     #[test]
-    fn the_monitor_is_dropped_while_the_link_is_up_and_back_after_it_is_lost() {
-        let mut rig = keyed();
-        let device = rig.add_pods(Profile::default());
-        rig.start();
-        wait_intake(&rig, "listening");
-        rig.link_up(&device);
-        rig.wait_filled();
-        rig.bluez().wait_monitors(0, HANG_LIMIT);
-        wait_intake(&rig, "paused");
-        rig.link_down(&device);
-        rig.bluez().wait_monitors(1, HANG_LIMIT);
-        wait_intake(&rig, "listening");
-        let mut wanted = registration(rig.adapter());
-        wanted.push(manager_call(rig.adapter(), DeviceMethod::UnregisterMonitor));
-        wanted.extend(registration(rig.adapter()));
-        assert_eq!(rig.bluez().calls(), wanted);
-        rig.finish();
-    }
-
-    #[test]
     fn a_closed_channel_with_the_pods_still_connected_reads_adverts_until_it_reopens() {
         let mut rig = keyed();
         let device = rig.add_pods(Profile::default());
@@ -359,16 +337,7 @@ mod tests {
         wait_intake(&rig, "listening");
         rig.link_up(&device);
         rig.wait_filled();
-        rig.bluez().wait_monitors(0, HANG_LIMIT);
-        wait_intake(&rig, "paused");
-        let refused = Answer::Refuse {
-            after: Duration::ZERO,
-            errno: Errno::CONNREFUSED,
-        };
-        rig.answer(&device, refused);
-        device.pods.hang_up();
-        rig.bluez().wait_monitors(1, HANG_LIMIT);
-        wait_intake(&rig, "listening");
+        rig.close_channel(&device);
         assert_ne!(picked(&rig.status()), filled(), "filled before the advert");
         let advert = ours(HEADER, PAYLOAD);
         let _advertiser = rig.bluez().advertise(&advert.address, &advert.data);
@@ -387,21 +356,12 @@ mod tests {
         assert_eq!(ctl, filled());
         assert_eq!(rig.status()["connected"], false);
         rig.wait_dials(RETRIES_SEEN.saturating_add(1), HANG_LIMIT);
-        let mut wanted = registration(rig.adapter());
-        wanted.push(manager_call(rig.adapter(), DeviceMethod::UnregisterMonitor));
-        wanted.extend(registration(rig.adapter()));
-        assert_eq!(
-            rig.bluez().calls(),
-            wanted,
-            "one registration across the failed retries"
-        );
+        assert_eq!(rig.bluez().calls(), registration(rig.adapter()));
         assert_eq!(rig.status()["advert_intake"], "listening");
         rig.accept(&device);
         rig.wait_filled();
-        rig.bluez().wait_monitors(0, HANG_LIMIT);
-        wait_intake(&rig, "paused");
-        wanted.push(manager_call(rig.adapter(), DeviceMethod::UnregisterMonitor));
-        assert_eq!(rig.bluez().calls(), wanted);
+        wait_intake(&rig, "listening");
+        assert_eq!(rig.bluez().calls(), registration(rig.adapter()));
         rig.finish();
     }
 

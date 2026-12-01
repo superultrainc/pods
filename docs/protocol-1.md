@@ -323,19 +323,21 @@ A reply carries the request's `id` and `ok`.
   link is up, `up` while the daemon reads the desktop's audio server, and
   `down` while it cannot reach it. Its
   `advert_intake` is `listening` once BlueZ accepted the daemon's advert
-  monitor, which reads the AirPods' battery, case, lid and ear state from their
-  adverts while no link is up. Two adverts are read: the pods' own, `07 19`,
-  and the case's, whose `07 11 06` and one block sealed under the payload key
-  follow Apple's `12 02` entry in the same manufacturer data and carry the
+  monitor. The buds' `07 19` adverts supply battery, lid and ear readings when
+  the control link is down. The case's `07 11 06` and one block sealed under
+  the payload key follow Apple's `12 02` entry in the same manufacturer data and carry the
   case's charge, its lid and the charge of each bud docked in it. The pods
   fall silent a few seconds after the lid shuts; the case
   keeps advertising, so a closed case on its own shows all three batteries.
   A block whose bytes 8, 10 and 11 do not open to zero belongs to another
-  case and sets nothing; `unavailable` while the monitor is wanted,
-  because the AirPods' keys are kept and no link is up, and BlueZ has not
-  accepted it because no adapter offered advert monitors or BlueZ refused each
-  try; and `paused` otherwise, while the link is up, the AirPods' keys are not
-  kept or BlueZ has not accepted the registration yet.
+  case and sets nothing. When the buds are connected, the case advert still
+  supplies its own charge and lid while the link supplies the buds' readings.
+  A case advert heard in the last ten seconds also takes precedence over a
+  case charge relayed by a connected bud. With no link and no fresh case
+  advert, the lid is read from a docked bud, or from either bud when both
+  report as docked. Advert intake is `unavailable` if the keys are kept but
+  no adapter offers the monitor or BlueZ refuses each try, and `paused` if
+  no keys are kept or registration is still pending.
 - `set` and `do` reply with `result`. `confirmed` means the state shows the
   change and nothing had to be sent: `ear_detection`, `microphone`, and
   `connect` with the link up. `sent` means the command was handed on and the

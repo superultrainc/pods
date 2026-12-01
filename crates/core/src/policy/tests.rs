@@ -325,7 +325,11 @@ fn every_reply_goes_to_the_writer() {
     for _ in 0..2 {
         let reply = Fact::Link(Signal::Keys(keys.clone()));
         let effects = policy.step(&State::default(), reply, Duration::ZERO);
-        assert_eq!(effects, [Effect::StoreKeys(keys.clone())]);
+        let mut writes = effects
+            .into_iter()
+            .filter(|effect| matches!(effect, Effect::StoreKeys(_)));
+        assert!(matches!(writes.next(), Some(Effect::StoreKeys(saved)) if saved == keys));
+        assert_eq!(writes.next(), None);
     }
 }
 
@@ -502,7 +506,7 @@ fn asks(effects: Vec<Effect>) -> Vec<Asks> {
             | Effect::Wake
             | Effect::Audio(_)
             | Effect::StoreKeys(_)
-            | Effect::Monitor(_)
+            | Effect::Monitor
             | Effect::Uplink(_)
             | Effect::Mic(_)
             | Effect::ResyncMic
