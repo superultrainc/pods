@@ -140,8 +140,10 @@ Deno.test("adaptive level snaps to 5 percent and clamps", () => {
 })
 
 Deno.test("ear detection visibility follows connection and model", () => {
-  assertEq(Plasma.showsEarDetection(Core.parseStatus(statusLine())), true, "connected")
-  assertEq(Plasma.showsEarDetection(Core.parseStatus(statusLine({ model_int: 0 }))), false, "unidentified")
+  assertEq(Plasma.showsEarDetection, undefined, "predicate lives in Model.js only")
+  assertEq(Core.showsEarDetection(Core.parseStatus(statusLine())), true, "connected")
+  assertEq(Core.showsEarDetection(Core.parseStatus(statusLine({ model_int: 0 }))), false, "unidentified")
+  assertEq(Core.showsEarDetection(Core.parseStatus(statusLine({ connected: false }))), false, "disconnected")
 })
 
 Deno.test("plasmoid status hides, warns and stays visible when down", () => {
