@@ -18,7 +18,7 @@ PY
 server=$!
 startup_checks=100
 for ((i=0; i<startup_checks; i++)); do
-    [[ ! -f port ]] || break
+    [[ ! -s port ]] || break
     kill -0 "$server"
     sleep 0.1
 done
