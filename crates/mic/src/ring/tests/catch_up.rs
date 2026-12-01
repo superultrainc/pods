@@ -1,7 +1,7 @@
 use super::{
     Arc, DOAP_LATENCY_MS, Duration, NODE_LATENCY_MS, NS_PER_SECOND, PARTS_PER_MILLION, PERIOD,
     Path, QUANTUM, RATE_HZ, REALIGN_MS, Reader, Ring, SPEECH_FLOOR, STALL_RATIO_LIMIT,
-    STEER_MAX_PPM, ns_of, scaled,
+    STEER_MAX_PPM, converter_request, ns_of, scaled, stopped_recording_with,
 };
 use crate::{NS_PER_MS, OPENING_EXIT_MS};
 
@@ -233,4 +233,124 @@ fn an_anchor_advance_on_a_caught_up_reader_arms_its_own_budget() {
     assert!(reader.opening.is_none());
     assert!(reader.catch_up_left > 0);
     assert_eq!(reader.catch_up_floor, OPENING_EXIT_MS);
+}
+
+#[test]
+fn a_missed_cycle_at_a_512_frame_quantum_is_a_stall() {
+    const SHORT_QUANTUM: usize = 683;
+    const SHORT_PERIOD: Duration = Duration::from_nanos(10_671_875);
+    const CONVERTER_CAPACITY: usize = 16_384;
+    const WARMUP_READS: usize = 20;
+    const SLIPS: usize = 4;
+    const READS_BETWEEN_SLIPS: usize = 19;
+    const RECOVERY_READS: usize = 94;
+    let drift = STEER_MAX_PPM / PARTS_PER_MILLION;
+    let bound = i64::from(REALIGN_MS) * i64::from(crate::FRAMES_PER_MS);
+    let max_fast_frames = usize::try_from(RATE_HZ).unwrap();
+    for converter in [true, false] {
+        let ring = Arc::new(Ring::new());
+        let (mut reader, resync) = Reader::new(Arc::clone(&ring), Arc::default());
+        ring.start_run(Path::Dictation);
+        ring.publish(0);
+        resync.request();
+        let mut now = Duration::from_millis(u64::from(DOAP_LATENCY_MS)) + SHORT_PERIOD;
+        let mut heard = [0.0; 2 * SHORT_QUANTUM];
+        let (mut ratio, mut fraction) = (1.0, 0.0);
+        let mut step = |now: Duration| {
+            let end = scaled(ns_of(now), RATE_HZ, NS_PER_SECOND);
+            ring.write((ring.end()..end).map(|_| SPEECH_FLOOR));
+            let fast = if converter {
+                let count = converter_request(SHORT_QUANTUM, ratio, &mut fraction);
+                let fast = if ratio > 1.0 + drift { count } else { 0 };
+                ratio = reader.read_for_converter(now, &mut heard[..count], CONVERTER_CAPACITY);
+                fast
+            } else {
+                ratio = reader.read(now, &mut heard[..SHORT_QUANTUM]);
+                if ratio > 1.0 + drift {
+                    SHORT_QUANTUM
+                } else {
+                    0
+                }
+            };
+            let (target, _) = ring.target(now).unwrap();
+            (ratio, target - reader.next, fast)
+        };
+        let advance = |now: Duration, ratio: f64| {
+            if converter {
+                now.saturating_add(SHORT_PERIOD)
+            } else {
+                now.saturating_add(SHORT_PERIOD.div_f64(ratio))
+            }
+        };
+
+        for _ in 0..WARMUP_READS {
+            let (current_ratio, _, _) = step(now);
+            now = advance(now, current_ratio);
+        }
+
+        let mut caught_up_fast = false;
+        let mut final_lag = 0;
+        let mut recovered = false;
+        for slip in 1..=SLIPS {
+            // One missed cycle adds a full period on top of the normal read interval.
+            now = now.saturating_add(SHORT_PERIOD);
+            let reads = if slip < SLIPS {
+                READS_BETWEEN_SLIPS
+            } else {
+                RECOVERY_READS
+            };
+            let mut fast_frames = 0_usize;
+            for _ in 0..reads {
+                let (current_ratio, lag, fast) = step(now);
+                fast_frames = fast_frames.saturating_add(fast);
+                if slip >= 2 && current_ratio > 1.0 + drift {
+                    caught_up_fast = true;
+                }
+                if slip == SLIPS {
+                    final_lag = lag;
+                    if lag <= bound {
+                        recovered = true;
+                    }
+                }
+                now = advance(now, current_ratio);
+            }
+            assert!(
+                fast_frames <= max_fast_frames,
+                "converter {converter}, slip {slip}: {fast_frames} fast frames exceeded {max_fast_frames}"
+            );
+        }
+        assert!(
+            caught_up_fast,
+            "converter {converter}: repeated one-cycle slips never armed catch-up above drift (final lag {final_lag} frames)"
+        );
+        assert!(
+            recovered,
+            "converter {converter}: lag never returned within {bound} frames after {RECOVERY_READS} reads (final lag {final_lag} frames)"
+        );
+    }
+}
+
+#[test]
+fn repeated_512_frame_slips_keep_the_tail_at_the_recorder_deadline() {
+    const SHORT_QUANTUM: usize = 683;
+    const SHORT_PERIOD: Duration = Duration::from_nanos(10_671_875);
+    const FIRST_SLIP: u32 = 20;
+    const SLIP_EVERY: u32 = 28;
+    const SLIPS: u32 = 6;
+    let stalls: Vec<Duration> = (0..SLIPS)
+        .map(|index| SHORT_PERIOD.saturating_mul(FIRST_SLIP + index * SLIP_EVERY))
+        .collect();
+    let duration = SHORT_PERIOD.saturating_mul(FIRST_SLIP + SLIPS * SLIP_EVERY);
+    let (queued, missed) = stopped_recording_with(
+        Path::Dictation,
+        DOAP_LATENCY_MS,
+        SHORT_QUANTUM,
+        SHORT_PERIOD.saturating_mul(2),
+        &stalls,
+        duration,
+    );
+    assert_eq!(
+        missed, 0,
+        "repeated 512-frame slips left {queued} frames queued at stop and {missed} missed at the tail deadline"
+    );
 }

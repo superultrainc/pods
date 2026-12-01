@@ -399,21 +399,36 @@ fn steering_brings_a_late_reader_back_within_the_realign_bound() {
     assert!(lag <= bound && now <= deadline, "{lag:?} of lag at {now:?}");
 }
 
-/// Follows the converter's request size per 20 ms pull and returns queued frames at release and at the tail deadline.
-fn stopped_recording(
+/// The whole frames a converter asks for at `ratio`, carrying the fraction into the next pull.
+fn converter_request(quantum: usize, ratio: f64, fraction: &mut f64) -> usize {
+    let due = f64::from(u16::try_from(quantum).unwrap()) * ratio + *fraction;
+    let whole = due.floor();
+    *fraction = due - whole;
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a nonnegative converter request below twice the quantum"
+    )]
+    let count = whole as usize;
+    count
+}
+
+/// Follows the converter's request size per pull at `quantum` frames and returns queued frames at release and at the tail deadline.
+fn stopped_recording_with(
     path: Path,
     latency_ms: u32,
+    quantum: usize,
     late_period: Duration,
-    stop_after_stall: Duration,
+    stalls: &[Duration],
+    duration: Duration,
 ) -> (usize, usize) {
-    const STALL_AT: Duration = Duration::from_millis(400);
     const RECORDER_TAIL: Duration = Duration::from_millis(100);
     const SAMPLE_STEP: f32 = 0.000_001;
-    let first = Duration::from_millis(u64::from(latency_ms)).saturating_add(PERIOD);
-    let stalled = first.saturating_add(STALL_AT);
-    let stop = stalled
-        .saturating_add(late_period)
-        .saturating_add(stop_after_stall);
+    let quantum_ns = scaled(i64::try_from(quantum).unwrap(), NS_PER_SECOND, RATE_HZ);
+    let period = Duration::from_nanos(u64::try_from(quantum_ns).unwrap());
+    let first = Duration::from_millis(u64::from(latency_ms)).saturating_add(period);
+    let stop = first.saturating_add(duration);
     let frames_at = |now| usize::try_from(scaled(ns_of(now), RATE_HZ, NS_PER_SECOND)).unwrap();
     let samples: Vec<_> = (1_u16..=u16::MAX)
         .cycle()
@@ -433,21 +448,10 @@ fn stopped_recording(
     let mut fast_frames = 0_usize;
     let drift = STEER_MAX_PPM / PARTS_PER_MILLION;
     let bound = i64::from(REALIGN_MS.saturating_mul(crate::FRAMES_PER_MS));
+    let mut heard = vec![0.0; quantum.saturating_mul(2)];
     let mut read = |reader: &mut Reader, now, tape: &mut Vec<f32>| {
-        let due = f64::from(u16::try_from(QUANTUM).unwrap()) * ratio + fraction;
-        let whole = due.floor();
-        fraction = due - whole;
-        #[expect(
-            clippy::as_conversions,
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a nonnegative converter request below twice the quantum"
-        )]
-        let count = whole as usize;
-        let mut heard = [0.0; 2 * QUANTUM];
-        if ratio > 1.0 + drift {
-            fast_frames = fast_frames.saturating_add(count);
-        }
+        let count = converter_request(quantum, ratio, &mut fraction);
+        let fast = if ratio > 1.0 + drift { count } else { 0 };
         let capacity = heard.len();
         ratio = reader.read_for_converter(now, &mut heard[..count], capacity);
         tape.extend_from_slice(&heard[..count]);
@@ -460,28 +464,42 @@ fn stopped_recording(
         if lag <= bound {
             assert!(ratio <= 1.0 + drift, "{ratio} at {lag} frames of lag");
         }
+        fast
     };
+    let mut stalls = stalls.iter().map(|offset| first.saturating_add(*offset));
+    let mut next_stall = stalls.next();
     while now <= stop {
         let end = frames_at(now);
         ring.write(samples[written..end].iter().copied());
         written = end;
-        read(&mut reader, now, &mut tape);
-        let interval = if now == stalled { late_period } else { PERIOD };
+        fast_frames = fast_frames.saturating_add(read(&mut reader, now, &mut tape));
+        let interval = if next_stall.is_some_and(|at| now >= at) {
+            assert!(
+                fast_frames <= usize::try_from(RATE_HZ).unwrap(),
+                "{fast_frames} fast frames"
+            );
+            fast_frames = 0;
+            next_stall = stalls.next();
+            late_period
+        } else {
+            period
+        };
         now = now.saturating_add(interval);
     }
 
+    assert!(next_stall.is_none());
     assert_eq!(written, samples.len());
     let queued_at_stop = samples.len().checked_sub(tape.len()).unwrap();
 
     ring.finish();
     while !reader.read_all() && now <= stop.saturating_add(RECORDER_TAIL) {
-        read(&mut reader, now, &mut tape);
-        now = now.saturating_add(PERIOD);
+        fast_frames = fast_frames.saturating_add(read(&mut reader, now, &mut tape));
+        now = now.saturating_add(period);
     }
     let queued_at_deadline = samples.len().saturating_sub(tape.len());
     while !reader.read_all() && tape.len() < samples.len() {
-        read(&mut reader, now, &mut tape);
-        now = now.saturating_add(PERIOD);
+        fast_frames = fast_frames.saturating_add(read(&mut reader, now, &mut tape));
+        now = now.saturating_add(period);
     }
     assert!(reader.read_all());
     assert!(
@@ -500,6 +518,27 @@ fn stopped_recording(
             .all(|(heard, expected)| heard.to_bits() == expected.to_bits())
     );
     (queued_at_stop, queued_at_deadline)
+}
+
+/// Follows the converter's request size per 20 ms pull and returns queued frames at release and at the tail deadline.
+fn stopped_recording(
+    path: Path,
+    latency_ms: u32,
+    late_period: Duration,
+    stop_after_stall: Duration,
+) -> (usize, usize) {
+    const STALL_AT: Duration = Duration::from_millis(400);
+    let duration = STALL_AT
+        .saturating_add(late_period)
+        .saturating_add(stop_after_stall);
+    stopped_recording_with(
+        path,
+        latency_ms,
+        QUANTUM,
+        late_period,
+        &[STALL_AT],
+        duration,
+    )
 }
 
 #[test]
