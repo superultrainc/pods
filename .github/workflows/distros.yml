@@ -92,7 +92,7 @@ jobs:
           done
           docker run --rm -v "$PWD:/workspace:ro" -w /workspace -e MANAGER "$IMAGE" bash -euc '
             case "$MANAGER" in
-              pacman) pacman -Sy --noconfirm --needed curl tar zstd coreutils diffutils findutils python util-linux pipewire pipewire-pulse bluez ;;
+              pacman) pacman -Syu --noconfirm --needed curl tar zstd coreutils diffutils findutils python util-linux pipewire pipewire-pulse bluez ;;
               apt)
                 apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=15)
                 ubuntu_sources=${UBUNTU_SOURCES:-/etc/apt/sources.list.d/ubuntu.sources}

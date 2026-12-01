@@ -184,6 +184,10 @@ for argument in "$@"; do
     esac
 done
 STUB
+cat > stubs/pacman <<'STUB'
+#!/usr/bin/env bash
+printf 'pacman%s\n' "$(printf ' %q' "$@")" >> "$TEST_COMMANDS"
+STUB
 cat > stubs/setpriv <<'STUB'
 #!/usr/bin/env bash
 printf 'setpriv%s\n' "$(printf ' %q' "$@")" >> "$TEST_COMMANDS"
@@ -207,7 +211,7 @@ cat > stubs/sleep <<'STUB'
 #!/usr/bin/env bash
 printf 'sleep %s\n' "$*" >> "$TEST_COMMANDS"
 STUB
-chmod 0755 -- stubs/apt-get stubs/setpriv stubs/docker stubs/sleep
+chmod 0755 -- stubs/apt-get stubs/pacman stubs/setpriv stubs/docker stubs/sleep
 
 absent_sources=$fixture/absent.sources
 ubuntu_sources=$fixture/ubuntu.sources
@@ -277,6 +281,12 @@ run_script apt 2 0 "$ubuntu_sources"
 [[ ${#ran[@]} -eq 6 ]] || fail "expected 6 logged lines when both ARM mirrors fail, got ${#ran[@]}"
 [[ ${ran[0]} == "uri $arm_mirror_1" && ${ran[1]} == "uri $arm_mirror_1" && ${ran[2]} == "$strict_update" ]] || fail 'ARM first mirror attempt did not match'
 [[ ${ran[3]} == "uri $arm_mirror_2" && ${ran[4]} == "uri $arm_mirror_2" && ${ran[5]} == "$strict_update" ]] || fail 'ARM second mirror attempt did not match'
+
+printf '%s\n' 'Testing an Arch pacman run uses a full upgrade'
+run_script pacman 0 0 "$absent_sources"
+[[ $status -eq 0 ]] || fail "the pacman run ended with $status"
+[[ ${#ran[@]} -eq 2 && ${ran[0]} == 'pacman -Syu '* ]] || fail "pacman ran as '${ran[0]:-}', not 'pacman -Syu ...'"
+[[ ${ran[1]} == "$check_command" ]] || fail "the packaging check ran as '${ran[1]}'"
 
 printf '%s\n' 'Testing an image pull that fails all three tries'
 run_step 3
