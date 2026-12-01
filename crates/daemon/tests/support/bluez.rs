@@ -160,7 +160,7 @@ impl FakeBluez {
         }
     }
 
-    /// Runs `reaction` on a thread of its own after each device or adapter call the fake answers with success, in order.
+    /// Runs `reaction` on a thread of its own after each device or adapter call the fake answers with success, in order, except a `Connect` to a device already connected when the call arrives.
     pub(crate) fn on_call(&mut self, reaction: impl Fn(&Bluez, &Call) + Send + 'static) {
         let (sender, answered) = mpsc::sync_channel(REACTIONS_QUEUE);
         self.lock().reactions = Some(sender);
