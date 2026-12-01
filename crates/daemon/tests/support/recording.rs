@@ -12,7 +12,7 @@ use pods_pwrig::{Process, Recorder, Server, write_wav};
 use pods_samples::uplink::tone_unit;
 use serde_json::Value;
 
-use super::dictation::{GRAPH_RATE, RECORDER_QUANTUM};
+use super::dictation::{GRAPH_RATE, RECORDER_QUANTUM, SERVER_MIN_QUANTUM};
 use super::rig::Rig;
 use super::{Daemon, HANG_LIMIT, wait_for};
 
@@ -275,21 +275,22 @@ fn power_at(samples: &[i16], hz: f64) -> f64 {
     last * last + before * before - coefficient * last * before
 }
 
-/// How far apart two recordings of one node may place a mark: 10 ms covers differences between analysis grids, but not a lost 20 ms graph cycle.
+/// How far apart two recordings of one node may place a mark: 10 ms covers two analysis grids, and a lost 512-frame cycle (170 samples) can read as 160 and pass.
 const SAME_PLACE: Duration = Duration::from_millis(10);
-/// Matches `CATCH_UP_BASE` and `CATCH_UP_FULL` in `crates/mic/src/ring.rs` (Ruling A's 1.045 rate).
+/// Matches `CATCH_UP_BASE` and `CATCH_UP_FULL` in `crates/mic/src/ring.rs`: the reader catches up at 1.045 times real time.
 const CATCH_UP_BASE: f64 = 1_000.0;
 const CATCH_UP_FULL: f64 = 1_045.0;
 const MAX_RECOVERABLE_DEFICIT: f64 = (CATCH_UP_FULL - CATCH_UP_BASE) / CATCH_UP_BASE;
-/// `PipeWire` rounds `RECORDER_QUANTUM` down to a power of two (`clock.power-of-two-quantum`).
-const GRAPH_QUANTUM: u32 = 1 << RECORDER_QUANTUM.ilog2();
+/// The recorder samples one graph cycle holds, rounded down and up; `PipeWire` rounds the minimum quantum down to a power of two (`clock.power-of-two-quantum`).
 #[expect(clippy::as_conversions, reason = "a const context has no `From`")]
-const ONE_QUANTUM_MIN: usize =
-    (GRAPH_QUANTUM as usize * RECORDER_RATE as usize) / GRAPH_RATE as usize;
-#[expect(clippy::as_conversions, reason = "a const context has no `From`")]
-const ONE_QUANTUM_MAX: usize =
-    (GRAPH_QUANTUM as usize * RECORDER_RATE as usize).div_ceil(GRAPH_RATE as usize);
-const _: () = assert!(GRAPH_QUANTUM == 512 && ONE_QUANTUM_MIN == 170 && ONE_QUANTUM_MAX == 171);
+const fn one_quantum(min_quantum: u32) -> (usize, usize) {
+    let cycle = 2_usize.saturating_pow(min_quantum.ilog2());
+    let samples = cycle.saturating_mul(RECORDER_RATE as usize);
+    let rate = GRAPH_RATE as usize;
+    (samples.div_euclid(rate), samples.div_ceil(rate))
+}
+const _: () = assert!(matches!(one_quantum(RECORDER_QUANTUM), (170, 171)));
+const _: () = assert!(matches!(one_quantum(SERVER_MIN_QUANTUM), (682, 683)));
 const ROUTE_UNKNOWN_PREFIX: &str = "mic: route unknown after ";
 const PERCENT_SCALE: f64 = 100.0;
 
@@ -297,12 +298,14 @@ const PERCENT_SCALE: f64 = 100.0;
 pub(crate) struct GraphDelivery {
     pub(crate) capture: (usize, usize),
     pub(crate) witness: (usize, usize),
+    pub(crate) min_quantum: u32,
 }
 
 impl GraphDelivery {
     pub(crate) const FULL: Self = Self {
         capture: (1, 1),
         witness: (1, 1),
+        min_quantum: RECORDER_QUANTUM,
     };
 
     pub(crate) fn deficit(self) -> f64 {
@@ -314,6 +317,12 @@ impl GraphDelivery {
             f64::from(missing) / f64::from(u32::try_from(expected).unwrap_or(u32::MAX))
         };
         ratio(self.capture).min(ratio(self.witness))
+    }
+
+    /// The frames both recorders lacked against wall time: the graph's own count of cycles it lost.
+    pub(crate) fn missing(self) -> usize {
+        let missing = |(delivered, expected): (usize, usize)| expected.saturating_sub(delivered);
+        missing(self.capture).min(missing(self.witness))
     }
 
     pub(crate) fn describe(self) -> String {
@@ -335,6 +344,7 @@ pub(crate) struct JudgedCapture<'server> {
     capture_start: u64,
     witness_start: u64,
     paused: Duration,
+    min_quantum: u32,
 }
 
 #[derive(Debug)]
@@ -358,7 +368,11 @@ pub(crate) enum CaptureError {
 }
 
 impl<'server> JudgedCapture<'server> {
-    pub(crate) fn new(capture: Recorder<'server>, witness: Recorder<'server>) -> Self {
+    pub(crate) fn new(
+        capture: Recorder<'server>,
+        witness: Recorder<'server>,
+        min_quantum: u32,
+    ) -> Self {
         let linked = Instant::now();
         let (capture_start, witness_start) = (capture.frames_on_disk(), witness.frames_on_disk());
         Self {
@@ -368,6 +382,7 @@ impl<'server> JudgedCapture<'server> {
             capture_start,
             witness_start,
             paused: Duration::ZERO,
+            min_quantum,
         }
     }
 
@@ -407,6 +422,7 @@ impl<'server> JudgedCapture<'server> {
                 witness.len().saturating_sub(start(self.witness_start)),
                 frames(witness_wall),
             ),
+            min_quantum: self.min_quantum,
         };
         StoppedCapture {
             capture,
@@ -465,21 +481,10 @@ impl VerifiedRecording {
     pub(crate) fn delivery(&self) -> GraphDelivery {
         self.delivery
     }
-}
 
-pub(crate) fn assert_marks<'recording>(
-    recording: &'recording VerifiedRecording,
-    lengths: &[Duration],
-    opening: (u32, Option<u32>),
-) -> &'recording [Range<usize>] {
-    if let Some(problem) = mark_problem(&recording.marks, lengths) {
-        panic!(
-            "{problem}, {} samples, opening {opening:?}, {}",
-            recording.samples.len(),
-            recording.delivery.describe()
-        );
+    pub(crate) fn marks(&self) -> &[Range<usize>] {
+        &self.marks
     }
-    &recording.marks
 }
 
 const OPENING_RATIO: f64 = 1.10;
@@ -509,9 +514,12 @@ fn route_unknown_line(daemon_log: &str) -> Option<&str> {
 
 type MarkGap = (usize, usize, usize);
 
-fn bridge_one_quantum_gaps(marks: &[Range<usize>]) -> (Vec<Range<usize>>, Vec<MarkGap>) {
+fn bridge_one_quantum_gaps(
+    marks: &[Range<usize>],
+    (quantum_min, quantum_max): (usize, usize),
+) -> (Vec<Range<usize>>, Vec<MarkGap>) {
     let window = frames(WINDOW);
-    let min_gap = ONE_QUANTUM_MIN
+    let min_gap = quantum_min
         .checked_div(window)
         .unwrap_or(0)
         .saturating_sub(1)
@@ -522,7 +530,7 @@ fn bridge_one_quantum_gaps(marks: &[Range<usize>]) -> (Vec<Range<usize>>, Vec<Ma
         let index = joined.len().saturating_sub(1);
         match joined.last_mut() {
             Some(last)
-                if (min_gap..=ONE_QUANTUM_MAX).contains(&mark.start.saturating_sub(last.end)) =>
+                if (min_gap..=quantum_max).contains(&mark.start.saturating_sub(last.end)) =>
             {
                 gaps.push((
                     index,
@@ -542,12 +550,14 @@ fn one_quantum_shared_gap(
     witnessed: &[Range<usize>],
     lengths: &[Duration],
     counts: Counts,
+    delivery: GraphDelivery,
 ) -> Option<String> {
-    if counts != Counts::default() {
+    let quantum = one_quantum(delivery.min_quantum);
+    if counts != Counts::default() || delivery.missing() < quantum.0 {
         return None;
     }
-    let (joined_heard, heard_gaps) = bridge_one_quantum_gaps(heard);
-    let (joined_witnessed, witnessed_gaps) = bridge_one_quantum_gaps(witnessed);
+    let (joined_heard, heard_gaps) = bridge_one_quantum_gaps(heard, quantum);
+    let (joined_witnessed, witnessed_gaps) = bridge_one_quantum_gaps(witnessed, quantum);
     let same = !heard_gaps.is_empty()
         && heard_gaps.len() == witnessed_gaps.len()
         && heard_gaps
@@ -559,7 +569,9 @@ fn one_quantum_shared_gap(
         && mark_problem(&joined_witnessed, lengths).is_none())
     .then(|| {
         format!(
-            "one-quantum shared graph gap (capture {heard_gaps:?}, witness {witnessed_gaps:?}, one quantum {ONE_QUANTUM_MIN}..={ONE_QUANTUM_MAX} samples)"
+            "one-quantum shared graph gap (capture {heard_gaps:?}, witness {witnessed_gaps:?}, one quantum {}..={} samples)",
+            quantum.0,
+            quantum.1
         )
     })
 }
@@ -600,7 +612,8 @@ pub(crate) fn judge_capture(
         mark_problem(&witnessed, lengths),
     ) {
         (Some(cut), Some(other_cut)) => {
-            if let Some(gap) = one_quantum_shared_gap(&heard, &witnessed, lengths, counts) {
+            if let Some(gap) = one_quantum_shared_gap(&heard, &witnessed, lengths, counts, delivery)
+            {
                 return Err(CaptureError::RigMiss(format!("{gap}; {}", evidence())));
             }
             Err(CaptureError::DaemonFault(format!(

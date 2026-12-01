@@ -21,7 +21,7 @@ fn reconnected_recorder() -> Option<CaptureError> {
     use pods_samples::uplink::{audio_sdu, tone_unit};
     use pods_trap::Answer;
 
-    use super::super::support::dictation::relink_judged_capture;
+    use super::super::support::dictation::{SERVER_MIN_QUANTUM, relink_judged_capture};
     use super::super::support::doap::route;
     use super::super::support::pipewire::{links_of, node_name, start, wait_node};
     use super::super::support::recording::LEFT;
@@ -81,7 +81,7 @@ fn reconnected_recorder() -> Option<CaptureError> {
             .any(|line| line.starts_with(LEFT))
             .then_some(())
     });
-    let recorder = relink_judged_capture(&rig, &server, recorder);
+    let recorder = relink_judged_capture(&rig, &server, recorder, SERVER_MIN_QUANTUM);
     wait_for("the second span to start", || {
         (log().lines().filter(|line| *line == LINKED).count() == 2).then_some(())
     });
@@ -110,21 +110,18 @@ fn reconnected_recorder() -> Option<CaptureError> {
     let counts = counts_after_leaving(&rig);
     let daemon_log = log();
 
-    let mut fixture = Fixture {
+    let fixture = Fixture {
         rig,
         device,
         audio,
         server,
+        min_quantum: SERVER_MIN_QUANTUM,
     };
-    let timing = opening(&mut fixture);
-    let recording = match stopped.judge(&lengths, counts, &daemon_log) {
-        Ok(recording) => recording,
-        Err(error) => {
-            fixture.no_uplink();
-            fixture.finish();
-            return Some(error);
-        }
-    };
+    if let Err(error) = stopped.judge(&lengths, counts, &daemon_log) {
+        fixture.no_uplink();
+        fixture.finish();
+        return Some(error);
+    }
     let second_span = daemon_log
         .lines()
         .filter(|line| line.starts_with(LEFT))
@@ -136,7 +133,6 @@ fn reconnected_recorder() -> Option<CaptureError> {
     read_up_to_now(&fixture.rig, &fixture.device);
     fixture.no_uplink();
     fixture.finish();
-    assert_marks(&recording, &lengths, timing);
     None
 }
 
@@ -158,7 +154,7 @@ fn burst_only_short_dictation() -> Option<CaptureError> {
     doap.burst(BURST_FRAMES, BURST_FRAMES);
     doap.mark(u32::MAX);
     doap.stall(NO_STEADY);
-    let recorder = judged_capture(&fixture.rig, &fixture.server);
+    let recorder = judged_capture(&fixture.rig, &fixture.server, fixture.min_quantum);
     if doap.mode_seen() {
         let error = recorder.setup_race("dictation mode set before capture was listed");
         fixture.no_uplink();
@@ -182,17 +178,13 @@ fn burst_only_short_dictation() -> Option<CaptureError> {
     let stopped = recorder.stop();
     let counts = counts_after_leaving(&fixture.rig);
     let log = fixture.rig.daemon().log();
-    let recording = match stopped.judge(&lengths, counts, &log) {
-        Ok(recording) => recording,
-        Err(error) => {
-            fixture.no_uplink();
-            fixture.finish();
-            return Some(error);
-        }
-    };
+    if let Err(error) = stopped.judge(&lengths, counts, &log) {
+        fixture.no_uplink();
+        fixture.finish();
+        return Some(error);
+    }
     fixture.no_uplink();
     fixture.finish();
-    assert_marks(&recording, &lengths, (0, None));
     None
 }
 
@@ -241,16 +233,12 @@ fn two_dictations() -> Option<CaptureError> {
         fixture.stopped(usize::try_from(count).unwrap());
         let counts = counts_after_leaving(&fixture.rig);
         let log = fixture.rig.daemon().log();
-        let recording = match stopped.judge(&lengths, counts, &log) {
-            Ok(recording) => recording,
-            Err(error) => {
-                drop(playback);
-                fixture.no_uplink();
-                fixture.finish();
-                return Some(error);
-            }
-        };
-        assert_marks(&recording, &lengths, (0, None));
+        if let Err(error) = stopped.judge(&lengths, counts, &log) {
+            drop(playback);
+            fixture.no_uplink();
+            fixture.finish();
+            return Some(error);
+        }
     }
     drop(playback);
     fixture.no_uplink();

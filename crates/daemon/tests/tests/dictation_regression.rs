@@ -81,9 +81,9 @@ fn stalled_reader() -> Option<CaptureError> {
                 pause_until(mode, PAUSE_AT)
             });
             *missed.borrow_mut() = scheduled.err();
-            *paused_from.borrow_mut() = Some(Instant::now());
         },
         || {
+            *paused_from.borrow_mut() = Some(Instant::now());
             let mut missed = missed.borrow_mut();
             if missed.is_some() {
                 return;
@@ -130,7 +130,7 @@ fn stalled_reader() -> Option<CaptureError> {
         }
     };
     let delivery = samples.delivery().describe();
-    let marks = assert_marks(&samples, &lengths, (0, None));
+    let marks = samples.marks();
     let samples = samples.samples();
     let Some(mark) = marks.iter().max_by_key(|mark| mark.len()) else {
         panic!("no opening word recorded");
@@ -225,7 +225,7 @@ fn late_anchor() -> Option<CaptureError> {
     };
     let delivery = samples.delivery().describe();
     assert_eq!(timing, (0, None), "opening catch-up ran ({delivery})");
-    let marks = assert_marks(&samples, &lengths, (0, None));
+    let marks = samples.marks();
     // The words span 1,300 ms in the input, or less on the recorder clock once the reader catches up.
     let Some(span) = marks[1].end.checked_sub(marks[0].start) else {
         panic!("the last word ended before the first began, {marks:?}");

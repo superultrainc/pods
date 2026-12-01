@@ -4,6 +4,7 @@ use std::f64::consts::TAU;
 
 use pods_samples::opus::MARK_HZ;
 
+use super::super::support::dictation::SERVER_MIN_QUANTUM;
 use super::super::support::recording::{
     CaptureError, Counts, GraphDelivery, RECORDER_RATE, judge_capture, recorders_disagree,
     retry_rig_miss, span_of,
@@ -22,6 +23,22 @@ const HALF_WINDOW: usize = 20;
 const CYCLE: usize = 320;
 /// Far over the mark floor, which is about 1,300 at the fake's level.
 const MARK_AMPLITUDE: f64 = 8_000.0;
+/// Where a hole starts inside the first word.
+const SPLIT_OFFSET: usize = 300;
+/// One 2.5 ms analysis window at 16 kHz.
+const WINDOW: usize = 40;
+/// Both recorders 5 % short of wall time, past the 4.5 % the reader can catch up.
+const STARVED: GraphDelivery = GraphDelivery {
+    capture: (950, 1_000),
+    witness: (950, 1_000),
+    ..GraphDelivery::FULL
+};
+/// Both recorders 200 frames short, more than one 512-frame cycle and under the starvation bound.
+const LOST_A_CYCLE: GraphDelivery = GraphDelivery {
+    capture: (9_800, 10_000),
+    witness: (9_800, 10_000),
+    ..GraphDelivery::FULL
+};
 
 #[expect(
     clippy::as_conversions,
@@ -121,185 +138,179 @@ fn a_cycle_the_capture_lost_is_a_rig_miss() {
     assert!(recorders_disagree(&lost, &witnessed(&heard())).is_some());
 }
 
+type Judged = Result<Vec<std::ops::Range<usize>>, CaptureError>;
+
+/// The two words with `length` samples zeroed from `at`, as both recorders heard them.
+fn holed(at: usize, length: usize) -> Vec<i16> {
+    let mut samples = heard();
+    samples[at..at.saturating_add(length)].fill(0);
+    samples
+}
+
+/// The judgement of `samples` and the same hearing on the witness's grid.
+fn judged(samples: &[i16], delivery: GraphDelivery, counts: Counts, log: &str) -> Judged {
+    judge_capture(
+        samples,
+        &witnessed(samples),
+        &[span_of(WORD); 2],
+        delivery,
+        counts,
+        log,
+    )
+}
+
+fn is_rig_miss(result: &Judged, class: &str) -> bool {
+    matches!(result, Err(CaptureError::RigMiss(detail)) if detail.contains(class))
+}
+
+fn is_daemon_fault(result: &Judged) -> bool {
+    let fault = "both recorders failed";
+    matches!(result, Err(CaptureError::DaemonFault(detail)) if detail.starts_with(fault))
+}
+
 #[test]
 #[should_panic(expected = "attempt 1: both recorders failed")]
 fn a_cut_both_recorders_heard_fails_on_the_first_attempt() {
-    let mut cut = heard();
-    cut[LEAD.saturating_add(WORD).saturating_sub(CYCLE)..LEAD.saturating_add(WORD)].fill(0);
-    let witness = witnessed(&cut);
+    let cut = holed(LEAD.saturating_add(WORD).saturating_sub(CYCLE), CYCLE);
     let mut ran = false;
     retry_rig_miss(|| {
         assert!(
             !std::mem::replace(&mut ran, true),
             "a shared cut was retried"
         );
-        judge_capture(
-            &cut,
-            &witness,
-            &[span_of(WORD); 2],
-            GraphDelivery::FULL,
-            Counts::default(),
-            "",
-        )
-        .err()
+        judged(&cut, LOST_A_CYCLE, Counts::default(), "").err()
     });
 }
 
 #[test]
 fn a_route_timeout_in_the_daemon_log_is_a_rig_miss() {
-    let heard = heard();
-    let witness = witnessed(&heard);
     let log = "mic: recorder linked\nmic: route unknown after 101 ms, dictation\n";
-    let result = judge_capture(
-        &heard,
-        &witness,
-        &[span_of(WORD); 2],
-        GraphDelivery::FULL,
-        Counts::default(),
-        log,
-    );
-    assert!(
-        matches!(result, Err(CaptureError::RigMiss(ref detail)) if detail.contains("setup race")),
-        "{result:?}"
-    );
+    let result = judged(&heard(), GraphDelivery::FULL, Counts::default(), log);
+    assert!(is_rig_miss(&result, "setup race"), "intact run: {result:?}");
+    let cut = holed(LEAD.saturating_add(WORD).saturating_sub(CYCLE), CYCLE);
+    let result = judged(&cut, GraphDelivery::FULL, Counts::default(), log);
+    assert!(is_rig_miss(&result, "setup race"), "cut run: {result:?}");
 }
 
 #[test]
 fn a_starved_graph_never_passes_and_never_blames_the_daemon() {
-    const STARVED: GraphDelivery = GraphDelivery {
-        capture: (950, 1_000),
-        witness: (950, 1_000),
-    };
-    let intact = heard();
-    let result = judge_capture(
-        &intact,
-        &witnessed(&intact),
-        &[span_of(WORD); 2],
-        STARVED,
-        Counts::default(),
-        "",
-    );
+    let result = judged(&heard(), STARVED, Counts::default(), "");
     assert!(
-        matches!(result, Err(CaptureError::RigMiss(ref detail)) if detail.contains("graph starved")),
+        is_rig_miss(&result, "graph starved"),
         "starved intact run: {result:?}"
     );
-
-    let mut cut = intact;
-    cut[LEAD.saturating_add(WORD).saturating_sub(CYCLE)..LEAD.saturating_add(WORD)].fill(0);
-    let result = judge_capture(
-        &cut,
-        &witnessed(&cut),
-        &[span_of(WORD); 2],
-        STARVED,
-        Counts::default(),
-        "",
-    );
+    let cut = holed(LEAD.saturating_add(WORD).saturating_sub(CYCLE), CYCLE);
+    let result = judged(&cut, STARVED, Counts::default(), "");
     assert!(
-        matches!(result, Err(CaptureError::RigMiss(ref detail)) if detail.contains("graph starved")),
+        is_rig_miss(&result, "graph starved"),
         "starved cut run: {result:?}"
     );
 }
 
 #[test]
-#[should_panic(expected = "attempt 2: the case did not run: graph starved")]
-fn two_starved_attempts_fail_as_did_not_run() {
-    const STARVED: GraphDelivery = GraphDelivery {
-        capture: (950, 1_000),
-        witness: (950, 1_000),
+fn the_starvation_bound_is_the_catch_up_rate_on_both_recorders() {
+    let at_bound = GraphDelivery {
+        capture: (955, 1_000),
+        witness: (955, 1_000),
+        ..GraphDelivery::FULL
     };
-    let heard = heard();
-    let witness = witnessed(&heard);
-    retry_rig_miss(|| {
-        judge_capture(
-            &heard,
-            &witness,
-            &[span_of(WORD); 2],
-            STARVED,
-            Counts::default(),
-            "",
-        )
-        .err()
-    });
+    let past_bound = GraphDelivery {
+        capture: (954, 1_000),
+        witness: (954, 1_000),
+        ..GraphDelivery::FULL
+    };
+    let one_starved = GraphDelivery {
+        capture: (900, 1_000),
+        ..GraphDelivery::FULL
+    };
+    let intact = heard();
+    let result = judged(&intact, at_bound, Counts::default(), "");
+    assert!(result.is_ok(), "4.5 %: {result:?}");
+    let result = judged(&intact, past_bound, Counts::default(), "");
+    assert!(is_rig_miss(&result, "graph starved"), "4.6 %: {result:?}");
+    let result = judged(&intact, one_starved, Counts::default(), "");
+    assert!(result.is_ok(), "only the capture short: {result:?}");
 }
 
 #[test]
-fn a_one_quantum_shared_gap_with_zero_counters_is_a_rig_miss() {
-    const SPLIT_OFFSET: usize = 300;
+#[should_panic(expected = "attempt 2: the case did not run: graph starved")]
+fn two_starved_attempts_fail_as_did_not_run() {
+    let heard = heard();
+    retry_rig_miss(|| judged(&heard, STARVED, Counts::default(), "").err());
+}
+
+#[test]
+fn a_one_quantum_shared_gap_after_a_lost_cycle_is_a_rig_miss_on_every_grid() {
     const QUANTUM_SAMPLES: [usize; 2] = [170, 171];
-    for hole in QUANTUM_SAMPLES {
-        let mut split = heard();
-        let start = LEAD.saturating_add(SPLIT_OFFSET);
-        split[start..start.saturating_add(hole)].fill(0);
-        let result = judge_capture(
-            &split,
-            &witnessed(&split),
-            &[span_of(WORD); 2],
-            GraphDelivery::FULL,
-            Counts::default(),
-            "",
-        );
-        assert!(
-            matches!(
-                result,
-                Err(CaptureError::RigMiss(ref detail)) if detail.contains("one-quantum shared graph gap")
-            ),
-            "hole {hole}: {result:?}"
-        );
+    for shift in 0..WINDOW {
+        for hole in QUANTUM_SAMPLES {
+            let at = LEAD.saturating_add(SPLIT_OFFSET).saturating_add(shift);
+            let result = judged(&holed(at, hole), LOST_A_CYCLE, Counts::default(), "");
+            assert!(
+                is_rig_miss(&result, "one-quantum shared graph gap"),
+                "hole {hole} at {at}: {result:?}"
+            );
+        }
     }
 }
 
 #[test]
 #[should_panic(expected = "attempt 1: both recorders failed")]
-fn a_one_quantum_shared_gap_with_nonzero_counter_fails_on_attempt_one() {
-    const SPLIT_OFFSET: usize = 300;
-    const QUANTUM_SAMPLE: usize = 170;
-    let mut split = heard();
-    let start = LEAD.saturating_add(SPLIT_OFFSET);
-    split[start..start.saturating_add(QUANTUM_SAMPLE)].fill(0);
-    let witness = witnessed(&split);
+fn a_one_quantum_shared_gap_on_a_delivered_graph_fails_on_attempt_one() {
+    let split = holed(LEAD.saturating_add(SPLIT_OFFSET), 170);
     let mut ran = false;
     retry_rig_miss(|| {
         assert!(
             !std::mem::replace(&mut ran, true),
-            "a nonzero-counter gap was retried"
+            "a gap on a delivered graph was retried"
         );
-        judge_capture(
-            &split,
-            &witness,
-            &[span_of(WORD); 2],
-            GraphDelivery::FULL,
-            Counts {
-                underruns: 1,
-                ..Counts::default()
-            },
-            "",
-        )
-        .err()
+        judged(&split, GraphDelivery::FULL, Counts::default(), "").err()
     });
 }
 
 #[test]
-#[should_panic(expected = "attempt 1: both recorders failed")]
-fn a_twenty_ms_shared_gap_with_zero_counters_fails_on_attempt_one() {
-    const SPLIT_OFFSET: usize = 300;
-    let mut split = heard();
-    let start = LEAD.saturating_add(SPLIT_OFFSET);
-    split[start..start.saturating_add(CYCLE)].fill(0);
-    let witness = witnessed(&split);
-    let mut ran = false;
-    retry_rig_miss(|| {
-        assert!(
-            !std::mem::replace(&mut ran, true),
-            "a 20 ms shared gap was retried"
-        );
-        judge_capture(
-            &split,
-            &witness,
-            &[span_of(WORD); 2],
-            GraphDelivery::FULL,
-            Counts::default(),
-            "",
-        )
-        .err()
-    });
+fn a_one_quantum_shared_gap_with_any_counter_is_a_daemon_fault() {
+    let one = |pick: usize| Counts {
+        underruns: u64::from(pick == 0),
+        concealed: u64::from(pick == 1),
+        decode_errors: u64::from(pick == 2),
+        limited: u64::from(pick == 3),
+        nonfinite: u64::from(pick == 4),
+    };
+    let split = holed(LEAD.saturating_add(SPLIT_OFFSET), 170);
+    for pick in 0..5 {
+        let result = judged(&split, LOST_A_CYCLE, one(pick), "");
+        assert!(is_daemon_fault(&result), "{:?}: {result:?}", one(pick));
+    }
+}
+
+#[test]
+fn a_shared_gap_shorter_or_longer_than_one_quantum_is_a_daemon_fault() {
+    // A 100-sample hole reads as at most 80 on the grid, a 220-sample one as at least 200.
+    const HOLES: [usize; 3] = [100, 220, CYCLE];
+    for hole in HOLES {
+        let split = holed(LEAD.saturating_add(SPLIT_OFFSET), hole);
+        let result = judged(&split, LOST_A_CYCLE, Counts::default(), "");
+        assert!(is_daemon_fault(&result), "hole {hole}: {result:?}");
+    }
+}
+
+#[test]
+fn on_the_server_quantum_only_a_2048_frame_hole_is_a_rig_miss() {
+    const SERVER_QUANTUM_SAMPLES: usize = 683;
+    const EARLY_OFFSET: usize = 140;
+    let lost = GraphDelivery {
+        capture: (29_300, 30_000),
+        witness: (29_300, 30_000),
+        min_quantum: SERVER_MIN_QUANTUM,
+    };
+    let short = holed(LEAD.saturating_add(SPLIT_OFFSET), 170);
+    let result = judged(&short, lost, Counts::default(), "");
+    assert!(is_daemon_fault(&result), "170 samples: {result:?}");
+    let long = holed(LEAD.saturating_add(EARLY_OFFSET), SERVER_QUANTUM_SAMPLES);
+    let result = judged(&long, lost, Counts::default(), "");
+    assert!(
+        is_rig_miss(&result, "one-quantum shared graph gap"),
+        "683 samples: {result:?}"
+    );
 }
