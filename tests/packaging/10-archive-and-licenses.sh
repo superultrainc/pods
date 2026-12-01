@@ -177,6 +177,9 @@ cp -a -- "$root"/{packaging,Cargo.lock,README.md,LICENSE,manifest.json,*.qml,*.j
 cp -- "$root/crates/daemon/Cargo.toml" "$stale/crates/daemon"
 "$stale/packaging/third-party-licenses.sh" --check
 expect_error 'unexpected argument: --verify' "$stale/packaging/third-party-licenses.sh" --check --verify
+expect_error 'unexpected argument: ; usage: third-party-licenses.sh [--check | --verify]' "$stale/packaging/third-party-licenses.sh" ''
+cmp -- "$root/packaging/third-party-licenses.txt" "$stale/packaging/third-party-licenses.txt"
+expect_error 'unexpected argument: --bogus; usage: third-party-licenses.sh [--check | --verify]' "$stale/packaging/third-party-licenses.sh" --bogus
 printf '\n[[package]]\nname = "unlisted"\nversion = "0.0.1"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >> "$stale/Cargo.lock"
 expect_error 'is stale for' "$stale/packaging/package.sh" --binary "$fixture/pods-good" --output "$fixture/stale-dist"
 
