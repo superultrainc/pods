@@ -50,7 +50,7 @@ jobs:
           rust=false pw_ffi=false pw_sanitize=false plugin=false packaging=false licenses=false slow=false home_manager=false
           if [ "$HAS_SLOW_LABEL" = true ]; then slow=true; fi
           # Read before the loop, so a failed git diff stops this step instead of leaving every list unmatched.
-          changed=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
+          changed=$(git -c core.quotepath=false diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
           while IFS= read -r path; do
             case "$path" in
               crates/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|rustfmt.toml|clippy.toml|deny.toml|hk.pkl|.cargo/*|.config/nextest.toml|.github/workflows/ci.yml|packaging/systemd/podsd.service|packaging/package/*.service|Model.js|packaging/plasma-widget/com.superwhisper.pods/contents/ui/PodsModel.js|docs/protocol-1.md|docs/dbus-api.md)
@@ -65,11 +65,11 @@ jobs:
                 pw_sanitize=true ;;
             esac
             case "$path" in
-              manifest.json|*.qml|*.js|preview.png|packaging/gnome-extension/*|packaging/plasma-widget/*|crates/daemon/src/daemon/tray/labels.rs|docs/ui-labels.md|tests/*.js|tests/*.json|.github/workflows/ci.yml)
+              manifest.json|*.qml|*.js|preview.png|packaging/gnome-extension/*|packaging/plasma-widget/*|packaging/icons/*|crates/daemon/src/daemon/tray/*|crates/core/tests/fixtures/*|docs/ui-labels.md|tests/*.json|.github/workflows/ci.yml)
                 plugin=true ;;
             esac
             case "$path" in
-              packaging/*|setup|tests/packaging.sh|tests/setup-user.sh|tests/verify-release.sh|tests/ci-filter.sh|tests/distros-script.sh|tests/release-workflow.sh|tests/home-manager.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml|.github/workflows/distros.yml|.github/workflows/release.yml)
+              packaging/*|setup|tests/packaging.sh|tests/packaging/*|tests/setup-user.sh|tests/verify-release.sh|tests/ci-filter.sh|tests/distros-script.sh|tests/release-workflow.sh|tests/strict-apt-updates.sh|tests/omarchy-recipe-check.sh|tests/apt-install.sh|tests/home-manager.sh|manifest.json|*.qml|*.js|preview.png|crates/daemon/Cargo.toml|.github/workflows/ci.yml|.github/workflows/distros.yml|.github/workflows/release.yml)
                 packaging=true ;;
             esac
             case "$path" in
@@ -77,7 +77,7 @@ jobs:
                 licenses=true ;;
             esac
             case "$path" in
-              crates/daemon/tests/*_slow.rs|crates/daemon/tests/support/*|.config/nextest.toml)
+              crates/daemon/tests/*_slow.rs|crates/daemon/tests/support/*|crates/daemon/tests/adapter.rs|crates/daemon/tests/adverts/wear.rs|crates/daemon/tests/adverts/pairs.rs|crates/xtask/tests/capture/analysed.rs|crates/xtask/tests/opus_baseline.rs|.config/nextest.toml|.github/workflows/ci.yml)
                 slow=true ;;
             esac
             case "$path" in
@@ -99,6 +99,7 @@ jobs:
       - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
         with:
           advanced-security: false
+          online-audits: ${{ github.event_name != 'pull_request' }}
       # The stock plugin validator refuses a plugin folder that holds a symlink.
       - run: |
           tracked=$(git ls-files -s)
@@ -132,29 +133,32 @@ jobs:
           done
           python3 -m json.tool "$extension/metadata.json" > /dev/null
           python3 -m json.tool packaging/plasma-widget/com.superwhisper.pods/metadata.json > /dev/null
+          python3 -m json.tool manifest.json > /dev/null
       - if: needs.changes.outputs.packaging == 'true'
         run: |
-          sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck zstd
+          packaging/ci/apt-install.sh shellcheck zstd minisign
           # The lint findings are those of this ShellCheck release: a later Ubuntu revision of 0.9.0 passes, another version stops here.
           dpkg-query --show --showformat='${Version}\n' shellcheck | grep --quiet '^0\.9\.0-'
-          for script in packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/home-manager.sh; do
+          for script in packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh packaging/ci/apt-install.sh setup tests/packaging.sh tests/packaging/*.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/strict-apt-updates.sh tests/omarchy-recipe-check.sh tests/apt-install.sh tests/home-manager.sh; do
             if [ "$script" = packaging/web-install.sh ]; then
               sh -n "$script"
             else
               bash -n "$script"
             fi
           done
-          shellcheck -x packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/home-manager.sh
+          shellcheck -x -a packaging/*.sh packaging/package/setup-user packaging/omarchy/pods/package-user-setup packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh packaging/ci/apt-install.sh setup tests/packaging.sh tests/setup-user.sh tests/ci-filter.sh tests/distros-script.sh tests/release-workflow.sh tests/strict-apt-updates.sh tests/omarchy-recipe-check.sh tests/apt-install.sh tests/home-manager.sh
           tests/packaging.sh
           tests/setup-user.sh
           packaging/omarchy/pods/test.sh
+          python3 -m json.tool packaging/omarchy/pods/.omarchy/package.json > /dev/null
           tests/ci-filter.sh
           tests/distros-script.sh
           tests/release-workflow.sh
-      # The packaging step above refreshed the package lists and installed ShellCheck.
+          tests/omarchy-recipe-check.sh
+          tests/apt-install.sh
+      # The packaging step above installed ShellCheck and minisign.
       - if: needs.changes.outputs.packaging == 'true'
         run: |
-          sudo apt-get install --yes --no-install-recommends minisign
           bash -n tests/verify-release.sh
           shellcheck -x tests/verify-release.sh
           tests/verify-release.sh
@@ -194,13 +198,13 @@ jobs:
         with:
           tool: cargo-nextest
       # FFmpeg is the oracle of the decoder probe tests, which pass unrun where it is missing.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends pipewire pipewire-bin ffmpeg
+      - run: packaging/ci/apt-install.sh pipewire pipewire-bin ffmpeg
       - run: pipewire --version
       - run: ffmpeg -hide_banner -version && ffprobe -hide_banner -version
       # No development files here, so this build is the proof that pods-pw links the library by its soname alone.
       - run: test ! -e /usr/lib/x86_64-linux-gnu/libpipewire-0.3.so
       - run: cargo nextest run --workspace --locked
-      - run: cargo test --doc --workspace
+      - run: cargo test --doc --workspace --locked
       # verify needs the ExecStart program to exist and a runtime directory, so both live in a temporary home.
       - run: |
           systemd-analyze --version
@@ -241,8 +245,10 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends pipewire pipewire-bin
+      # FFmpeg is the oracle of the ignored Opus baseline test, which passes unrun where it is missing.
+      - run: packaging/ci/apt-install.sh pipewire pipewire-bin ffmpeg
       - run: pipewire --version
+      - run: ffmpeg -hide_banner -version && ffprobe -hide_banner -version
       - run: cargo nextest run -p pods -p xtask --locked --run-ignored only
 
   pw-ffi:
@@ -259,10 +265,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
-        with:
-          tool: bindgen-cli@0.73.2
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpipewire-0.3-dev libclang-18-dev
+      # Compile for the host glibc target so bindgen can load libclang dynamically instead of falling back to a musl binary.
+      - name: Install bindgen-cli 0.73.2
+        run: cargo install --locked bindgen-cli --version =0.73.2
+      - name: Check bindgen version
+        run: |
+          version=$(bindgen --version)
+          printf '%s\n' "$version"
+          [[ "$version" == 'bindgen 0.73.2' ]]
+      - run: packaging/ci/apt-install.sh libpipewire-0.3-dev libclang-18-dev
       # The committed file is what the 1.0.5 headers give: a later Ubuntu revision of 1.0.5 passes, another version stops here.
       - run: dpkg-query --show --showformat='${Version}\n' libpipewire-0.3-dev | grep --quiet '^1\.0\.5-'
       - run: cargo xtask pw-ffi
@@ -287,7 +298,7 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends pipewire pipewire-bin
+      - run: packaging/ci/apt-install.sh pipewire pipewire-bin
       - run: rustup toolchain install nightly-2026-11-20 --profile minimal
       - run: cargo +nightly-2026-11-20 nextest run -p pods-pw --locked --target x86_64-unknown-linux-gnu
 

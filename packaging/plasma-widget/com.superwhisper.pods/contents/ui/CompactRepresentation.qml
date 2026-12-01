@@ -4,6 +4,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
+import "PodsModel.js" as PodsModel
 
 MouseArea {
     id: compact
@@ -16,8 +17,6 @@ MouseArea {
     readonly property bool showPercent: !vertical && !inTray && compact.applet.battery.text !== ""
     readonly property bool dimmed: !compact.applet.daemonUp || !compact.applet.status.connected
     readonly property int iconSize: vertical ? width : height
-    // One wheel notch; touchpads send smaller deltas that add up to it.
-    readonly property int wheelNotch: 120
     property int wheelDelta: 0
     property bool wasExpanded: false
 
@@ -37,11 +36,10 @@ MouseArea {
         else compact.applet.expanded = !wasExpanded
     }
     onWheel: (wheel) => {
-        wheelDelta += wheel.angleDelta.y
-        const steps = Math.trunc(wheelDelta / wheelNotch)
-        if (steps === 0) return
-        wheelDelta -= steps * wheelNotch
-        compact.applet.stepAdaptive(steps)
+        const move = PodsModel.wheelSteps(wheelDelta, wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
+        wheelDelta = move.remainder
+        if (move.steps === 0) return
+        compact.applet.stepAdaptive(move.steps)
     }
 
     Accessible.role: Accessible.Button

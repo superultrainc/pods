@@ -3,6 +3,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/strict-apt-updates.sh
+source "$root/tests/strict-apt-updates.sh"
 workflow=$root/.github/workflows/ci.yml
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
 fixture=$(mktemp -d "$fixture_parent/pods-ci-filter.XXXXXX")
@@ -28,6 +30,8 @@ run_line='        run: |'
 script_indent='          '
 missing_commit=0000000000000000000000000000000000000001
 output_names=(rust pw_ffi pw_sanitize plugin packaging licenses slow home_manager)
+expected_apt_installs=5
+apt_helper=$root/packaging/ci/apt-install.sh
 
 fail() {
     printf 'ci-filter test: %s\n' "$*" >&2
@@ -90,8 +94,12 @@ expect_output() {
 }
 
 cd -- "$fixture"
+printf '%s\n' 'Testing apt-install helper calls in ci.yml'
+check_workflow_apt_helper "$workflow" "$expected_apt_installs"
+check_strict_apt_updates "$apt_helper" 1
 filter_script > filter.sh || fail "could not read the filter step from $workflow"
-grep -Fq 'git diff' filter.sh || fail "could not read the filter step from $workflow"
+grep -Fq 'git -c core.quotepath=false diff' filter.sh || fail "could not read the filter step from $workflow"
+! grep -Eq '(^|\|)tests/\*\.js(\||\))' filter.sh || fail 'filter must not keep the shadowed tests/*.js pattern'
 git init --quiet --initial-branch=main repo
 printf 'base\n' > repo/README.md
 git -C repo add README.md
@@ -111,6 +119,33 @@ for path in crates/daemon/tests/support/mod.rs crates/daemon/tests/support/audio
     [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
     expect_output slow=true
 done
+
+printf '%s\n' 'Testing ignored-test files and ci.yml that start the slow job'
+for path in .github/workflows/ci.yml crates/daemon/tests/adapter.rs crates/daemon/tests/adverts/wear.rs \
+    crates/daemon/tests/adverts/pairs.rs crates/xtask/tests/capture/analysed.rs \
+    crates/xtask/tests/opus_baseline.rs; do
+    head=$(commit_change "slow-${path//[\/.]/-}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output slow=true
+done
+
+printf '%s\n' 'Testing paths read by the plugin checks'
+for path in packaging/icons/pods-pro-symbolic.svg crates/daemon/src/daemon/tray/item.rs \
+    crates/daemon/src/daemon/tray/menu.rs crates/core/tests/fixtures/status-disconnected.json \
+    tests/model.test.js; do
+    head=$(commit_change "plugin-${path//[\/.]/-}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output plugin=true
+done
+
+printf '%s\n' 'Testing a non-ASCII path that core.quotepath would wrap in quotes'
+head=$(commit_change non-ascii-icon $'packaging/icons/caf\xc3\xa9.svg')
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for a non-ASCII path'; }
+expect_output plugin=true
+expect_output packaging=true
 
 printf '%s\n' 'Testing changes that do not start the slow job'
 head=$(commit_change daemon-source crates/daemon/src/lib.rs)
@@ -134,10 +169,33 @@ for path in .github/workflows/distros.yml tests/distros-script.sh; do
     expect_output rust=false
 done
 
+printf '%s\n' 'Testing a change to the shared strict apt update helper'
+head=$(commit_change strict-apt-updates tests/strict-apt-updates.sh)
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for tests/strict-apt-updates.sh'; }
+expect_output packaging=true
+expect_output rust=false
+
+printf '%s\n' 'Testing a change to a sourced packaging test part'
+head=$(commit_change packaging-part tests/packaging/10-archive-and-licenses.sh)
+run_filter pull_request "$base" "$head"
+[[ $status -eq 0 ]] || { cat step.log >&2; fail 'the step failed for tests/packaging/10-archive-and-licenses.sh'; }
+expect_output packaging=true
+expect_output rust=false
+
 printf '%s\n' 'Testing a change to the Omarchy recipe or its check script'
 for path in packaging/omarchy/pods/PKGBUILD packaging/omarchy/pods/.omarchy/package.json packaging/omarchy/pods/package-user-setup \
     packaging/omarchy/pods/test.sh packaging/ci/omarchy-recipe-check.sh; do
     head=$(commit_change "recipe-${path//\//-}" "$path")
+    run_filter pull_request "$base" "$head"
+    [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
+    expect_output packaging=true
+    expect_output rust=false
+done
+
+printf '%s\n' 'Testing a change to the apt install helper or its test'
+for path in packaging/ci/apt-install.sh tests/apt-install.sh; do
+    head=$(commit_change "apt-install-${path//[\/.]/-}" "$path")
     run_filter pull_request "$base" "$head"
     [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
     expect_output packaging=true

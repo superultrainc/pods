@@ -124,6 +124,7 @@ Panel {
   readonly property bool modesVisible: pods.hasAirPods && modes.length > 0
   readonly property bool caVisible: pods.hasAirPods && pods.supportsConversationalAwareness
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
+  readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)
 
   // The daemon names the family, so the mark is the shape of the device actually connected.
@@ -152,8 +153,10 @@ Panel {
     }
     if (caVisible) rows.push("ca")
     if (oneBudVisible) rows.push("onebud")
-    rows.push("ear")
-    if (earExpanded) for (let j = 0; j < earChoices.length; j++) rows.push("ear:" + j)
+    if (earVisible) {
+      rows.push("ear")
+      if (earExpanded) for (let j = 0; j < earChoices.length; j++) rows.push("ear:" + j)
+    }
     return rows
   }
 
@@ -362,7 +365,7 @@ Panel {
       else if (key === "a") pods.setNoiseMode(Model.NOISE_ADAPTIVE)
       else if (key === "c" && pods.supportsConversationalAwareness) pods.setConversationalAwareness(!pods.conversationalAwareness)
       else if (key === "b" && pods.supportsOneBudANC) pods.setOneBudANC(!pods.oneBudANC)
-      else if (key === "e") pods.cycleEarDetection()
+      else if (key === "e" && root.earVisible) pods.cycleEarDetection()
     }
 
     Flickable {
@@ -475,7 +478,7 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || pods.hasAirPods)
+          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.earVisible)
         }
 
         Column {
@@ -556,11 +559,11 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasAirPods && (root.modesVisible || root.caVisible || root.oneBudVisible)
+          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible)
         }
 
         Column {
-          visible: pods.hasAirPods
+          visible: root.earVisible
           width: parent.width
           spacing: Style.spacing.md
 

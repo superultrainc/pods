@@ -47,9 +47,6 @@ if ((purge)); then
     resolved=$(realpath -m -- "$state")
     [[ $resolved == "$home_real"/?* ]] || fail "refusing to purge state outside HOME: $state"
     if [[ -L $state ]]; then
-        state_parent=$(realpath -m -- "$(dirname -- "$state")")
-        [[ $state_parent == "$home_real" || $state_parent == "$home_real"/?* ]] ||
-            fail "refusing to remove state link outside HOME: $state"
         fail "refusing to purge through a state link: $state"
     fi
     [[ ! -e $state || -d $state ]] || fail "refusing to purge a state path that is not a directory: $state"
