@@ -202,7 +202,7 @@ impl Policy {
     /// `state` is the state after the step the fact comes from; `now` is on the link machine's clock.
     #[must_use]
     pub fn step(&mut self, state: &State, fact: Fact, now: Duration) -> Vec<Effect> {
-        self.card.step(&fact, now);
+        self.card.step(&fact, state.audio_server, now);
         let mic = self.step_mic(state, &fact, now);
         let ducking = self.ducking.step_at(state, &fact, now);
         let monitor = if let Fact::Link(signal) = &fact {
