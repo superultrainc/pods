@@ -40,8 +40,9 @@ fail() {
 
 # Sample lines are '  publish:', '    if: ...', '      - uses: actions/checkout@...', '      - id: main-ancestry', and 'PODS_MINISIGN_KEY'.
 check_publish_structure() {
-    local line line_no=0 in_publish=false in_checkout=false
+    local line line_no=0 in_publish=false in_checkout=false in_ancestry=false
     local publish_if_found=false checkout_line=0 checkout_full_history=false ancestry_line=0 key_line=0
+    local forbidden_ancestry_key="^${step_indent}(continue-on-error|if)[[:blank:]]*:"
     while IFS= read -r line || [[ -n $line ]]; do
         line_no=$((line_no + 1))
         if [[ $line == "$job_line" ]]; then
@@ -51,6 +52,7 @@ check_publish_structure() {
         if [[ $in_publish == true && $line == "$job_indent"[![:space:]]* ]]; then
             in_publish=false
             in_checkout=false
+            in_ancestry=false
         fi
         [[ $in_publish == true ]] || continue
         if [[ $line == "$expected_publish_if" ]]; then
@@ -58,14 +60,18 @@ check_publish_structure() {
         fi
         if [[ $line == "$step_prefix"* ]]; then
             in_checkout=false
+            in_ancestry=false
             if [[ $line == "$checkout_prefix"* && $checkout_line -eq 0 ]]; then
                 checkout_line=$line_no
                 in_checkout=true
             elif [[ $line == "$step_line" && $ancestry_line -eq 0 ]]; then
                 ancestry_line=$line_no
+                in_ancestry=true
             fi
         elif [[ $in_checkout == true && $line == "$full_history_line" ]]; then
             checkout_full_history=true
+        elif [[ $in_ancestry == true && $line =~ $forbidden_ancestry_key ]]; then
+            fail "main-ancestry step (line $line_no) must not set ${BASH_REMATCH[1]}: $line"
         fi
         if [[ $line == *PODS_MINISIGN_KEY* && $key_line -eq 0 ]]; then
             key_line=$line_no
