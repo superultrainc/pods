@@ -569,4 +569,10 @@ Deno.test("PodRow.qml paints every Text with a text-contrast ink", () => {
   if (!source.includes("podRow.low ? podRow.colors.lowBattery : podRow.colors.meterFill")) {
     throw new Error("PodRow.qml meter bar no longer uses graphic ink lowBattery")
   }
+  const panel = Deno.readTextFileSync(new URL("../Panel.qml", import.meta.url))
+  // Sample input: "    lowBatteryText: urgent," and "  readonly property color urgent: inkColor(inks.error)".
+  if (!/^\s*lowBatteryText: urgent,$/m.test(panel)) throw new Error("Panel.qml lowBatteryText is not the text ink urgent")
+  if (!/^\s*readonly property color urgent: inkColor\(inks\.error\)$/m.test(panel)) {
+    throw new Error("Panel.qml urgent is not inks.error, the 4.5:1 text ink")
+  }
 })
