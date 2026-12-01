@@ -292,7 +292,10 @@ fn a_one_quantum_shared_gap_is_a_rig_miss_only_when_both_recorders_lacked_a_cycl
         } else {
             is_daemon_fault(&result)
         };
-        assert!(class, "capture {capture:?}, witness {witness:?}: {result:?}");
+        assert!(
+            class,
+            "capture {capture:?}, witness {witness:?}: {result:?}"
+        );
     }
 }
 
