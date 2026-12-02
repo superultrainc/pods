@@ -6,7 +6,8 @@ PartOf=graphical-session.target
 [Service]
 Type=oneshot
 ExecStart=/usr/share/pods/setup-user
-# Configured waits total 94 s: 150 x 0.2 s placement + 2 x 2 s BlueZ + 50 x (1 s reply + 0.2 s) health.
+# Waits budget 71 s (<= 120 s): 7 s legacy disable, 35 s placement including rescan,
+# 4 s BlueZ and 25 s daemon health (~1.5 s per pods status attempt).
 TimeoutStartSec=120
 
 [Install]
