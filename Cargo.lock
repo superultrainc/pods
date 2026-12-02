@@ -445,6 +445,7 @@ dependencies = [
 name = "pods-fake"
 version = "0.0.0"
 dependencies = [
+ "mio",
  "pods-mic",
  "pods-samples",
  "pods-sys",
