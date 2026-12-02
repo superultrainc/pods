@@ -333,19 +333,10 @@ jobs:
           persist-credentials: false
       - name: Start the shipped user unit with and without userns restriction
         run: |
-          sysctl_path=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          for expected in 1 0; do
-            if ! sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$expected"; then
-              printf 'user-unit-start: failed to set %s=%s\n' "$sysctl_path" "$expected" >&2
-              exit 1
-            fi
-            actual=$(cat "$sysctl_path" 2>/dev/null || printf 'absent')
-            if [ "$actual" != "$expected" ]; then
-              printf 'user-unit-start: expected %s=%s after sysctl -w, read %s\n' "$sysctl_path" "$expected" "$actual" >&2
-              exit 1
-            fi
-            packaging/ci/user-unit-start.sh packaging/systemd/podsd.service
-          done
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          packaging/ci/user-unit-start.sh packaging/systemd/podsd.service restricted
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          packaging/ci/user-unit-start.sh packaging/systemd/podsd.service unrestricted
 
   ci-ok:
     if: always()
