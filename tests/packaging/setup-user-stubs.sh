@@ -3,6 +3,9 @@ real_id=$(command -v id)
 real_ln=$(command -v ln)
 real_flock=$(command -v flock)
 real_timeout=$(command -v timeout)
+# The hung stubs below need a sleep that waits, unlike the stub sleep setup-user calls.
+export TEST_REAL_SLEEP
+TEST_REAL_SLEEP=$(command -v sleep)
 
 cat > stubs/systemctl <<'STUB'
 #!/bin/sh
@@ -72,6 +75,10 @@ STUB
 cat > stubs/pods <<'STUB'
 #!/bin/sh
 printf '%s\n' "pods $*" >> "$TEST_COMMANDS"
+if [ -n "${PODS_TEST_SLOW_DEAD:-}" ]; then
+    "$TEST_REAL_SLEEP" 1
+    exit 1
+fi
 if [ "$1" != status ] || [ -n "${PODS_TEST_DEAD:-}" ] || [ ! -f "$XDG_RUNTIME_DIR/units/podsd.service.active" ]; then
     exit 1
 fi
@@ -85,13 +92,18 @@ STUB
 cat > stubs/omarchy <<'STUB'
 #!/bin/sh
 printf '%s\n' "omarchy $*" >> "$TEST_COMMANDS"
-[ -z "${PODS_TEST_SHELL_TIMEOUT:-}" ] || exit 124
+# Hangs past every timeout and ignores SIGTERM, so only the kill after the grace period ends it.
+if [ -n "${PODS_TEST_SHELL_HANG:-}" ]; then
+    trap '' TERM
+    exec "$TEST_REAL_SLEEP" 60
+fi
 [ -z "${PODS_TEST_SHELL_AWAY:-}" ]
 STUB
 cat > stubs/omarchy-shell <<'STUB'
 #!/bin/sh
 printf '%s\n' "omarchy-shell $*" >> "$TEST_COMMANDS"
-[ -z "${PODS_TEST_SHELL_TIMEOUT:-}" ] || exit 124
+# Hangs past every timeout, as a shell that stopped answering IPC does.
+[ -z "${PODS_TEST_SHELL_HANG:-}" ] || exec "$TEST_REAL_SLEEP" 60
 [ -z "${PODS_TEST_SHELL_AWAY:-}" ] || exit 1
 if [ "$*" = 'shell putBarWidget superwhisper.pods {}' ]; then
     # The first answer is that of a shell still scanning its plugins.

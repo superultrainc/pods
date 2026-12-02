@@ -43,7 +43,7 @@ new_home() {
     export TEST_COMMANDS="$case_dir/commands.log"
     : > "$TEST_COMMANDS"
     unset PODS_TEST_DEAD PODS_TEST_SHELL_AWAY PODS_TEST_MONITOR PODS_TEST_ROOT PODS_TEST_RELOAD_FAIL PODS_TEST_STOP_FAIL \
-        PODS_TEST_STOP_AFTER_LINK PODS_TEST_LOCK_FAIL PODS_TEST_NO_BLUEZ PODS_TEST_SHELL_TIMEOUT
+        PODS_TEST_STOP_AFTER_LINK PODS_TEST_LOCK_FAIL PODS_TEST_NO_BLUEZ PODS_TEST_SHELL_HANG PODS_TEST_SLOW_DEAD
     units="$XDG_RUNTIME_DIR/units"
     omarchy_dir="$HOME/.config/omarchy"
     plugin_link="$omarchy_dir/plugins/superwhisper.pods"
@@ -283,16 +283,23 @@ show_state 'after, shell back'
 [[ $(calls 'systemctl --user restart podsd.service') == 0 ]]
 second_run_changes_nothing
 
-printf '%s\n' 'Case: Omarchy commands time out and widget placement is deferred'
-new_home shell-timeout
+printf '%s\n' 'Case: hung Omarchy commands and a slow dead daemon end inside the unit budget'
+new_home shell-hang
 mkdir -p -- "$legacy_link"
-export PODS_TEST_SHELL_TIMEOUT=1
-run_setup
+export PODS_TEST_SHELL_HANG=1 PODS_TEST_SLOW_DEAD=1
+# pods-setup.service budgets 71 s of waits, so a run past this bound has lost a timeout or a deadline.
+run_bound_s=75
+if "$real_timeout" "$run_bound_s" "$setup_user" > "$fixture/result.log" 2>&1; then status=0; else status=$?; fi
+[[ $status == 1 ]]
+grep -Fq 'podsd.service did not answer' "$fixture/result.log"
 grep -Fq 'could not disable io.github.thisisgm.omapods' "$fixture/result.log"
 grep -Fq 'the Omarchy shell did not rescan its plugins' "$fixture/result.log"
 grep -Fq 'the bar widget will be placed the next time setup-user runs' "$fixture/result.log"
 [[ ! -e $legacy_link && -f $pending && -f $units/podsd.service.active ]]
-[[ $(calls 'pods status') == 1 ]]
+# Every attempt lasts at least 5 s or 1 s, so the 35 s and 25 s budgets stop far short of the 150 and 50 tries.
+placements=$(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}')
+health_checks=$(calls 'pods status')
+((placements >= 1 && placements <= 6 && health_checks >= 1 && health_checks <= 25))
 for command in 'omarchy plugin disable io.github.thisisgm.omapods' 'omarchy-shell -q shell rescanPlugins' \
     'omarchy-shell shell putBarWidget superwhisper.pods {}'; do
     attempts=$(calls "$command")
