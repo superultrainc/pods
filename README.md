@@ -36,8 +36,9 @@ curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/instal
 One command, on x86-64 or ARM64. The installer covers Arch, Debian, Ubuntu,
 Fedora, openSUSE and the distros built on them
 ([which releases](#your-distro)). NixOS has a flake. Pods runs as a hardened
-systemd user service under your account. Filesystem sandboxing requires a host
-that lets systemd set up mounts in an unprivileged user namespace.
+systemd user service, not as root. On a host that stops systemd from setting up
+mounts in an unprivileged user namespace, as Ubuntu 24.04 does by default, the
+service still starts but without its filesystem sandboxing.
 
 ## What you get
 
