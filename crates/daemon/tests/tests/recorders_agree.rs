@@ -528,6 +528,7 @@ fn one_quantum_gaps_in_different_words_or_numbers_are_a_daemon_fault() {
     let both = hole(first.clone(), second_at, 170);
     let cases = [
         ("in different words", &first, &second),
+        ("in different words, swapped", &second, &first),
         ("one more in the capture", &both, &first),
         ("one more in the witness", &first, &both),
     ];
@@ -633,4 +634,63 @@ fn a_word_placed_over_ten_ms_off_at_either_end_is_a_rig_miss() {
         };
         assert!(class, "hole of {length} at {at}: {detail:?}");
     }
+}
+
+/// The two words and one more whole word the daemon let through after the last, as its node gave them.
+fn with_burst() -> Vec<i16> {
+    [heard(), mark(WORD), vec![0; TAIL]].concat()
+}
+
+#[test]
+fn a_whole_word_both_recorders_heard_after_the_last_is_a_daemon_fault() {
+    let burst = with_burst();
+    let result = judged(&burst, GraphDelivery::FULL, Counts::default(), "");
+    let leading = "both recorders failed: capture: expected 2 marks, detected 3";
+    assert!(
+        matches!(&result, Err(CaptureError::DaemonFault(detail)) if detail.starts_with(leading)),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_whole_word_one_recorder_heard_after_the_last_is_a_rig_miss() {
+    let burst = with_burst();
+    let quiet = hole(burst.clone(), heard().len(), WORD);
+    let result = judged_apart(&burst, &quiet);
+    assert!(
+        is_rig_miss(&result, "only capture failed: expected 2 marks, detected 3"),
+        "capture only: {result:?}"
+    );
+    let result = judged_apart(&quiet, &burst);
+    assert!(
+        is_rig_miss(&result, "only witness failed: expected 2 marks, detected 3"),
+        "witness only: {result:?}"
+    );
+}
+
+#[test]
+fn the_evidence_keeps_the_mark_at_the_stop_of_a_recorder_two_marks_ahead() {
+    // Beside a recorder that heard nothing, the other stops 160 samples into its last mark, which starts 9,000 after its first.
+    const AT_STOP: usize = 10_160;
+    const MARKS: &str = "[0..960, 9000..9160]";
+    let heard = heard();
+    let silent = vec![0_i16; heard.len()];
+    let capture_ahead = recorders_disagree(&heard[..AT_STOP], &silent);
+    let listed = format!("the capture heard marks at {MARKS} ");
+    assert!(
+        is_timing_miss(capture_ahead.as_deref())
+            && capture_ahead
+                .as_deref()
+                .is_some_and(|detail| detail.contains(&listed)),
+        "capture ahead: {capture_ahead:?}"
+    );
+    let witness_ahead = recorders_disagree(&silent, &heard[..AT_STOP]);
+    let listed = format!("the witness at {MARKS}");
+    assert!(
+        is_timing_miss(witness_ahead.as_deref())
+            && witness_ahead
+                .as_deref()
+                .is_some_and(|detail| detail.ends_with(&listed)),
+        "witness ahead: {witness_ahead:?}"
+    );
 }
