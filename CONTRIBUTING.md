@@ -56,10 +56,11 @@ runs the tests marked
 ignored in the `pods` and `xtask` packages. The `pw-ffi` job checks that the
 generated PipeWire bindings match the headers. The `sanitize` job runs the
 `pods-pw` tests under the address sanitizer. The `home-manager` job evaluates the
-Home Manager module with each pair of its two desktop options. The `user-unit` job
-starts a program under the hardening lines of the shipped user unit with a real
-per-user systemd manager, once on a host that denies capabilities in unprivileged
-user namespaces and once on one that does not. On a pull request, each of the
+Home Manager module with each pair of its two desktop options. The `user-unit`
+job installs the daemon from source and starts the shipped user unit with a real
+per-user systemd manager, checking that the client receives a status reply, once
+on a host that denies capabilities in unprivileged user namespaces and once on
+one that does not. On a pull request, each of the
 nine runs only when the change touches a path on its list, and the `run-slow`
 label also starts `slow`. Every other event runs all nine. The lists
 are in the `changes` job of `.github/workflows/ci.yml`.
