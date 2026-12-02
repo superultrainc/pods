@@ -9,6 +9,8 @@ mod support;
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use pods_core::policy::mic::{STOP_OWED_PLAYING_LINE, STOP_QUIET_LINE};
     use pods_pwrig::{Recorder, Server, node_names};
     use pods_samples::MODEL_NUMBER;
@@ -50,6 +52,14 @@ mod tests {
                 .iter()
                 .any(|name| name == KEEPALIVE)
         );
+    }
+
+    // An uplink keepalive appears within the slack of recording, so a DoAP absence is watched that long.
+    fn stays_absent(server: &Server) {
+        let started = Instant::now();
+        while started.elapsed() < REAL_TIME_SLACK {
+            absent(server);
+        }
     }
 
     fn props(server: &Server) -> Value {
@@ -96,6 +106,7 @@ mod tests {
         }
 
         move_sink(&rig, &audio, &device, SinkState::Running);
+        drop(props(&server));
         drop(recorder.finish());
         wait_mic(&rig, "live");
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
@@ -151,7 +162,7 @@ mod tests {
         fixture.list(CAPTURE);
         let recorder = fixture.capture();
         fixture.streaming(1);
-        absent(&fixture.server);
+        stays_absent(&fixture.server);
         drop(recorder.finish());
         fixture.finish();
     }
@@ -176,6 +187,7 @@ mod tests {
         let recorder = call(&rig, &server);
         drop(props(&server));
         move_sink(&rig, &audio, &device, SinkState::Running);
+        drop(props(&server));
         set(rig.session(), "microphone", "off");
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
         rig.wait_logged(STOP_OWED_PLAYING_LINE);
@@ -194,6 +206,7 @@ mod tests {
         let recorder = call(&rig, &server);
         drop(props(&server));
         move_sink(&rig, &audio, &device, SinkState::Running);
+        drop(props(&server));
         rig.term();
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
         rig.wait_logged(STOP_OWED_PLAYING_LINE);

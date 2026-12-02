@@ -7,7 +7,6 @@ impl Mic {
         if self.node.recording()
             && self.route == Some(Route::Uplink)
             && matches!(self.phase, Phase::Starting { .. } | Phase::Running(..))
-            && !self.node.blocked()
         {
             self.node.sink_index
         } else {

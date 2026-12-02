@@ -195,7 +195,7 @@ impl<'server> Recorder<'server> {
     #[must_use]
     pub fn finish_float(mut self) -> Vec<u8> {
         assert!(self.raw_float, "use finish for a PCM recorder");
-        self.finish_bytes(recording_limit().saturating_mul(2))
+        self.finish_bytes(float_limit())
     }
 
     fn finish_bytes(&mut self, limit: u64) -> Vec<u8> {
@@ -210,6 +210,14 @@ impl<'server> Recorder<'server> {
         read_at_most(&self.file, limit)
             .unwrap_or_else(|reason| panic!("{}: {reason}", self.file.display()))
     }
+}
+
+/// The most `finish_float` reads: the longest recording at the history rate in float samples.
+fn float_limit() -> u64 {
+    LONGEST_RECORDING
+        .as_secs()
+        .saturating_mul(u64::from(HISTORY.1))
+        .saturating_mul(FLOAT_SAMPLE_BYTES)
 }
 
 /// The most `finish` reads: the longest recording at the history rate, plus the header.

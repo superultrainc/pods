@@ -538,7 +538,17 @@ mod tests {
         assert_eq!(events.try_recv(), Err(mpsc::TryRecvError::Empty));
 
         source.set_keepalive(Some(serial)).unwrap();
-        server.wait_node(KEEPALIVE, WITHIN);
+        let held = server.wait_node(KEEPALIVE, WITHIN);
+        assert_eq!(held["info"]["props"]["target.object"], serial);
+        let other = server.wait_node(mic.node(), WITHIN)["info"]["props"]["object.serial"].clone();
+        let other_serial = u32::try_from(other.as_u64().unwrap()).unwrap();
+        source.set_keepalive(Some(other_serial)).unwrap();
+        let moved = server.wait_node(KEEPALIVE, WITHIN);
+        assert_eq!(moved["info"]["props"]["target.object"], other);
+        assert_ne!(
+            moved["info"]["props"]["object.serial"],
+            held["info"]["props"]["object.serial"]
+        );
         drop(source);
         server.wait_no_node(KEEPALIVE, WITHIN);
         server.wait_no_node(NAME, WITHIN);

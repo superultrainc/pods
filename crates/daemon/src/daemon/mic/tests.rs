@@ -223,15 +223,16 @@ fn a_retry_wakes_after_the_audio_adapter_ends() {
         .unwrap();
     let (_requests_in, mut requests) = watch::channel(Request::CLOSE);
     let (card_ids, mut cards) = watch::channel(None);
-    let (_keepalive, mut keepalives) = watch::channel(None);
+    let (keepalive, mut keepalives) = watch::channel(None);
     drop(card_ids);
+    drop(keepalive);
     let (_wake, mut wakes) = mpsc::channel(1);
     let turn = runtime.block_on(async {
         let [first, ..] = AUDIO_RETRY_MS;
         let retry_at = Instant::now()
             .checked_add(Duration::from_millis(first))
             .unwrap();
-        // The retry wakes the same pending turn after the card watch has closed.
+        // The retry wakes the same pending turn after the card and keepalive watches have closed.
         next(
             &mut requests,
             &mut wakes,
