@@ -134,7 +134,6 @@ impl Fixture {
     }
 }
 
-/// Spawns both recorders, prepares their ports and links both back to back.
 pub(crate) fn judged_capture<'server>(
     rig: &Rig,
     server: &'server Server,
@@ -148,7 +147,6 @@ pub(crate) fn judged_capture<'server>(
     JudgedCapture::new(capture, witness, min_quantum)
 }
 
-/// Spawns the witness, prepares both nodes' ports and links an existing capture alongside it.
 pub(crate) fn relink_judged_capture<'server>(
     rig: &Rig,
     server: &'server Server,

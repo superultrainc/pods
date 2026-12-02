@@ -23,11 +23,9 @@ const HALF_WINDOW: usize = 20;
 const CYCLE: usize = 320;
 /// Far over the mark floor, which is about 1,300 at the fake's level.
 const MARK_AMPLITUDE: f64 = 8_000.0;
-/// Where a hole starts inside the first word.
 const SPLIT_OFFSET: usize = 300;
-/// Where the second word starts.
 const SECOND_WORD: usize = LEAD.saturating_add(WORD).saturating_add(BETWEEN);
-/// Both recorders 5 % short of wall time, past the 4.5 % the reader can catch up.
+/// Both recorders 5 % short of wall time, more than the reader can catch up.
 const STARVED: GraphDelivery = GraphDelivery {
     capture: (950, 1_000),
     witness: (950, 1_000),
@@ -140,18 +138,15 @@ fn a_cycle_the_capture_lost_is_a_rig_miss() {
 
 type Judged = Result<Vec<std::ops::Range<usize>>, CaptureError>;
 
-/// The two words with `length` samples zeroed from `at`, as both recorders heard them.
 fn holed(at: usize, length: usize) -> Vec<i16> {
     hole(heard(), at, length)
 }
 
-/// `samples` with `length` samples zeroed from `at`.
 fn hole(mut samples: Vec<i16>, at: usize, length: usize) -> Vec<i16> {
     samples[at..at.saturating_add(length)].fill(0);
     samples
 }
 
-/// The judgement of `samples` and the same hearing on the witness's grid.
 fn judged(samples: &[i16], delivery: GraphDelivery, counts: Counts, log: &str) -> Judged {
     judge_capture(
         samples,
@@ -163,12 +158,10 @@ fn judged(samples: &[i16], delivery: GraphDelivery, counts: Counts, log: &str) -
     )
 }
 
-/// The judgement of what the capture heard and what the witness heard, the witness on its own grid.
 fn judged_apart(capture: &[i16], witness: &[i16]) -> Judged {
     judged_apart_on(capture, witness, GraphDelivery::FULL)
 }
 
-/// The judgement of two hearings on a graph that delivered `delivery`, the witness on its own grid.
 fn judged_apart_on(capture: &[i16], witness: &[i16], delivery: GraphDelivery) -> Judged {
     judge_capture(
         capture,
@@ -634,7 +627,6 @@ fn a_word_placed_over_ten_ms_off_at_either_end_is_a_rig_miss() {
     }
 }
 
-/// The two words and one more whole word the daemon let through after the last, as its node gave them.
 fn with_burst() -> Vec<i16> {
     [heard(), mark(WORD), vec![0; TAIL]].concat()
 }

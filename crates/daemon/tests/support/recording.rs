@@ -319,7 +319,7 @@ impl GraphDelivery {
         ratio(self.capture).min(ratio(self.witness))
     }
 
-    /// The frames both recorders lacked against wall time; a cycle the graph lost shows as at least one quantum of them.
+    /// A cycle the graph lost shows here as at least one quantum.
     pub(crate) fn missing(self) -> usize {
         let missing = |(delivered, expected): (usize, usize)| expected.saturating_sub(delivered);
         missing(self.capture).min(missing(self.witness))
@@ -394,7 +394,6 @@ impl<'server> JudgedCapture<'server> {
         self.paused = self.paused.saturating_add(span);
     }
 
-    /// Counts the same additional span on each file before either recorder stops.
     pub(crate) fn wait_more(&self, span: Duration) {
         let recorders = [&self.capture, &self.witness];
         let targets = recorders.map(|recorder| {

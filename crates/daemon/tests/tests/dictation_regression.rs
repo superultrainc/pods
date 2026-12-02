@@ -20,7 +20,6 @@ fn mode_set_at(fixture: &Fixture) -> Instant {
     })
 }
 
-/// Sleeps until `at` after `mode`, or reports that the test thread missed its step.
 fn pause_until(mode: Instant, at: Duration) -> Result<(), String> {
     const SCHEDULE_SLACK: Duration = Duration::from_millis(5);
     pause(at.saturating_sub(mode.elapsed()));
