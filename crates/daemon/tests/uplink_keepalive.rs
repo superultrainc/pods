@@ -54,11 +54,16 @@ mod tests {
         );
     }
 
-    // An uplink keepalive appears within the slack of recording, so a DoAP absence is watched that long.
-    fn stays_absent(server: &Server) {
+    // The keepalive comes and goes within the slack of a change, so a hold is watched that long.
+    fn stays(server: &Server, present: bool) {
         let started = Instant::now();
         while started.elapsed() < REAL_TIME_SLACK {
-            absent(server);
+            let names = node_names(&server.dump());
+            assert_eq!(
+                names.iter().any(|name| name == KEEPALIVE),
+                present,
+                "{names:?}"
+            );
         }
     }
 
@@ -106,7 +111,7 @@ mod tests {
         }
 
         move_sink(&rig, &audio, &device, SinkState::Running);
-        drop(props(&server));
+        stays(&server, true);
         drop(recorder.finish());
         wait_mic(&rig, "live");
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
@@ -162,7 +167,7 @@ mod tests {
         fixture.list(CAPTURE);
         let recorder = fixture.capture();
         fixture.streaming(1);
-        stays_absent(&fixture.server);
+        stays(&fixture.server, false);
         drop(recorder.finish());
         fixture.finish();
     }
@@ -187,7 +192,7 @@ mod tests {
         let recorder = call(&rig, &server);
         drop(props(&server));
         move_sink(&rig, &audio, &device, SinkState::Running);
-        drop(props(&server));
+        stays(&server, true);
         set(rig.session(), "microphone", "off");
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
         rig.wait_logged(STOP_OWED_PLAYING_LINE);
@@ -206,7 +211,7 @@ mod tests {
         let recorder = call(&rig, &server);
         drop(props(&server));
         move_sink(&rig, &audio, &device, SinkState::Running);
-        drop(props(&server));
+        stays(&server, true);
         rig.term();
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
         rig.wait_logged(STOP_OWED_PLAYING_LINE);
