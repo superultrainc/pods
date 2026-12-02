@@ -159,8 +159,20 @@ fn judged(samples: &[i16], delivery: GraphDelivery, counts: Counts, log: &str) -
     )
 }
 
+/// The judgement of what the capture heard and what the witness heard, the witness on its own grid.
+fn judged_apart(capture: &[i16], witness: &[i16]) -> Judged {
+    judge_capture(
+        capture,
+        &witnessed(witness),
+        &[span_of(WORD); 2],
+        GraphDelivery::FULL,
+        Counts::default(),
+        "",
+    )
+}
+
 fn is_rig_miss(result: &Judged, class: &str) -> bool {
-    matches!(result, Err(CaptureError::RigMiss(detail)) if detail.contains(class))
+    matches!(result, Err(CaptureError::RigMiss(detail)) if detail.starts_with(class))
 }
 
 fn is_daemon_fault(result: &Judged) -> bool {
@@ -230,6 +242,12 @@ fn the_starvation_bound_is_the_catch_up_rate_on_both_recorders() {
     assert!(is_rig_miss(&result, "graph starved"), "4.6 %: {result:?}");
     let result = judged(&intact, one_starved, Counts::default(), "");
     assert!(result.is_ok(), "only the capture short: {result:?}");
+    let witness_starved = GraphDelivery {
+        witness: (900, 1_000),
+        ..GraphDelivery::FULL
+    };
+    let result = judged(&intact, witness_starved, Counts::default(), "");
+    assert!(result.is_ok(), "only the witness short: {result:?}");
 }
 
 #[test]
@@ -344,4 +362,72 @@ fn on_the_server_quantum_only_a_2048_frame_hole_is_a_rig_miss() {
         is_rig_miss(&result, "one-quantum shared graph gap"),
         "683 samples: {result:?}"
     );
+}
+
+#[test]
+fn a_word_only_the_capture_lost_part_of_is_a_rig_miss() {
+    let cut = holed(LEAD.saturating_add(WORD).saturating_sub(CYCLE), CYCLE);
+    let result = judged_apart(&cut, &heard());
+    assert!(is_rig_miss(&result, "only capture failed"), "{result:?}");
+}
+
+#[test]
+fn a_word_only_the_witness_lost_is_a_rig_miss() {
+    let silent = holed(LEAD.saturating_add(WORD).saturating_add(BETWEEN), WORD);
+    let result = judged_apart(&heard(), &silent);
+    assert!(is_rig_miss(&result, "only witness failed"), "{result:?}");
+}
+
+#[test]
+fn whole_marks_the_recorders_heard_apart_are_a_rig_miss() {
+    let lost = words(BETWEEN.saturating_sub(CYCLE));
+    let result = judged_apart(&lost, &heard());
+    assert!(
+        is_rig_miss(&result, "the rig missed its timing"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_clean_first_attempt_runs_once() {
+    let heard = heard();
+    let mut runs = 0_u32;
+    retry_rig_miss(|| {
+        runs = runs.saturating_add(1);
+        judged(&heard, GraphDelivery::FULL, Counts::default(), "").err()
+    });
+    assert_eq!(runs, 1);
+}
+
+#[test]
+fn a_rig_miss_then_a_clean_attempt_passes_on_the_second() {
+    let heard = heard();
+    let mut runs = 0_u32;
+    retry_rig_miss(|| {
+        runs = runs.saturating_add(1);
+        let delivery = if runs == 1 {
+            STARVED
+        } else {
+            GraphDelivery::FULL
+        };
+        judged(&heard, delivery, Counts::default(), "").err()
+    });
+    assert_eq!(runs, 2);
+}
+
+#[test]
+#[should_panic(expected = "attempt 2: both recorders failed")]
+fn a_rig_miss_then_a_daemon_fault_fails_on_the_second_attempt() {
+    let heard = heard();
+    let cut = holed(LEAD.saturating_add(WORD).saturating_sub(CYCLE), CYCLE);
+    let mut runs = 0_u32;
+    retry_rig_miss(|| {
+        runs = runs.saturating_add(1);
+        let (samples, delivery) = if runs == 1 {
+            (&heard, STARVED)
+        } else {
+            (&cut, LOST_A_CYCLE)
+        };
+        judged(samples, delivery, Counts::default(), "").err()
+    });
 }
