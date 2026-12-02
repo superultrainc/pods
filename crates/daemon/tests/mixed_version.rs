@@ -22,7 +22,7 @@ mod tests {
 
     use super::support::advert::{NO_CASE_PAYLOAD, NO_NIBBLE, PRIMARY_LEVEL, nibble_header, ours};
     use super::support::rig::Rig;
-    use super::support::settings::set;
+    use super::support::settings::{set, wait_settings};
     use super::support::{DIR_MODE, FILE_MODE, Session, binary, run_to_end, wait_for};
 
     const SETTINGS: &[u8] = concat!(
@@ -113,6 +113,17 @@ mod tests {
             fs::read(&keys).unwrap() == KEYS,
             "startup changed keys.json"
         );
+
+        // A save renders the loaded preferences, so the v1.0.0 mic_models list must survive it.
+        set(rig.session(), "ear_detection", "one");
+        let saved = wait_settings(rig.session(), "ear_detection", "one");
+        assert_eq!(
+            saved["mic_models"],
+            json!(["A3063"]),
+            "v1.0.0 settings.json"
+        );
+        assert_eq!(saved["notifications"], false, "v1.0.0 settings.json");
+        assert_eq!(saved["microphone"], "always", "v1.0.0 settings.json");
 
         let log = rig.daemon().log();
         let warnings: Vec<_> = log
