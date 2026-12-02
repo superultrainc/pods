@@ -13,8 +13,8 @@
   dictation (#52). Wait for current audio card information before asking for
   audio after reconnecting (#47).
 - Queue listening control changes and show refusals in GNOME Shell and Plasma
-  (#38). Keep pending Adaptive level changes through status refreshes and
-  move the Plasma slider in 5% steps per wheel notch (#51, #72).
+  (#38). In Plasma, keep pending Adaptive level changes through status
+  refreshes and move the slider in 5% steps per wheel notch (#51, #72).
 - Hide Ear detection in Omarchy when the AirPods model is unknown (#61).
   Improve contrast for low-battery percentages and show repeated refusals
   from the bar widget (#57, #56).
