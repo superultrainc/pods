@@ -222,7 +222,7 @@ done
 
 printf '%s\n' 'Testing a change to the user-unit helper or its test starts packaging without rust'
 for path in packaging/ci/user-unit-start.sh tests/user-unit-start.sh; do
-    head=$(commit_change "user-unit-pkg-${path//[\/.]/-}" "$path")
+    head=$(commit_change "user-unit-packaging-${path//[\/.]/-}" "$path")
     run_filter pull_request "$base" "$head"
     [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
     expect_output packaging=true

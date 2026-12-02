@@ -95,7 +95,7 @@ done
 
 # Runs the helper with stubbed tools; sets $status and populates step.out, step.err, commands.log and args.log.
 run_helper() {
-    local gh_actions=$1 version_status=$2 user_state=$3 user_status=$4 run_status=$5 run_stderr=$6
+    local github_actions=$1 version_status=$2 user_state=$3 user_status=$4 run_status=$5 run_stderr=$6
     shift 6
     : > step.out
     : > step.err
@@ -113,10 +113,10 @@ run_helper() {
         STUB_RUN_STATUS="$run_status"
         STUB_RUN_STDERR="$run_stderr"
     )
-    if [[ $gh_actions == __UNSET__ ]]; then
+    if [[ $github_actions == __UNSET__ ]]; then
         env_args=(-u GITHUB_ACTIONS "${env_args[@]}")
     else
-        env_args+=(GITHUB_ACTIONS="$gh_actions")
+        env_args+=(GITHUB_ACTIONS="$github_actions")
     fi
     env "${env_args[@]}" bash "$helper" "$@" > step.out 2> step.err || status=$?
 }
@@ -231,8 +231,8 @@ grep -Fxq "ReadWritePaths=$runtime_dir" args.log || fail '%t was not replaced by
 ! grep -Eq '^#' args.log || fail 'comment line leaked into systemd-run arguments'
 
 printf '%s\n' 'Testing a failing systemd-run (exit 218/CAPABILITIES)'
-cap_msg=$'Finished with result: exit-code\nMain processes terminated with: code=exited/status=218/CAPABILITIES'
-run_helper true 0 active 0 "$capabilities_exit" "$cap_msg" "$shipped_unit"
+capabilities_output=$'Finished with result: exit-code\nMain processes terminated with: code=exited/status=218/CAPABILITIES'
+run_helper true 0 active 0 "$capabilities_exit" "$capabilities_output" "$shipped_unit"
 ((status == capabilities_exit)) || fail "expected exit $capabilities_exit from failing systemd-run, got $status"
 grep -Fq 'status=218/CAPABILITIES' step.err || fail 'systemd-run output was swallowed'
 grep -Fq "user-unit-start: $shipped_unit failed to start (exit $capabilities_exit)" step.err || fail 'missing failure summary naming script, unit file and exit status'
