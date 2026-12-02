@@ -219,19 +219,18 @@ check_steps() {
     local server="https://pkgs.omarchy.org/$channel/x86_64"
     step="Point pacman at $channel"
     trap 'status=$?; ((status == 0)) || printf "FAIL %s (exit %s)\n" "$step" "$status" >&2' EXIT
-    if bootstrap_omarchy_keyring "$server" > /tmp/keyring.log 2>&1; then
-        bash /opr-helpers/fast-ring-check.sh prepare "$channel" x86_64
-    else
+    if ! bootstrap_omarchy_keyring "$server" > /tmp/keyring.log 2>&1; then
         cat /tmp/keyring.log >&2
-        printf 'WARN %s: Omarchy keyring bootstrap failed; using SigLevel = Never for Omarchy\n' "$step" >&2
-        bash /opr-helpers/fast-ring-check.sh prepare "$channel" x86_64 --no-omarchy
-        # This throwaway Arch image lacks a usable Omarchy keyring; build_steps already checked the bundle with minisign.
-        sed -i "\|^\[core\]$|i [omarchy]\nSigLevel = Never\nServer = $server\n" /etc/pacman.conf
-        pacman -Syy --noconfirm
+        printf 'keyring: Omarchy keyring bootstrap failed on %s\n' "$channel" >&2
+        return 1
     fi
+    bash /opr-helpers/fast-ring-check.sh prepare "$channel" x86_64
     # Sample output: PackageRequired, PackageTrustedOnly, DatabaseOptional, DatabaseTrustedOnly, one per line.
     siglevel=$(pacman-conf --repo=omarchy SigLevel | tr '\n' ' ')
-    [[ -n ${siglevel// /} ]] || { printf 'pacman-conf: no SigLevel for the omarchy repository on %s\n' "$channel" >&2; return 1; }
+    if [[ " $siglevel " != *" PackageRequired "* || " $siglevel " != *" PackageTrustedOnly "* ]]; then
+        printf 'pacman-conf: omarchy SigLevel on %s lacks PackageRequired or PackageTrustedOnly: %s\n' "$channel" "$siglevel" >&2
+        return 1
+    fi
     printf 'PASS %s: Omarchy SigLevel = %s\n' "$step" "${siglevel% }"
 
     step="Compare the candidate with live omarchy/pods on $channel"
