@@ -167,7 +167,11 @@ STUB
     chmod 0755 -- "$path"
 }
 
-version=1.0.0
+version=$(
+    # shellcheck source=packaging/common.sh
+    source "$root/packaging/common.sh"
+    repo_version "$root"
+)
 upgrade=1.1.0
 status='{"connected":false,"schema_version":1}'
 arch=$(uname -m)
