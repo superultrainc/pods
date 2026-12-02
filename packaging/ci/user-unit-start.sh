@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Starts /usr/bin/true under a unit file's hardening block to check user-manager start in CI.
+set -euo pipefail
+
+usage_exit=2
+probe_unit=pods-hardening-probe
+userns_sysctl=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+
+if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+    printf 'user-unit-start: refusing to run outside GitHub Actions (StateDirectory writes under the state home)\n' >&2
+    exit 1
+fi
+
+if (($# != 1)); then
+    printf 'Usage: packaging/ci/user-unit-start.sh UNIT_FILE\n' >&2
+    exit "$usage_exit"
+fi
+
+unit_file=$1
+if [[ ! -f $unit_file || ! -r $unit_file ]]; then
+    printf 'user-unit-start: cannot read unit file: %s\n' "$unit_file" >&2
+    exit 1
+fi
+
+uid=$(id -u)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$uid}
+
+# Sample input: "[Service]", "UMask=0077", "ReadWritePaths=%t", "# note", "LimitCORE=0", "[Install]".
+properties=()
+in_service=false
+in_block=false
+while IFS= read -r line || [[ -n $line ]]; do
+    case $line in
+        '[Service]')
+            in_service=true
+            in_block=false
+            continue
+            ;;
+        '['*)
+            in_service=false
+            in_block=false
+            continue
+            ;;
+    esac
+    if [[ $in_service != true ]]; then
+        continue
+    fi
+    case $line in
+        ''|'#'*|';'*) continue ;;
+        UMask=*) in_block=true ;;
+    esac
+    if [[ $in_block == true ]]; then
+        properties+=(-p "${line//%t/$XDG_RUNTIME_DIR}")
+    fi
+done < "$unit_file"
+
+if ((${#properties[@]} == 0)); then
+    printf 'user-unit-start: no hardening block starting at UMask= in [Service] of %s\n' "$unit_file" >&2
+    exit 1
+fi
+
+if [[ -r $userns_sysctl ]] && restrict=$(< "$userns_sysctl"); then
+    printf 'apparmor_restrict_unprivileged_userns=%s\n' "$restrict"
+else
+    printf 'apparmor_restrict_unprivileged_userns=absent\n'
+fi
+
+if ! systemctl_version=$(systemctl --version) || [[ -z ${systemctl_version%%$'\n'*} ]]; then
+    printf 'user-unit-start: systemctl --version failed\n' >&2
+    exit 1
+fi
+printf '%s\n' "${systemctl_version%%$'\n'*}"
+
+user_unit="user@$uid.service"
+user_unit_status=0
+user_unit_state=$(systemctl is-active "$user_unit") || user_unit_status=$?
+printf '%s=%s\n' "$user_unit" "${user_unit_state:-unknown}"
+if ((user_unit_status != 0)) || [[ $user_unit_state != active ]]; then
+    printf 'user-unit-start: %s is not active (%s, exit %d)\n' "$user_unit" "${user_unit_state:-unknown}" "$user_unit_status" >&2
+    exit 1
+fi
+
+status=0
+systemd-run --user --wait --collect "--unit=$probe_unit" "${properties[@]}" /usr/bin/true || status=$?
+if ((status != 0)); then
+    printf 'user-unit-start: %s failed to start (exit %d)\n' "$unit_file" "$status" >&2
+    exit "$status"
+fi
