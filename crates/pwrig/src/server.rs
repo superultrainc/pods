@@ -18,7 +18,7 @@ pub const DRIVER_NODE: &str = "Dummy-Driver";
 /// Without a priority above zero the driver never ran the graph.
 const DRIVER_PRIORITY: u32 = 1;
 /// The graph cycle in frames, 42.7 ms at 48 kHz, which absorbs a client a loaded host holds back; 512 dropped audio.
-const MIN_QUANTUM: u32 = 2048;
+pub const MIN_QUANTUM: u32 = 2048;
 
 /// The name `core.name` gives the socket inside the runtime directory.
 pub const SOCKET: &str = "pipewire-0";

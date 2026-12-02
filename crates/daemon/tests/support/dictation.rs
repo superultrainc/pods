@@ -19,8 +19,7 @@ use super::{HANG_LIMIT, wait_for};
 pub(crate) const CAPTURE: Listed = Listed::Named("superwhisper-capture");
 pub(crate) const GRAPH_RATE: u32 = 48_000;
 pub(crate) const RECORDER_QUANTUM: u32 = GRAPH_RATE / (1_000 / pods_mic::FRAME_MS);
-/// The smallest graph cycle `Server::start` sets: `MIN_QUANTUM` in `crates/pwrig/src/server.rs`.
-pub(crate) const SERVER_MIN_QUANTUM: u32 = 2_048;
+pub(crate) const SERVER_MIN_QUANTUM: u32 = pods_pwrig::MIN_QUANTUM;
 pub(crate) const HOST_STOP: u8 = STOP_REASON_HOST;
 pub(crate) const LEFT: &str = "dictation: stop sent (left)";
 pub(crate) const NO_RECORDER: &str = "mic: recorders (dictation 0, other 0)";

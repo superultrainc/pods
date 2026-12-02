@@ -6,8 +6,8 @@ use pods_samples::opus::MARK_HZ;
 
 use super::super::support::dictation::SERVER_MIN_QUANTUM;
 use super::super::support::recording::{
-    CaptureError, Counts, GraphDelivery, RECORDER_RATE, dictation_marks, judge_capture,
-    recorders_disagree, retry_rig_miss, span_of,
+    CaptureError, Counts, GraphDelivery, RECORDER_RATE, WINDOW, dictation_marks, frames,
+    judge_capture, recorders_disagree, retry_rig_miss, span_of,
 };
 
 /// The silence before the first word, on a whole 2.5 ms analysis window of the capture's grid.
@@ -27,8 +27,6 @@ const MARK_AMPLITUDE: f64 = 8_000.0;
 const SPLIT_OFFSET: usize = 300;
 /// Where the second word starts.
 const SECOND_WORD: usize = LEAD.saturating_add(WORD).saturating_add(BETWEEN);
-/// One 2.5 ms analysis window at 16 kHz.
-const WINDOW: usize = 40;
 /// Both recorders 5 % short of wall time, past the 4.5 % the reader can catch up.
 const STARVED: GraphDelivery = GraphDelivery {
     capture: (950, 1_000),
@@ -278,7 +276,7 @@ fn two_starved_attempts_fail_as_did_not_run() {
 #[test]
 fn a_one_quantum_shared_gap_after_a_lost_cycle_is_a_rig_miss_on_every_grid() {
     const QUANTUM_SAMPLES: [usize; 2] = [170, 171];
-    for shift in 0..WINDOW {
+    for shift in 0..frames(WINDOW) {
         for hole in QUANTUM_SAMPLES {
             let at = LEAD.saturating_add(SPLIT_OFFSET).saturating_add(shift);
             let result = judged(&holed(at, hole), LOST_A_CYCLE, Counts::default(), "");

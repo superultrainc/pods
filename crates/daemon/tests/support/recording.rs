@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use pods_fake::uplink::{DEFAULT_LEVEL, MARK_LINE, PERIOD, TONE_LINE, Uplink};
 use pods_mic::decode::{Decoded, Decoder};
 use pods_mic::level::MIC_GAIN_DB;
-use pods_mic::{RATE_HZ, SAMPLES_PER_UNIT};
+use pods_mic::{CATCH_UP_BASE, CATCH_UP_FULL, OPENING_MAX_PPM, RATE_HZ, SAMPLES_PER_UNIT};
 use pods_pwrig::{Process, Recorder, Server, write_wav};
 use pods_samples::uplink::tone_unit;
 use serde_json::Value;
@@ -21,12 +21,13 @@ pub(crate) const RECORDER_RATE: u32 = 16_000;
 /// The largest gap between two packets seen from real pods.
 pub(crate) const WORST_GAP: Duration = Duration::from_millis(72);
 /// A window short enough to place a marked packet within a few ms, long enough to tell two lines a kilohertz apart.
-const WINDOW: Duration = Duration::from_micros(2500);
+pub(crate) const WINDOW: Duration = Duration::from_micros(2500);
 /// Units decoded for the tone's own level: far more than the decoder's start.
 const OWN_UNITS: usize = 300;
 /// The decoder's start, left out of its own level.
 const OWN_SETTLE_UNITS: usize = 4;
 const MICROS_PER_SECOND: u64 = 1_000_000;
+const PARTS_PER_MILLION: f64 = 1e6;
 
 /// The node name the stock player takes.
 const PLAYER: &str = "pw-play";
@@ -277,10 +278,9 @@ fn power_at(samples: &[i16], hz: f64) -> f64 {
 
 /// How far apart two recordings of one node may place a mark: 10 ms covers two analysis grids, and a lost 512-frame cycle (170 samples) can read as 160 and pass.
 const SAME_PLACE: Duration = Duration::from_millis(10);
-/// Matches `CATCH_UP_BASE` and `CATCH_UP_FULL` in `crates/mic/src/ring.rs`: the reader catches up at 1.045 times real time.
-const CATCH_UP_BASE: f64 = 1_000.0;
-const CATCH_UP_FULL: f64 = 1_045.0;
-const MAX_RECOVERABLE_DEFICIT: f64 = (CATCH_UP_FULL - CATCH_UP_BASE) / CATCH_UP_BASE;
+#[expect(clippy::as_conversions, reason = "a const context has no `From`")]
+const MAX_RECOVERABLE_DEFICIT: f64 =
+    (CATCH_UP_FULL as f64 - CATCH_UP_BASE as f64) / CATCH_UP_BASE as f64;
 /// The recorder samples one graph cycle holds, rounded down and up; `PipeWire` rounds the minimum quantum down to a power of two (`clock.power-of-two-quantum`).
 #[expect(clippy::as_conversions, reason = "a const context has no `From`")]
 const fn one_quantum(min_quantum: u32) -> (usize, usize) {
@@ -487,8 +487,8 @@ impl VerifiedRecording {
     }
 }
 
-/// The fastest rate the reader plays an opening at, 1 + `OPENING_MAX_PPM` of `pods_mic`.
-pub(crate) const OPENING_RATIO: f64 = 1.10;
+/// The fastest rate the reader plays an opening at.
+pub(crate) const OPENING_RATIO: f64 = 1.0 + OPENING_MAX_PPM / PARTS_PER_MILLION;
 
 fn mark_problem(marks: &[Range<usize>], lengths: &[Duration]) -> Option<String> {
     const ANALYSIS_SLACK: Duration = Duration::from_millis(5);
