@@ -74,18 +74,23 @@ prerelease, and the first public tag is `v1.0.0`.
        packaging/ci/omarchy-recipe-check.sh "$release_artifacts/pods-linux-x86_64-1.0.0.tar.zst" ../omarchy-pkgs
    ```
 
-4. Check mixed-version compatibility for `pacman -Syu`. The upgrade leaves
-   the previous release's `~/.local/state/pods/{settings,keys,case}.json`
-   files untouched, and desktop plugins as old as `v1.0.0`, the first public
-   release, keep running against the new binary. Releasing `v1.0.0` itself
-   skips this step. Otherwise read the diff below and confirm that no field
-   those files need became required and that no `status.json` key or `pods`
-   subcommand the `v1.0.0` plugins use was removed or changed.
+4. Check mixed-version compatibility for `pacman -Syu` on an Omarchy desktop
+   that runs the previous release (today `v1.0.0`) from `omarchy/pods`, with
+   the AirPods connected and the bar widget showing. Stop the packaged daemon
+   and run the candidate binary in its place, so it reads that release's
+   `~/.local/state/pods/{settings,keys,case}.json` files untouched.
 
    ```sh
-   git diff v1.0.0 "$release_commit" -- 'crates/core/src/prefs*' 'crates/core/src/case_memory*' \
-       'crates/core/src/status*' crates/daemon/src/daemon/keys.rs crates/daemon/src/cli.rs
+   candidate=$(mktemp -d) &&
+       tar -xf "$release_artifacts/pods-linux-x86_64-1.0.0.tar.zst" -C "$candidate" &&
+       systemctl --user stop podsd.service &&
+       "$candidate/pods-linux-x86_64-1.0.0/bin/pods" daemon
    ```
+
+   In a second terminal, run the installed `pods-ctl status`, then change the
+   listening mode from the bar widget and watch the widget show the new mode.
+   The daemon must print no warning about those files. Stop it with Ctrl-C and
+   run `systemctl --user start podsd.service`.
 
 ## Push the tag
 
