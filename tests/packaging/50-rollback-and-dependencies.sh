@@ -218,6 +218,18 @@ grep -Fq 'Pods could not ask BlueZ about hci0' result.log
 grep -Fq 'run omarchy pkg add pods or rerun the unpinned web installer' result.log
 "$uninstall"
 
+printf '%s\n' 'Testing the BlueZ probes with real busctl against a BlueZ that never answers'
+# A distribution container may lack dbus-daemon or a passwd entry for its uid, so only there this case may skip.
+if ((distro_check)) && ! bluez_bus_can_run; then
+    printf '%s\n' 'Skipped: this container cannot run the real busctl case'
+else
+    bluez_bus_can_run
+    bluez_bus_case silent "$install" --binary "$fixture/pods-good"
+    "$uninstall"
+    bluez_bus_case activatable "$install" --binary "$fixture/pods-good"
+    "$uninstall"
+fi
+
 printf '%s\n' 'Testing that the librepods binary goes only when its unit runs it from the home'
 legacy_unit="$XDG_CONFIG_HOME/systemd/user/librepods.service"
 mkdir -p -- "${legacy_unit%/*}"

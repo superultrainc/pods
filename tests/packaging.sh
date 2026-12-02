@@ -10,12 +10,15 @@ fi
 fixture=$(mktemp -d "$fixture_parent/pods-packaging.XXXXXX")
 touch "$fixture/.pods-packaging-fixture"
 server=
+# shellcheck source=tests/packaging/bluez-bus.sh
+source "$root/tests/packaging/bluez-bus.sh"
 cleanup() {
     local result=$?
     if [[ -n $server ]]; then
         kill "$server" 2>/dev/null || true
         wait "$server" 2>/dev/null || true
     fi
+    bluez_bus_stop
     if [[ $fixture == "$fixture_parent"/pods-packaging.* && -f $fixture/.pods-packaging-fixture ]]; then
         if ((result != 0)); then
             for log in "$fixture"/{result,commands,server}.log; do
@@ -33,7 +36,9 @@ export HOME="$fixture/home"
 export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data" XDG_STATE_HOME="$HOME/state"
 export XDG_CACHE_HOME="$HOME/cache" XDG_RUNTIME_DIR="$fixture/runtime" TMPDIR="$fixture/tmp"
 export TEST_COMMANDS="$fixture/commands.log"
+distro_check=0
 if [[ ${1:-} == --check-distro ]]; then
+    distro_check=1
     PODS_SKIP_PACKAGES=0 "$root/packaging/dependencies.sh" check
 fi
 export PODS_SKIP_PACKAGES=1

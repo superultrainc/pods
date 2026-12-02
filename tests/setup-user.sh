@@ -12,8 +12,11 @@ fi
 fixture=$(mktemp -d "$fixture_parent/pods-setup-user.XXXXXX")
 touch "$fixture/.pods-setup-user-fixture"
 export TEST_FIXTURE="$fixture"
+# shellcheck source=tests/packaging/bluez-bus.sh
+source "$root/tests/packaging/bluez-bus.sh"
 cleanup() {
     local result=$?
+    bluez_bus_stop
     if [[ $fixture == "$fixture_parent"/pods-setup-user.* && -f $fixture/.pods-setup-user-fixture ]]; then
         if ((result != 0)) && [[ -f $fixture/result.log ]]; then cat -- "$fixture/result.log" >&2; fi
         rm -rf -- "$fixture"
@@ -727,6 +730,13 @@ export PODS_TEST_NO_BLUEZ=1
 run_setup
 grep -Fq 'Pods could not ask BlueZ about hci0' "$fixture/result.log"
 if grep -Fq 'BlueZ experimental monitoring' "$fixture/result.log"; then exit 1; fi
+
+printf '%s\n' 'Case: real busctl against a BlueZ that never answers and one only a service file would start'
+bluez_bus_can_run
+new_home bluez-stall
+bluez_bus_case silent "$setup_user"
+new_home bluez-activation
+bluez_bus_case activatable "$setup_user"
 
 printf '%s\n' 'Case: run as root'
 new_home root
