@@ -499,7 +499,7 @@ if [[ -z ${INVOCATION_ID:-} ]]; then
             printf 'pods: could not update %s\n' "$rc" >&2
             continue
         fi
-        if grep -aFqx -- "$path_open" "$rc" 2>/dev/null; then continue; fi
+        if grep -Fqx -- "$path_open" "$rc" 2>/dev/null; then continue; fi
         # Add only a missing line terminator, so uninstall never has to guess who owns a blank line.
         separator=
         if [[ -s $rc ]]; then

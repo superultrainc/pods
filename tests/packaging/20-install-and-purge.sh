@@ -231,8 +231,7 @@ mv -- "$HOME/.zshrc" "$fixture/saved.zshrc"
 # shellcheck disable=SC2016 # the rc file's own text, written literally
 export_line='export PATH="$HOME/.local/bin:$PATH"'
 close_line='# <<< Pods: pods on PATH <<<'
-printf '%s\n%s\0\n%s\n' "$marker" "$export_line" "$close_line" > "$HOME/.bashrc"
-printf '%s\nexport KEEP=1\n%s\n%s\n%s\n%s\n%s\nexport KEEP=1\n%s' "$marker" "$marker" "$marker" "$close_line" "$export_line" "$close_line" "$marker" >> "$HOME/.bashrc"
+printf '%s\nexport KEEP=1\n%s\n%s\n%s\n%s\n%s\nexport KEEP=1\n%s' "$marker" "$marker" "$marker" "$close_line" "$export_line" "$close_line" "$marker" > "$HOME/.bashrc"
 printf '%s\n%s\nexport KEEP=1\n%s\n%s\n%s\n%s\n%s\n%s\n%s' "$marker" "$export_line" "$marker" "$export_line" "$marker" "$export_line" "$export_line" "$marker" "$export_line" > "$HOME/.zshrc"
 cp -- "$HOME/.bashrc" "$fixture/partial.bashrc"
 cp -- "$HOME/.zshrc" "$fixture/partial.zshrc"
@@ -244,17 +243,22 @@ if grep -Fq 'cmp was called' result.log; then exit 1; fi
 cmp -- "$fixture/partial.bashrc" "$HOME/.bashrc"
 cmp -- "$fixture/partial.zshrc" "$HOME/.zshrc"
 
-printf '%s\n' 'Testing that removing a complete block preserves adjacent unterminated partial blocks'
+printf '%s\n' 'Testing that removing complete blocks preserves adjacent partial blocks'
 for rc in .bashrc .zshrc; do
     {
         printf '%s\n' "$marker" "$export_line" "$close_line"
         cat -- "$fixture/partial$rc"
+        printf '\n%s\n%s\n%s\n%s\n%s\n' "$marker" "$export_line" "$marker" "$export_line" "$close_line"
     } > "$HOME/$rc"
 done
 PATH="$fixture/no-cmp:$PATH" "$uninstall" > result.log 2>&1
 if grep -Fq 'cmp was called' result.log; then exit 1; fi
-cmp -- "$fixture/partial.bashrc" "$HOME/.bashrc"
-cmp -- "$fixture/partial.zshrc" "$HOME/.zshrc"
+for rc in .bashrc .zshrc; do
+    {
+        cat -- "$fixture/partial$rc"
+        printf '\n%s\n%s\n' "$marker" "$export_line"
+    } | cmp -- - "$HOME/$rc"
+done
 mv -f -- "$fixture/saved.bashrc" "$HOME/.bashrc"
 mv -f -- "$fixture/saved.zshrc" "$HOME/.zshrc"
 remove_fixture_file "$fixture/partial.bashrc"
