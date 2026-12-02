@@ -86,10 +86,11 @@ jobs:
                 home_manager=true ;;
             esac
             case "$path" in
-              packaging/systemd/*.service|packaging/package/*.service|packaging/ci/user-unit-start.sh|tests/user-unit-start.sh|.github/workflows/ci.yml)
+              packaging/systemd/*.service|packaging/package/*.service|packaging/install.sh|packaging/uninstall.sh|packaging/common.sh|packaging/dependencies.sh|packaging/ci/apt-install.sh|packaging/ci/user-unit-start.sh|tests/user-unit-start.sh|.github/workflows/ci.yml)
                 user_unit=true ;;
             esac
           done <<< "$changed"
+          if [ "$rust" = true ]; then user_unit=true; fi
           printf 'rust=%s\npw_ffi=%s\npw_sanitize=%s\nplugin=%s\npackaging=%s\nlicenses=%s\nslow=%s\nhome_manager=%s\nuser_unit=%s\n' \
             "$rust" "$pw_ffi" "$pw_sanitize" "$plugin" "$packaging" "$licenses" "$slow" "$home_manager" "$user_unit" >> "$GITHUB_OUTPUT"
 
@@ -326,17 +327,23 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.user_unit == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Start the shipped user unit with and without userns restriction
+      - run: packaging/ci/apt-install.sh pipewire pipewire-pulse bluez
+      - name: Install and start the shipped user unit with and without userns restriction
         run: |
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          packaging/ci/user-unit-start.sh packaging/systemd/podsd.service restricted
+          packaging/ci/user-unit-start.sh restricted packaging/install.sh --from-source
+          packaging/uninstall.sh --purge
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          packaging/ci/user-unit-start.sh packaging/systemd/podsd.service unrestricted
+          packaging/ci/user-unit-start.sh unrestricted packaging/install.sh --from-source
+          packaging/uninstall.sh --purge
 
   ci-ok:
     if: always()
