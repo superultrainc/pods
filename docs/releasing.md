@@ -58,8 +58,10 @@ prerelease, and the first public tag is `v1.0.0`.
    `main` for the exact commit whose CI you checked. Copy its numeric run ID.
    The recipe check needs rootless Podman, network access to the Arch and
    Omarchy mirrors, and Omarchy's package repository checked out as
-   `../omarchy-pkgs`. Keep the same shell for the tag step, and proceed after
-   the recipe check passes.
+   `../omarchy-pkgs`. It checks for upstream recipe drift, uses `vercmp` to
+   reject candidates older than live `omarchy/pods`, and verifies an in-place
+   upgrade on each of `stable`, `rc`, and `edge`. Keep the same shell for the
+   tag step, and proceed after the recipe check passes.
 
    ```sh
    printf 'Release workflow run ID: '
@@ -69,6 +71,12 @@ prerelease, and the first public tag is `v1.0.0`.
        gh run download "$release_run_id" --repo superultrainc/pods --name pods-x86_64 --dir "$release_artifacts" &&
        packaging/ci/omarchy-recipe-check.sh "$release_artifacts/pods-linux-x86_64-1.0.0.tar.zst" ../omarchy-pkgs
    ```
+
+4. Check mixed-version compatibility for `pacman -Syu`. Upgrade with the
+   previous release's `~/.local/state/pods/{settings,keys,case}.json` files
+   untouched and the `v1.0.0` desktop plugins still running. Verify that the
+   new binary reads those files and the running plugins still read status and
+   send commands successfully.
 
 ## Push the tag
 
@@ -128,11 +136,11 @@ Repeat the last two lines for `aarch64`.
 
 ## How the Omarchy package follows
 
-After `v1.0.0` is public, submit the initial `pods` recipe to Omarchy by
-following the submission steps:
+The `pods` recipe is live in `omacom/omarchy-pkgs` under `pkgbuilds/pods`.
+For recipe changes, follow
 [Submitting to Omarchy](../packaging/omarchy/pods/README.md#submitting-to-omarchy).
 
-Once the recipe lands, its watch holds stable releases for 24 hours after
+The recipe's watch holds stable releases for 24 hours after
 publication and skips drafts and prereleases. Omarchy proposes a bump for a
 newer eligible version and auto-merges when its build checks pass. The fast
 ring publishes the package to edge, rc and stable. Omarchy machines get it with
