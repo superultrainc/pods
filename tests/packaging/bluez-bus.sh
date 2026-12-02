@@ -4,6 +4,8 @@ bluez_bus_dir=
 bluez_bus_pids=()
 # Far below the 25 s D-Bus default and far above the probes' own 2 s timeout.
 bluez_bus_cap_s=8
+# The probes' own 2 s timeout less half a second of slack: a silent case quicker than this never waited for it.
+bluez_bus_floor_ms=1500
 # Fifty tries a tenth of a second apart, each under its own timeout, for the private bus and its peer to come up.
 bluez_bus_tries=50
 
@@ -48,6 +50,7 @@ bluez_bus_show_logs() {
 # Sample input: ss org.bluez.Adapter1 Powered, the body of the Properties.Get call the peer swallows.
 bluez_bus_write_peer() {
     cat > "$bluez_bus_dir/peer.py" <<'PEER'
+# A stdlib peer, since dbus-test-tool ships only in the dbus-tests package on Debian and Ubuntu.
 import os, socket, struct, sys
 
 bus_path, seen_path = sys.argv[1], sys.argv[2]
@@ -175,7 +178,7 @@ bluez_bus_stop() {
 
 # Runs one installer command against the private bus and checks that the probes give up within the cap.
 bluez_bus_case() {
-    local mode=$1 status=0 started elapsed_ms dir
+    local mode=$1 status=0 started elapsed_ms dir probe_started=0
     shift
     bluez_bus_start "$mode"
     dir=$bluez_bus_dir
@@ -183,6 +186,11 @@ bluez_bus_case() {
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$bluez_bus_dir/bus" PATH="$bluez_bus_dir/bin:$PATH" \
         "$(bluez_host_command timeout)" -k 1 "$bluez_bus_cap_s" "$@" > "$fixture/result.log" 2>&1 || status=$?
     elapsed_ms=$(((${EPOCHREALTIME/[.,]/} - started) / 1000))
+    if [[ $mode == activatable ]]; then
+        if [[ -e $dir/activated ]]; then probe_started=1; fi
+        # The bus itself must be able to start the service, or a missing marker proves nothing.
+        bluez_bus_ask StartServiceByName su org.bluez 0 > /dev/null 2>&1 || true
+    fi
     bluez_bus_stop
     printf 'BlueZ %s case finished in %d ms with status %d\n' "$mode" "$elapsed_ms" "$status"
     if ((status == 124 || status == 137)); then
@@ -197,8 +205,16 @@ bluez_bus_case() {
         printf 'the silent BlueZ peer never received the Adapter1 probe\n' >&2
         return 1
     fi
-    if [[ $mode == activatable && -e $dir/activated ]]; then
+    if [[ $mode == silent ]] && ((elapsed_ms < bluez_bus_floor_ms)); then
+        printf 'the silent BlueZ case ended in %d ms, before the probe timeout could fire\n' "$elapsed_ms" >&2
+        return 1
+    fi
+    if ((probe_started)); then
         printf 'the BlueZ probe started the org.bluez service\n' >&2
+        return 1
+    fi
+    if [[ $mode == activatable && ! -e $dir/activated ]]; then
+        printf 'the private bus could not start its org.bluez service, so the probe check proves nothing\n' >&2
         return 1
     fi
 }

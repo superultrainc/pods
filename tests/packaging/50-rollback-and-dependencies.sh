@@ -219,7 +219,7 @@ grep -Fq 'run omarchy pkg add pods or rerun the unpinned web installer' result.l
 "$uninstall"
 
 printf '%s\n' 'Testing the BlueZ probes with real busctl against a BlueZ that never answers'
-# A distribution container may lack dbus-daemon or a passwd entry for its uid, so only there this case may skip.
+# A distribution container may lack a program this case needs or a passwd entry for its uid, so only there it may skip.
 if ((distro_check)) && ! bluez_bus_can_run; then
     printf '%s\n' 'Skipped: this container cannot run the real busctl case'
 else
