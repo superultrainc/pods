@@ -487,7 +487,8 @@ impl VerifiedRecording {
     }
 }
 
-const OPENING_RATIO: f64 = 1.10;
+/// The fastest rate the reader plays an opening at, 1 + `OPENING_MAX_PPM` of `pods_mic`.
+pub(crate) const OPENING_RATIO: f64 = 1.10;
 
 fn mark_problem(marks: &[Range<usize>], lengths: &[Duration]) -> Option<String> {
     const ANALYSIS_SLACK: Duration = Duration::from_millis(5);

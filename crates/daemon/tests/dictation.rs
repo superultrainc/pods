@@ -28,7 +28,7 @@ mod tests {
     };
     use super::support::pipewire::{node_name, record, wait_node};
     use super::support::recording::{
-        CaptureError, assert_sounds, counts_after_leaving, pace, retry_rig_miss,
+        CaptureError, OPENING_RATIO, assert_sounds, counts_after_leaving, pace, retry_rig_miss,
     };
     use super::support::uplink::{assert_no_sink_call, move_sink, read_up_to_now};
     use super::support::{HANG_LIMIT, pause, wait_for};
@@ -36,7 +36,6 @@ mod tests {
     const MAX_TAIL: Duration = Duration::from_millis(100);
     const MARK_FRAMES: u32 = 3;
     const MARK_LENGTH: Duration = FRAME.saturating_mul(MARK_FRAMES);
-    const FAST_RATIO: f64 = 1.10;
 
     #[test]
     fn short_dictation_with_leading_silence_keeps_first_and_last_word() {
@@ -145,7 +144,7 @@ mod tests {
         };
         let delivery = recording.delivery().describe();
         let (behind, caught_up) = timing;
-        let fastest = Duration::from_millis(u64::from(behind)).div_f64(FAST_RATIO - 1.0);
+        let fastest = Duration::from_millis(u64::from(behind)).div_f64(OPENING_RATIO - 1.0);
         assert!(
             fastest > CATCH_UP_SLACK,
             "{behind} ms behind is too close to measure a catch-up ({delivery})"
