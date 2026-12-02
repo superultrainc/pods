@@ -3,6 +3,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/strict-apt-updates.sh
+source "$root/tests/strict-apt-updates.sh"
 workflow=$root/.github/workflows/release.yml
 fixture_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
 fixture=$(mktemp -d "$fixture_parent/pods-release-workflow.XXXXXX")
@@ -30,8 +32,8 @@ step_prefix='      - '
 step_indent='        '
 run_line='        run: |'
 script_indent='          '
-strict_update='apt-get -o APT::Update::Error-Mode=any update'
-expected_apt_updates=3
+expected_apt_installs=3
+apt_helper=$root/packaging/ci/apt-install.sh
 
 fail() {
     printf 'release-workflow test: %s\n' "$*" >&2
@@ -40,8 +42,9 @@ fail() {
 
 # Sample lines are '  publish:', '    if: ...', '      - uses: actions/checkout@...', '      - id: main-ancestry', and 'PODS_MINISIGN_KEY'.
 check_publish_structure() {
-    local line line_no=0 in_publish=false in_checkout=false
+    local line line_no=0 in_publish=false in_checkout=false in_ancestry=false
     local publish_if_found=false checkout_line=0 checkout_full_history=false ancestry_line=0 key_line=0
+    local forbidden_ancestry_key="^${step_indent}(continue-on-error|if)[[:blank:]]*:"
     while IFS= read -r line || [[ -n $line ]]; do
         line_no=$((line_no + 1))
         if [[ $line == "$job_line" ]]; then
@@ -51,6 +54,7 @@ check_publish_structure() {
         if [[ $in_publish == true && $line == "$job_indent"[![:space:]]* ]]; then
             in_publish=false
             in_checkout=false
+            in_ancestry=false
         fi
         [[ $in_publish == true ]] || continue
         if [[ $line == "$expected_publish_if" ]]; then
@@ -58,14 +62,18 @@ check_publish_structure() {
         fi
         if [[ $line == "$step_prefix"* ]]; then
             in_checkout=false
+            in_ancestry=false
             if [[ $line == "$checkout_prefix"* && $checkout_line -eq 0 ]]; then
                 checkout_line=$line_no
                 in_checkout=true
             elif [[ $line == "$step_line" && $ancestry_line -eq 0 ]]; then
                 ancestry_line=$line_no
+                in_ancestry=true
             fi
         elif [[ $in_checkout == true && $line == "$full_history_line" ]]; then
             checkout_full_history=true
+        elif [[ $in_ancestry == true && $line =~ $forbidden_ancestry_key ]]; then
+            fail "main-ancestry step (line $line_no) must not set ${BASH_REMATCH[1]}: $line"
         fi
         if [[ $line == *PODS_MINISIGN_KEY* && $key_line -eq 0 ]]; then
             key_line=$line_no
@@ -77,22 +85,6 @@ check_publish_structure() {
     [[ $key_line -gt 0 ]] || fail 'publish job has no PODS_MINISIGN_KEY step to order against'
     (( checkout_line < ancestry_line )) || fail "ancestry step (line $ancestry_line) does not follow checkout (line $checkout_line)"
     (( ancestry_line < key_line )) || fail "ancestry step (line $ancestry_line) is not before PODS_MINISIGN_KEY (line $key_line)"
-}
-
-# Sample line is '      - run: sudo apt-get -o APT::Update::Error-Mode=any update && sudo apt-get install ...'.
-check_strict_apt_updates() {
-    local line line_no=0 update_count=0
-    while IFS= read -r line || [[ -n $line ]]; do
-        line_no=$((line_no + 1))
-        [[ $line =~ ^[[:blank:]]*# ]] && continue
-        if [[ $line == *apt-get*update* ]]; then
-            update_count=$((update_count + 1))
-            if [[ $line != *"$strict_update"* || $line == *'apt-get update'* ]]; then
-                fail "line $line_no runs apt-get update without Error-Mode=any: $line"
-            fi
-        fi
-    done < "$workflow"
-    [[ $update_count -eq $expected_apt_updates ]] || fail "expected $expected_apt_updates apt-get update calls in $workflow, found $update_count"
 }
 
 # Sample lines are '  publish:', '      - id: main-ancestry', '        run: |', and '          if ...'.
@@ -135,8 +127,9 @@ cd -- "$fixture"
 printf '%s\n' 'Testing release.yml publish guards and step ordering'
 check_publish_structure
 
-printf '%s\n' 'Testing strict apt-get update calls in release.yml'
-check_strict_apt_updates
+printf '%s\n' 'Testing apt-install helper calls in release.yml'
+check_workflow_apt_helper "$workflow" "$expected_apt_installs"
+check_strict_apt_updates "$apt_helper" 1
 
 ancestry_script > ancestry.sh || fail "could not read the main-ancestry step from $workflow"
 grep -Fq 'git merge-base --is-ancestor' ancestry.sh || fail "main-ancestry step does not run git merge-base --is-ancestor"

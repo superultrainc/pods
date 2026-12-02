@@ -51,6 +51,7 @@ variants (Lightning, USB-C, wireless case).
 | `connected` | bool | true exactly while the AAP control link is up, not whether the daemon runs | false |
 | `device_name` | string | the name in the AirPods' AAP metadata packet, empty until it arrives | empty |
 | `model_name` | string | the model's display name, empty for an unknown model; both AirPods 4 read `AirPods 4` | empty |
+| `model_int` | int | numeric model code; 0 when the model is unknown (hides Ear detection) | 0 |
 | `noise_mode` | int | 0 Off, 1 Noise Cancellation, 2 Transparency, 3 Adaptive; 0 before any mode is reported or set | -1, unknown |
 | `adaptive_noise_level` | int | 0-100, 50 when the daemon starts; only meaningful while `noise_mode` is 3 | 0 |
 | `conversational_awareness` | bool | the setting | false |
@@ -78,10 +79,9 @@ because `crates/core/src/status.rs` serializes a sorted map. Anything reading
 the line positionally will be wrong.
 
 The daemon writes more keys than the panel reads: the thirteen `*_total`
-counters, `model_number`, `model_int`, `notifications_enabled`, `audio_server`,
+counters, `model_number`, `notifications_enabled`, `audio_server`,
 `microphone` and every `mic_*` key except `mic_dictation`.
 They are daemon telemetry, identity and settings, not panel data.
-`Model.parseStatus` copies `model_int`, but nothing in the panel uses it.
 
 # Capability keys are additive, and absence is not false
 

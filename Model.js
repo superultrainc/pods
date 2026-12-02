@@ -359,6 +359,11 @@ function advertHint(status) {
   return !status.connected && status.advertIntake === ADVERT_UNAVAILABLE
 }
 
+// An unidentified model (model_int 0) hides Ear detection on every surface.
+function showsEarDetection(status) {
+  return status.connected && status.modelInt > 0
+}
+
 function earChoices(isHeadset) {
   return isHeadset ? HEADSET_EAR_CHOICES : BUD_EAR_CHOICES
 }
