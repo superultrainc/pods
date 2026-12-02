@@ -125,7 +125,8 @@ fn call_after_dictation() -> Option<CaptureError> {
         let list_position = snapshot.lines().position(|line| line == CALL_LISTED)?;
         Some((route.to_owned(), route_position < list_position))
     });
-    let error = if route == CALL_ROUTE {
+    // A route decided from a fresh list is logged in the same step, before that list.
+    let error = if route == CALL_ROUTE && route_before_list {
         uplink(&fixture);
         assert_eq!(fixture.device.pods.doap().starts(), 1);
         assert_eq!(fixture.mode_writes(), 1);
