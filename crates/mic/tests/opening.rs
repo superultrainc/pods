@@ -573,6 +573,7 @@ mod tests {
         let sample_time = Duration::from_secs(1) / RATE_HZ;
         // The ratio is computed from a whole-sample lag, so allow one sample per quantum.
         let ratio_slack = 1.0 / f64::from(u32::try_from(QUANTUM).unwrap());
+        assert_eq!(FAST_RATIO.to_bits(), 1.10_f64.to_bits(), "ten percent");
         for (lead, behind) in OPENINGS {
             let take = opened(0, lead, READS);
             let first = head(lead) / QUANTUM;
