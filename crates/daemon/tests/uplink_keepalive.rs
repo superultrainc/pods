@@ -54,16 +54,18 @@ mod tests {
         );
     }
 
-    // The keepalive comes and goes within the slack of a change, so a hold is watched that long.
-    fn stays(server: &Server, present: bool) {
+    // The keepalive comes and goes within the slack of a change, so the held node, or none, is watched that long.
+    fn stays(server: &Server, held: Option<&Value>) {
         let started = Instant::now();
         while started.elapsed() < REAL_TIME_SLACK {
-            let names = node_names(&server.dump());
-            assert_eq!(
-                names.iter().any(|name| name == KEEPALIVE),
-                present,
-                "{names:?}"
-            );
+            let dump = server.dump();
+            let serial = dump
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|object| object["info"]["props"]["node.name"] == KEEPALIVE)
+                .map(|node| node["info"]["props"]["object.serial"].clone());
+            assert_eq!(serial.as_ref(), held, "{dump}");
         }
     }
 
@@ -111,7 +113,7 @@ mod tests {
         }
 
         move_sink(&rig, &audio, &device, SinkState::Running);
-        stays(&server, true);
+        stays(&server, Some(&properties["object.serial"]));
         drop(recorder.finish());
         wait_mic(&rig, "live");
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
@@ -167,7 +169,7 @@ mod tests {
         fixture.list(CAPTURE);
         let recorder = fixture.capture();
         fixture.streaming(1);
-        stays(&fixture.server, false);
+        stays(&fixture.server, None);
         drop(recorder.finish());
         fixture.finish();
     }
@@ -190,9 +192,9 @@ mod tests {
     fn off_releases_the_keepalive_while_the_quiet_gate_waits() {
         let (mut rig, device, audio, server) = before_call();
         let recorder = call(&rig, &server);
-        drop(props(&server));
+        let held = props(&server)["object.serial"].clone();
         move_sink(&rig, &audio, &device, SinkState::Running);
-        stays(&server, true);
+        stays(&server, Some(&held));
         set(rig.session(), "microphone", "off");
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
         rig.wait_logged(STOP_OWED_PLAYING_LINE);
@@ -209,9 +211,9 @@ mod tests {
     fn sigterm_releases_the_keepalive_while_the_quiet_gate_waits() {
         let (mut rig, device, audio, server) = before_call();
         let recorder = call(&rig, &server);
-        drop(props(&server));
+        let held = props(&server)["object.serial"].clone();
         move_sink(&rig, &audio, &device, SinkState::Running);
-        stays(&server, true);
+        stays(&server, Some(&held));
         rig.term();
         server.wait_no_node(KEEPALIVE, REAL_TIME_SLACK);
         rig.wait_logged(STOP_OWED_PLAYING_LINE);
