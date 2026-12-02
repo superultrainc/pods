@@ -529,7 +529,7 @@ mod tests {
     const SILENT_BURST_FRAMES: usize = 12;
     const ACTIVE_BURST_FRAMES: usize = 4;
     const COLLAR_FRAMES: usize = 3;
-    const FAST_RATIO: f64 = 1.10;
+    const FAST_RATIO: f64 = 1.0 + OPENING_MAX_PPM / PER_MILLION;
 
     fn short_burst(burst: &[&[u8]], steady: usize) -> Take {
         let mut take = Take::new(0, None);
@@ -577,9 +577,7 @@ mod tests {
             let take = opened(0, lead, READS);
             let first = head(lead) / QUANTUM;
             let ratios = &take.ratios[first..];
-            let clamp = 1.0 + OPENING_MAX_PPM / PER_MILLION;
             assert_eq!(ratios[0].to_bits(), FAST_RATIO.to_bits(), "opening ratio");
-            assert_eq!(clamp.to_bits(), FAST_RATIO.to_bits());
             assert!(take.ratios[..first].iter().all(|&ratio| unsteered(ratio)));
             assert!(ratios.iter().all(|&ratio| ratio <= FAST_RATIO));
             let [measured, took] = take.opening();

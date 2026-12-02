@@ -13,8 +13,11 @@ use crate::wav::{
 };
 use crate::{Process, Server, read_at_most, wait_until};
 
+/// The sample rate of Superwhisper's recorder.
+pub const CAPTURE_RATE: u32 = 16_000;
+
 /// The node and the rate of Superwhisper's recorder.
-const CAPTURE: (&str, u32) = ("superwhisper-capture", 16_000);
+const CAPTURE: (&str, u32) = ("superwhisper-capture", CAPTURE_RATE);
 /// A second recorder at Superwhisper's format under its own node name, so links by name stay unique.
 const WITNESS: (&str, u32) = ("superwhisper-witness", CAPTURE.1);
 /// The node and the rate of the copy Superwhisper records when it keeps recordings.
