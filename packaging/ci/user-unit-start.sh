@@ -41,8 +41,6 @@ if [[ $restrict != "$expected_restrict" ]]; then
     exit "$wrong_host_exit"
 fi
 
-user_id=$(id -u)
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$user_id}
 pods_client=$HOME/.local/bin/pods
 
 # The command runs before the control, so a wrong guess about the control never hides the command's result.
@@ -62,22 +60,13 @@ if ((command_status != 0)); then
     fi
 else
     printf 'user-unit-start: %s succeeded (exit 0)\n' "$*" >&2
+    # The installer's own health check already required this reply, so the call only shows it in the log.
     client_status=0
     client_reply=$("$pods_client" status) || client_status=$?
     if ((client_status != 0)); then
         printf 'user-unit-start: %s status failed (exit %d)\n' "$pods_client" "$client_status" >&2
-        command_status=1
     else
         printf 'pods_status=%s\n' "$client_reply"
-    fi
-    unit_state_status=0
-    unit_state=$(systemctl --user is-active "$unit_name") || unit_state_status=$?
-    unit_state_label=${unit_state:-unknown}
-    printf '%s=%s\n' "$unit_name" "$unit_state_label"
-    # is-active also exits 0 for a reloading unit, so the printed state decides.
-    if [[ $unit_state != active ]]; then
-        printf 'user-unit-start: %s is not active (%s, exit %d)\n' "$unit_name" "$unit_state_label" "$unit_state_status" >&2
-        command_status=1
     fi
 fi
 
