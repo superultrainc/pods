@@ -151,11 +151,8 @@
       "id": "mixed-version-upgrade-safety",
       "rule": "Omarchy's pacman -Syu can replace /usr/bin/pods, and Nix can switch the installed binary, without running packaging/install.sh. Files under ~/.config/pods/, ~/.local/state/pods/ and ~/.config/omarchy/plugins/ can stay at an earlier version until per-user setup or daemon startup updates them. A running shell can keep older QML or JavaScript loaded against the new binary, and a newer desktop surface can meet an older daemon. Flag a new binary, client or desktop surface that depends on a new field, schema version, IPC command, D-Bus property or method, systemd unit line, or state, preferences or keys file format without staying safe with untouched files from earlier releases, including skipped releases, or without a test that runs the new binary against the old files. Check both directions when an IPC contract changes. Keep an existing compatibility fallback until the newly staged or generated file explicitly signals that its replacement is armed.",
       "scope": [
-        "crates/core/src/status.rs",
-        "crates/core/src/prefs.rs",
-        "crates/core/src/command.rs",
-        "crates/daemon/src/daemon/**",
-        "crates/daemon/src/client.rs",
+        "crates/core/src/**",
+        "crates/daemon/src/**",
         "*.qml",
         "*.js",
         "manifest.json",
