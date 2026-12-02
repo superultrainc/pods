@@ -58,25 +58,34 @@ prerelease, and the first public tag is `v1.0.0`.
    `main` for the exact commit whose CI you checked. Copy its numeric run ID.
    The recipe check needs rootless Podman, network access to the Arch and
    Omarchy mirrors, and Omarchy's package repository checked out as
-   `../omarchy-pkgs`. It checks for upstream recipe drift, uses `vercmp` to
+   `../omarchy-pkgs`, which the first command brings up to date. It checks
+   for upstream recipe drift, uses `vercmp` to
    reject candidates older than live `omarchy/pods`, and verifies an in-place
    upgrade on each of `stable`, `rc`, and `edge`. Keep the same shell for the
    tag step, and proceed after the recipe check passes.
 
    ```sh
-   printf 'Release workflow run ID: '
-   read -r release_run_id &&
+   git -C ../omarchy-pkgs pull --ff-only &&
+       printf 'Release workflow run ID: ' &&
+       read -r release_run_id &&
        release_commit=$(gh run view "$release_run_id" --repo superultrainc/pods --json headSha --jq .headSha) &&
        release_artifacts=$(mktemp -d) &&
        gh run download "$release_run_id" --repo superultrainc/pods --name pods-x86_64 --dir "$release_artifacts" &&
        packaging/ci/omarchy-recipe-check.sh "$release_artifacts/pods-linux-x86_64-1.0.0.tar.zst" ../omarchy-pkgs
    ```
 
-4. Check mixed-version compatibility for `pacman -Syu`. Upgrade with the
-   previous release's `~/.local/state/pods/{settings,keys,case}.json` files
-   untouched and the `v1.0.0` desktop plugins still running. Verify that the
-   new binary reads those files and the running plugins still read status and
-   send commands successfully.
+4. Check mixed-version compatibility for `pacman -Syu`. The upgrade leaves
+   the previous release's `~/.local/state/pods/{settings,keys,case}.json`
+   files untouched, and desktop plugins as old as `v1.0.0`, the first public
+   release, keep running against the new binary. Releasing `v1.0.0` itself
+   skips this step. Otherwise read the diff below and confirm that no field
+   those files need became required and that no `status.json` key or `pods`
+   subcommand the `v1.0.0` plugins use was removed or changed.
+
+   ```sh
+   git diff v1.0.0 "$release_commit" -- 'crates/core/src/prefs*' 'crates/core/src/case_memory*' \
+       'crates/core/src/status*' crates/daemon/src/daemon/keys.rs crates/daemon/src/cli.rs
+   ```
 
 ## Push the tag
 
