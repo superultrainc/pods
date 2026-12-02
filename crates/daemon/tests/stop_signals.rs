@@ -23,20 +23,20 @@ mod tests {
 
     use super::support::{DAEMON_LOG, Daemon, HANG_LIMIT, Session, binary, wait_within};
 
-    /// SIGTERM is signal 15, so Linux represents it at bit 14 in `SigBlk`.
-    const SIGTERM_BIT: u64 = 1 << 14;
+    /// SIGTERM 15, SIGINT 2 and SIGHUP 1 sit at bits 14, 1 and 0 of `SigBlk`.
+    const STOP_SIGNAL_BITS: u64 = (1 << 14) | (1 << 1) | 1;
     const DAEMON_EXIT_LIMIT: Duration = Duration::from_secs(2);
     const WATCH_EXIT_LIMIT: Duration = Duration::from_secs(1);
     const STATUS_EXIT_LIMIT: Duration = Duration::from_millis(2500);
 
-    fn blocked_sigterm(session: &Session, subcommand: &str) -> Command {
+    fn blocked_stop_signals(session: &Session, subcommand: &str) -> Command {
         session.command(
             Path::new("/usr/bin/env"),
-            &["--block-signal=TERM", binary(), subcommand],
+            &["--block-signal=TERM,INT,HUP", binary(), subcommand],
         )
     }
 
-    // Sample input: `SigBlk:\t0000000000004000`
+    // Sample input: `SigBlk:\t0000000000004003`
     fn blocked_mask(process: &Daemon) -> u64 {
         let status = fs::read_to_string(format!("/proc/{}/status", process.pid())).unwrap();
         let mask = status
@@ -50,7 +50,7 @@ mod tests {
     fn daemon_started_with_blocked_sigterm_stops_cleanly() {
         let session = Session::new();
         let mut daemon =
-            session.spawn_command(&mut blocked_sigterm(&session, "daemon"), DAEMON_LOG);
+            session.spawn_command(&mut blocked_stop_signals(&session, "daemon"), DAEMON_LOG);
         session.wait_accepting();
         assert!(
             session.state_file().is_file(),
@@ -64,7 +64,7 @@ mod tests {
             DAEMON_EXIT_LIMIT,
             || daemon.child.try_wait().unwrap(),
         );
-        assert_eq!(mask & SIGTERM_BIT, 0, "SigBlk={mask:016x}");
+        assert_eq!(mask & STOP_SIGNAL_BITS, 0, "SigBlk={mask:016x}");
         assert_eq!(status.code(), Some(0), "{}", daemon.log());
         assert!(!session.socket().try_exists().unwrap());
         assert!(!session.state_file().try_exists().unwrap());
@@ -77,7 +77,7 @@ mod tests {
         let (reader, writer) = UnixStream::pair().unwrap();
         reader.set_read_timeout(Some(HANG_LIMIT)).unwrap();
         let log = session.dir.path().join("watch.log");
-        let child = blocked_sigterm(&session, "watch")
+        let child = blocked_stop_signals(&session, "watch")
             .stdout(Stdio::from(OwnedFd::from(writer)))
             .stderr(File::create(&log).unwrap())
             .spawn()
@@ -113,7 +113,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let started = Instant::now();
         let mut client =
-            session.spawn_command(&mut blocked_sigterm(&session, "status"), "status.log");
+            session.spawn_command(&mut blocked_stop_signals(&session, "status"), "status.log");
         let _peer = wait_within("status connection", STATUS_EXIT_LIMIT, || {
             match listener.accept() {
                 Ok((peer, _)) => Some(peer),
@@ -121,11 +121,13 @@ mod tests {
                 Err(error) => panic!("accepting the status connection: {error}"),
             }
         });
+        let mask = blocked_mask(&client);
         let status = wait_within(
             "status exit while the peer is silent",
             STATUS_EXIT_LIMIT.saturating_sub(started.elapsed()),
             || client.child.try_wait().unwrap(),
         );
+        assert_eq!(mask & STOP_SIGNAL_BITS, 0, "SigBlk={mask:016x}");
         assert!(started.elapsed() <= STATUS_EXIT_LIMIT);
         assert_eq!(status.code(), Some(1));
         assert_eq!(client.log(), "Timed out waiting for a reply to status\n");
