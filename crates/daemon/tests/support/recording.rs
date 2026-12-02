@@ -310,7 +310,7 @@ impl GraphDelivery {
 
     pub(crate) fn deficit(self) -> f64 {
         let ratio = |(delivered, expected): (usize, usize)| {
-            if expected == 0 || delivered >= expected {
+            if delivered >= expected {
                 return 0.0;
             }
             let missing = u32::try_from(expected.saturating_sub(delivered)).unwrap_or(u32::MAX);
@@ -559,8 +559,8 @@ fn one_quantum_shared_gap(
     }
     let (joined_heard, heard_gaps) = bridge_one_quantum_gaps(heard, quantum);
     let (joined_witnessed, witnessed_gaps) = bridge_one_quantum_gaps(witnessed, quantum);
-    let same = !heard_gaps.is_empty()
-        && heard_gaps.len() == witnessed_gaps.len()
+    // The caller judged both hearings cut, so with no gap the bridged marks are still cut.
+    let same = heard_gaps.len() == witnessed_gaps.len()
         && heard_gaps
             .iter()
             .zip(&witnessed_gaps)

@@ -25,6 +25,8 @@ const CYCLE: usize = 320;
 const MARK_AMPLITUDE: f64 = 8_000.0;
 /// Where a hole starts inside the first word.
 const SPLIT_OFFSET: usize = 300;
+/// Where the second word starts.
+const SECOND_WORD: usize = LEAD.saturating_add(WORD).saturating_add(BETWEEN);
 /// One 2.5 ms analysis window at 16 kHz.
 const WINDOW: usize = 40;
 /// Both recorders 5 % short of wall time, past the 4.5 % the reader can catch up.
@@ -142,7 +144,11 @@ type Judged = Result<Vec<std::ops::Range<usize>>, CaptureError>;
 
 /// The two words with `length` samples zeroed from `at`, as both recorders heard them.
 fn holed(at: usize, length: usize) -> Vec<i16> {
-    let mut samples = heard();
+    hole(heard(), at, length)
+}
+
+/// `samples` with `length` samples zeroed from `at`.
+fn hole(mut samples: Vec<i16>, at: usize, length: usize) -> Vec<i16> {
     samples[at..at.saturating_add(length)].fill(0);
     samples
 }
@@ -161,11 +167,16 @@ fn judged(samples: &[i16], delivery: GraphDelivery, counts: Counts, log: &str) -
 
 /// The judgement of what the capture heard and what the witness heard, the witness on its own grid.
 fn judged_apart(capture: &[i16], witness: &[i16]) -> Judged {
+    judged_apart_on(capture, witness, GraphDelivery::FULL)
+}
+
+/// The judgement of two hearings on a graph that delivered `delivery`, the witness on its own grid.
+fn judged_apart_on(capture: &[i16], witness: &[i16], delivery: GraphDelivery) -> Judged {
     judge_capture(
         capture,
         &witnessed(witness),
         &[span_of(WORD); 2],
-        GraphDelivery::FULL,
+        delivery,
         Counts::default(),
         "",
     )
@@ -178,6 +189,10 @@ fn is_rig_miss(result: &Judged, class: &str) -> bool {
 fn is_daemon_fault(result: &Judged) -> bool {
     let fault = "both recorders failed";
     matches!(result, Err(CaptureError::DaemonFault(detail)) if detail.starts_with(fault))
+}
+
+fn is_timing_miss(detail: Option<&str>) -> bool {
+    detail.is_some_and(|detail| detail.starts_with("the rig missed its timing"))
 }
 
 #[test]
@@ -433,4 +448,189 @@ fn a_rig_miss_then_a_daemon_fault_fails_on_the_second_attempt() {
         };
         judged(samples, delivery, Counts::default(), "").err()
     });
+}
+
+#[test]
+fn a_cut_beside_a_recorder_that_counted_no_wall_time_is_a_daemon_fault() {
+    let cut = holed(LEAD.saturating_add(WORD).saturating_sub(CYCLE), CYCLE);
+    let (none, short) = ((0, 0), (900, 1_000));
+    for (capture, witness) in [(none, short), (short, none)] {
+        let delivery = GraphDelivery {
+            capture,
+            witness,
+            ..GraphDelivery::FULL
+        };
+        let result = judged(&cut, delivery, Counts::default(), "");
+        assert!(
+            is_daemon_fault(&result),
+            "capture {capture:?}, witness {witness:?}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn a_word_one_window_over_the_floor_is_whole_and_one_under_is_cut() {
+    // The floor is 792 samples: these tail cuts leave the capture's first mark 800 and 760 long.
+    const OVER: usize = 160;
+    const UNDER: usize = 200;
+    let end = LEAD.saturating_add(WORD);
+    let over = holed(end.saturating_sub(OVER), OVER);
+    let result = judged(&over, GraphDelivery::FULL, Counts::default(), "");
+    assert!(
+        matches!(&result, Ok(marks) if *marks == dictation_marks(&over)),
+        "800 samples: {result:?}"
+    );
+    let under = holed(end.saturating_sub(UNDER), UNDER);
+    let result = judged(&under, GraphDelivery::FULL, Counts::default(), "");
+    assert!(
+        is_rig_miss(&result, "only capture failed"),
+        "760 samples: {result:?}"
+    );
+}
+
+#[test]
+fn a_route_the_daemon_decided_is_no_setup_race() {
+    let log = "mic: recorder linked\nmic: route dictation (1 recorders)\n";
+    let intact = heard();
+    let result = judged(&intact, GraphDelivery::FULL, Counts::default(), log);
+    assert!(
+        matches!(&result, Ok(marks) if *marks == dictation_marks(&intact)),
+        "intact run: {result:?}"
+    );
+    let cut = holed(LEAD.saturating_add(WORD).saturating_sub(CYCLE), CYCLE);
+    let result = judged(&cut, LOST_A_CYCLE, Counts::default(), log);
+    assert!(is_daemon_fault(&result), "cut run: {result:?}");
+}
+
+#[test]
+fn a_word_lost_beside_a_one_quantum_shared_gap_is_a_daemon_fault() {
+    let split = holed(LEAD.saturating_add(SPLIT_OFFSET), 170);
+    let gone = hole(split.clone(), SECOND_WORD, WORD);
+    let tail = SECOND_WORD.saturating_add(WORD).saturating_sub(CYCLE);
+    let cut = hole(split.clone(), tail, CYCLE);
+    let cases = [
+        ("both lost the second word", &gone, &gone),
+        ("both cut the second word", &cut, &cut),
+        ("only the capture lost it", &gone, &split),
+        ("only the witness lost it", &split, &gone),
+    ];
+    for (case, capture, witness) in cases {
+        let result = judged_apart_on(capture, witness, LOST_A_CYCLE);
+        assert!(is_daemon_fault(&result), "{case}: {result:?}");
+    }
+}
+
+#[test]
+fn one_quantum_gaps_in_different_words_or_numbers_are_a_daemon_fault() {
+    let first = holed(LEAD.saturating_add(SPLIT_OFFSET), 170);
+    let second_at = SECOND_WORD.saturating_add(SPLIT_OFFSET);
+    let second = holed(second_at, 170);
+    let both = hole(first.clone(), second_at, 170);
+    let cases = [
+        ("in different words", &first, &second),
+        ("one more in the capture", &both, &first),
+        ("one more in the witness", &first, &both),
+    ];
+    for (case, capture, witness) in cases {
+        let result = judged_apart_on(capture, witness, LOST_A_CYCLE);
+        assert!(is_daemon_fault(&result), "{case}: {result:?}");
+    }
+}
+
+#[test]
+fn one_quantum_gaps_are_one_shared_gap_only_within_ten_ms() {
+    // On the witness's grid a hole 160 samples later reads 160 later, and one 180 later reads 200 later.
+    const NEAR: usize = 160;
+    const FAR: usize = 180;
+    let at = LEAD.saturating_add(SPLIT_OFFSET);
+    let first = holed(at, 170);
+    let near = holed(at.saturating_add(NEAR), 170);
+    let result = judged_apart_on(&first, &near, LOST_A_CYCLE);
+    assert!(
+        is_rig_miss(&result, "one-quantum shared graph gap"),
+        "{NEAR} apart: {result:?}"
+    );
+    let far = holed(at.saturating_add(FAR), 170);
+    let result = judged_apart_on(&first, &far, LOST_A_CYCLE);
+    assert!(is_daemon_fault(&result), "{FAR} apart: {result:?}");
+}
+
+#[test]
+fn recorders_that_began_a_cycle_apart_agree() {
+    let heard = heard();
+    let later = [&[0; CYCLE][..], &witnessed(&heard)[..]].concat();
+    assert_eq!(recorders_disagree(&heard, &later), None, "witness first");
+    let later = [&[0; CYCLE][..], &heard[..]].concat();
+    assert_eq!(
+        recorders_disagree(&later, &witnessed(&heard)),
+        None,
+        "capture first"
+    );
+}
+
+#[test]
+fn a_gap_inside_a_word_closes_only_up_to_ten_ms_on_each_grid() {
+    // The capture's grid reads these holes as 120 and 160 samples, the witness's as 160 and 200.
+    const CLOSED: usize = 170;
+    const SPLIT: usize = 210;
+    let at = LEAD.saturating_add(SPLIT_OFFSET);
+    let closed = holed(at, CLOSED);
+    let detail = recorders_disagree(&closed, &witnessed(&closed));
+    assert_eq!(detail, None, "{CLOSED} samples");
+    let split = holed(at, SPLIT);
+    let detail = recorders_disagree(&split, &witnessed(&split));
+    assert!(
+        is_timing_miss(detail.as_deref()),
+        "{SPLIT} samples: {detail:?}"
+    );
+}
+
+#[test]
+fn a_word_only_one_recorder_heard_is_a_rig_miss() {
+    let heard = heard();
+    let lost = holed(SECOND_WORD, WORD);
+    let detail = recorders_disagree(&heard, &witnessed(&lost));
+    assert!(
+        is_timing_miss(detail.as_deref()),
+        "capture only: {detail:?}"
+    );
+    let detail = recorders_disagree(&lost, &witnessed(&heard));
+    assert!(
+        is_timing_miss(detail.as_deref()),
+        "witness only: {detail:?}"
+    );
+}
+
+#[test]
+fn a_mark_only_one_recorder_holds_passes_only_within_ten_ms_of_the_stop() {
+    // The capture's last mark starts at 10,000, and the witness lost the cycle where that word began.
+    const AT_BOUND: usize = 10_160;
+    let heard = heard();
+    let lost = witnessed(&holed(SECOND_WORD, CYCLE));
+    let detail = recorders_disagree(&heard[..AT_BOUND], &lost);
+    assert_eq!(detail, None, "160 samples before the stop");
+    let detail = recorders_disagree(&heard[..AT_BOUND.saturating_add(1)], &lost);
+    assert!(is_timing_miss(detail.as_deref()), "161 samples: {detail:?}");
+}
+
+#[test]
+fn a_word_placed_over_ten_ms_off_at_either_end_is_a_rig_miss() {
+    // On the witness's grid these holes move its last word's start 160 and 200 samples late, and its end 160 and 200 early.
+    let end = SECOND_WORD.saturating_add(WORD);
+    let cases = [
+        (SECOND_WORD, 120, false),
+        (SECOND_WORD, 160, true),
+        (end.saturating_sub(160), 160, false),
+        (end.saturating_sub(200), 200, true),
+    ];
+    let heard = heard();
+    for (at, length, apart) in cases {
+        let detail = recorders_disagree(&heard, &witnessed(&holed(at, length)));
+        let class = if apart {
+            is_timing_miss(detail.as_deref())
+        } else {
+            detail.is_none()
+        };
+        assert!(class, "hole of {length} at {at}: {detail:?}");
+    }
 }
