@@ -8,11 +8,11 @@
 <p align="center"><b>AirPods on Linux, made by Superwhisper.</b></p>
 
 <p align="center">
-  <a href="#install">Install</a> &nbsp;·&nbsp;
-  <a href="#what-you-get">What you get</a> &nbsp;·&nbsp;
-  <a href="#the-microphone">Microphone</a> &nbsp;·&nbsp;
-  <a href="#how-fast-it-is">Speed</a> &nbsp;·&nbsp;
-  <a href="#your-desktop">Desktops</a> &nbsp;·&nbsp;
+  <a href="#install">Install</a> &nbsp;&middot;&nbsp;
+  <a href="#what-you-get">What you get</a> &nbsp;&middot;&nbsp;
+  <a href="#the-microphone">Microphone</a> &nbsp;&middot;&nbsp;
+  <a href="#how-fast-it-is">Speed</a> &nbsp;&middot;&nbsp;
+  <a href="#your-desktop">Desktops</a> &nbsp;&middot;&nbsp;
   <a href="#your-distro">Distros</a>
 </p>
 
@@ -35,8 +35,9 @@ curl -fsSL https://github.com/superultrainc/pods/releases/latest/download/instal
 
 One command, on x86-64 or ARM64. The installer covers Arch, Debian, Ubuntu,
 Fedora, openSUSE and the distros built on them
-([which releases](#your-distro)). NixOS has a flake. Pods runs as a sandboxed
-systemd user service, not as root.
+([which releases](#your-distro)). NixOS has a flake. Pods runs as a hardened
+systemd user service under your account. Filesystem sandboxing requires a host
+that lets systemd set up mounts in an unprivileged user namespace.
 
 ## What you get
 
@@ -138,7 +139,7 @@ sets up the one you run.
 <table>
 <tr>
 <td width="33%" valign="top" align="center"><img src="docs/screenshots/omarchy-max.png" alt="The Pods panel on Omarchy for AirPods Max 2: one headphones battery at 88% and charging, four listening modes with Noise Cancellation selected, Conversation Awareness off, and ear detection set to pause when removed" width="100%"><br><b>AirPods Max 2 on Omarchy</b><br><br><img src="docs/screenshots/omarchy-low-battery.png" alt="The Pods panel on Omarchy for AirPods (3rd generation): the left bud at 95% and in the ear, the right bud at 18% with a red meter, the case at 72%, and ear detection set to pause when one bud is out" width="100%"><br><b>A bud running low</b></td>
-<td width="33%" valign="top" align="center"><img src="docs/screenshots/gnome-quick-settings.png" alt="GNOME Quick Settings with an AirPods tile reading Adaptive · 18%, and its menu open: battery meters, the listening modes, the Adaptive noise slider, Conversation Awareness, One-Bud ANC and ear detection" width="100%"><br><b>GNOME Quick Settings</b></td>
+<td width="33%" valign="top" align="center"><img src="docs/screenshots/gnome-quick-settings.png" alt="GNOME Quick Settings with an AirPods tile reading Adaptive &middot; 18%, and its menu open: battery meters, the listening modes, the Adaptive noise slider, Conversation Awareness, One-Bud ANC and ear detection" width="100%"><br><b>GNOME Quick Settings</b></td>
 <td width="33%" valign="top" align="center"><img src="docs/screenshots/waybar-tray.png" alt="The Pods tray menu opened from Waybar: AirPods Pro 2 (USB-C), left 65%, right 82% and charging, case 91%, radio items for the listening modes, the Adaptive noise submenu, check boxes for Conversation Awareness and One-Bud ANC, and the ear detection submenu" width="100%"><br><b>Waybar tray</b></td>
 </tr>
 </table>
