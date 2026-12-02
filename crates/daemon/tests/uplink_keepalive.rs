@@ -59,13 +59,14 @@ mod tests {
         let started = Instant::now();
         while started.elapsed() < REAL_TIME_SLACK {
             let dump = server.dump();
-            let serial = dump
+            let serials: Vec<&Value> = dump
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|object| object["info"]["props"]["node.name"] == KEEPALIVE)
-                .map(|node| node["info"]["props"]["object.serial"].clone());
-            assert_eq!(serial.as_ref(), held, "{dump}");
+                .filter(|object| object["info"]["props"]["node.name"] == KEEPALIVE)
+                .map(|node| &node["info"]["props"]["object.serial"])
+                .collect();
+            assert_eq!(serials, held.into_iter().collect::<Vec<_>>(), "{dump}");
         }
     }
 
