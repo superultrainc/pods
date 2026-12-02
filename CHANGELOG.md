@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.2] - 2026-12-02
+
+- Keep install and uninstall cycles from adding blank lines to `~/.bashrc`
+  and `~/.zshrc`. Build the cleaned text in memory during uninstall so a full
+  or read-only `XDG_RUNTIME_DIR` cannot truncate either file (#98).
+- Limit the installer and per-user setup BlueZ D-Bus probes to two seconds
+  and disable service auto-start. Setup no longer stalls for 25 seconds on
+  hosts without a running Bluetooth adapter (#101).
+- Clarify how the hardened systemd user service runs on Ubuntu 24.04 when
+  unprivileged user mounts are restricted (#96).
+- Add `packaging/dependencies.sh list` to print the packages Pods needs on
+  the current distribution. Expand packaging CI coverage and make the
+  Bluetooth and dictation tests more reliable (#97, #99, #100, #102).
+
 ## [1.0.1] - 2026-12-02
 
 - Start the systemd user service on hosts that restrict capabilities in
