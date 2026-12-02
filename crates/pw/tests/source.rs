@@ -492,7 +492,7 @@ mod tests {
         server.link(NAME, mic.node());
         assert_eq!(events.recv_timeout(WITHIN), Ok(Event::Streaming));
         let source_threads = threads();
-        let sink = Recorder::raw_float(&server, KEEPALIVE, &dir.path().join("keepalive.raw"));
+        let sink = Recorder::float(&server, KEEPALIVE, &dir.path().join("keepalive.wav"));
         let node = server.wait_node(sink.node(), WITHIN);
         let serial = node["info"]["props"]["object.serial"].as_u64().unwrap();
         let serial = u32::try_from(serial).unwrap();
@@ -516,10 +516,8 @@ mod tests {
             source_threads,
             "the keepalive started another thread"
         );
-        let bytes = sink.finish_float();
-        let (samples, remainder) = bytes.as_chunks::<{ size_of::<f32>() }>();
+        let samples = sink.finish_float();
         assert!(samples.len() >= wanted);
-        assert_eq!(remainder, [0_u8; 0]);
         assert!(
             samples
                 .iter()
