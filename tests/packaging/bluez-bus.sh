@@ -144,9 +144,11 @@ bluez_bus_wait_for() {
 # Starts the private bus in a new fixture folder, with a silent org.bluez owner or only an org.bluez service file.
 bluez_bus_start() {
     local mode=$1
-    bluez_bus_dir="$fixture/bluez-bus-$mode"
+    # Every character here needs a D-Bus address or bus XML escape, so a missing escape fails the case.
+    bluez_bus_dir="$fixture/bluez-bus;&<~%-$mode"
+    # D-Bus takes only [-0-9A-Za-z_/.*] unescaped, and quote() never escapes "~".
     bluez_bus_address=$("$(bluez_host_command python3)" -I -c \
-        'import sys, urllib.parse; print("unix:path=" + urllib.parse.quote(sys.argv[1], safe="/._-*"))' \
+        'import sys, urllib.parse as u; print("unix:path=" + u.quote(sys.argv[1], safe="/._-*").replace("~", "%7E"))' \
         "$bluez_bus_dir/bus")
     mkdir -- "$bluez_bus_dir" "$bluez_bus_dir/bin"
     ln -s -- "$(bluez_host_command busctl)" "$bluez_bus_dir/bin/busctl"
