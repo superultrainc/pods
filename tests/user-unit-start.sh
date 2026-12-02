@@ -210,9 +210,29 @@ printf '%s\n' 'Testing a missing unit file'
 missing_unit=$fixture/no-such.service
 run_helper true 0 active 0 0 '' 1 1 "$missing_unit" restricted
 ((status != 0)) || fail 'helper succeeded on a missing unit file'
-grep -Fq 'user-unit-start:' step.err || fail 'missing script name for missing unit file'
-grep -Fq "$missing_unit" step.err || fail 'error did not name the missing unit file'
+grep -Fxq "user-unit-start: cannot read unit file: $missing_unit" step.err || fail 'missing unit file error did not name the file'
 [[ ! -s commands.log ]] || fail 'helper ran commands despite missing unit file'
+
+printf '%s\n' 'Testing a directory and an unreadable file given as the unit file'
+directory_unit=$fixture/directory.service
+mkdir -- "$directory_unit"
+run_helper true 0 active 0 0 '' 1 1 "$directory_unit" restricted
+((status != 0)) || fail 'helper succeeded on a directory given as the unit file'
+grep -Fxq "user-unit-start: cannot read unit file: $directory_unit" step.err || fail 'directory error did not name the directory'
+[[ ! -s commands.log ]] || fail 'helper ran commands for a directory given as the unit file'
+
+unreadable_unit=$fixture/unreadable.service
+cp -- "$shipped_unit" "$unreadable_unit"
+chmod 0000 -- "$unreadable_unit"
+# Root reads a mode 0000 file, so this case runs only for a caller that cannot.
+if [[ -r $unreadable_unit ]]; then
+    printf '%s\n' 'Skipping the unreadable unit file case: this caller can read a mode 0000 file'
+else
+    run_helper true 0 active 0 0 '' 1 1 "$unreadable_unit" restricted
+    ((status != 0)) || fail 'helper succeeded on an unreadable unit file'
+    grep -Fxq "user-unit-start: cannot read unit file: $unreadable_unit" step.err || fail 'unreadable unit file error did not name the file'
+    [[ ! -s commands.log ]] || fail 'helper ran commands for an unreadable unit file'
+fi
 
 printf '%s\n' 'Testing a unit file with no UMask= line, UMask= outside [Service], or no hardening line'
 cat > "$fixture/no-umask.service" <<'UNIT'
@@ -342,6 +362,13 @@ grep -Fxq "$user_unit=inactive" step.out || fail 'helper did not print the inact
 grep -Fq "user-unit-start: $user_unit is not active" step.err || fail 'missing inactive user manager error'
 ! grep -Fxq 'systemd-run' commands.log || fail 'systemd-run ran despite inactive user manager'
 
+printf '%s\n' 'Testing a reloading user manager, for which is-active exits 0'
+run_helper true 0 reloading 0 0 '' 1 1 "$shipped_unit" restricted
+((status != 0)) || fail 'helper succeeded when user manager was reloading'
+grep -Fxq "$user_unit=reloading" step.out || fail 'helper did not print the reloading user manager state'
+grep -Fxq "user-unit-start: $user_unit is not active (reloading, exit 0)" step.err || fail 'missing reloading user manager error'
+! grep -Fxq 'systemd-run' commands.log || fail 'systemd-run ran despite reloading user manager'
+
 printf '%s\n' 'Testing a failing systemctl --version'
 run_helper true 1 active 0 0 '' 1 1 "$shipped_unit" restricted
 ((status != 0)) || fail 'helper succeeded when systemctl --version failed'
@@ -363,5 +390,13 @@ run_helper true 0 active 0 0 '' 1 1 "$fixture/semicolon.service" restricted
 ((status == 0)) || fail "expected exit 0 on a unit with a semicolon comment, got $status"
 printf '%s\n' --user --wait --collect "--unit=$probe_unit" -p UMask=0077 -p NoNewPrivileges=yes /usr/bin/true > expected-args.log
 diff -u expected-args.log args.log || fail 'semicolon comment line leaked into systemd-run arguments'
+
+printf '%s\n' 'Testing that a last hardening line with no final newline is passed on'
+printf '%s\n' '[Service]' 'ExecStart=/usr/bin/true' 'UMask=0077' > "$fixture/no-final-newline.service"
+printf '%s' 'NoNewPrivileges=yes' >> "$fixture/no-final-newline.service"
+run_helper true 0 active 0 0 '' 1 1 "$fixture/no-final-newline.service" restricted
+((status == 0)) || fail "expected exit 0 on a unit with no final newline, got $status"
+printf '%s\n' --user --wait --collect "--unit=$probe_unit" -p UMask=0077 -p NoNewPrivileges=yes /usr/bin/true > expected-args.log
+diff -u expected-args.log args.log || fail 'last line with no final newline was not passed to systemd-run'
 
 printf '%s\n' 'User unit start helper tests passed'

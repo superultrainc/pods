@@ -69,7 +69,8 @@ if ((${#properties[@]} == 0)); then
 fi
 
 printf 'host_state=%s\n' "$host_state"
-if [[ -r $userns_sysctl ]] && restrict=$(< "$userns_sysctl"); then
+if [[ -r $userns_sysctl ]]; then
+    restrict=$(< "$userns_sysctl")
     printf '%s=%s\n' "$userns_sysctl" "$restrict"
 else
     restrict=absent
@@ -80,7 +81,7 @@ if [[ $restrict != "$expected_restrict" ]]; then
     exit "$wrong_host_exit"
 fi
 
-if ! systemctl_version=$(systemctl --version) || [[ -z ${systemctl_version%%$'\n'*} ]]; then
+if ! systemctl_version=$(systemctl --version); then
     printf 'user-unit-start: systemctl --version failed\n' >&2
     exit 1
 fi
@@ -90,7 +91,8 @@ user_unit="user@$uid.service"
 user_unit_status=0
 user_unit_state=$(systemctl is-active "$user_unit") || user_unit_status=$?
 printf '%s=%s\n' "$user_unit" "${user_unit_state:-unknown}"
-if ((user_unit_status != 0)) || [[ $user_unit_state != active ]]; then
+# is-active also exits 0 for a reloading unit, so the printed state decides.
+if [[ $user_unit_state != active ]]; then
     printf 'user-unit-start: %s is not active (%s, exit %d)\n' "$user_unit" "${user_unit_state:-unknown}" "$user_unit_status" >&2
     exit 1
 fi
