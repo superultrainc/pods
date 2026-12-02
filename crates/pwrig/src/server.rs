@@ -133,14 +133,16 @@ impl Server {
     pub fn link(&self, from: &str, to: &str) {
         let outputs = self.ports(from, Direction::Output);
         let inputs = self.ports(to, Direction::Input);
-        assert_eq!(
-            outputs.len(),
-            inputs.len(),
-            "`{from}` has the ports {outputs:?} and `{to}` has {inputs:?}"
-        );
-        for (output, input) in outputs.iter().zip(&inputs) {
-            self.run("pw-link", &[output, input]);
-        }
+        self.link_ports(from, &outputs, to, &inputs);
+    }
+
+    /// Makes the ports of all three nodes first, then links `first` and `second` to `from` back to back.
+    pub fn link_pair(&self, from: &str, first: &str, second: &str) {
+        let outputs = self.ports(from, Direction::Output);
+        let first_inputs = self.ports(first, Direction::Input);
+        let second_inputs = self.ports(second, Direction::Input);
+        self.link_ports(from, &outputs, first, &first_inputs);
+        self.link_ports(from, &outputs, second, &second_inputs);
     }
 
     /// Sends SIGTERM and waits for a clean exit, after which the server has removed its socket.
@@ -248,6 +250,18 @@ impl Server {
             process.log()
         );
         tool_output(program, &printed)
+    }
+
+    /// Links the ports `from` has to the ports `to` has, one by one.
+    fn link_ports(&self, from: &str, outputs: &[String], to: &str, inputs: &[String]) {
+        assert_eq!(
+            outputs.len(),
+            inputs.len(),
+            "`{from}` has the ports {outputs:?} and `{to}` has {inputs:?}"
+        );
+        for (output, input) in outputs.iter().zip(inputs) {
+            self.run("pw-link", &[output, input]);
+        }
     }
 
     /// The ports of node `name` in `direction`, setting its port configuration when it has none yet.

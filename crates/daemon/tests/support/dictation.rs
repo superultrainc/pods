@@ -10,7 +10,7 @@ use pods_pwrig::{Recorder, Server};
 use pods_samples::MODEL_NUMBER;
 
 use super::audio::{FakeAudio, Recorder as Listed, RecorderId};
-use super::pipewire::{link_pair, node_name, record, start, wait_node};
+use super::pipewire::{node_name, record, start, wait_node};
 use super::recording::{JudgedCapture, frames_at};
 use super::rig::{Device, Rig};
 use super::uplink::{read_up_to_now, rig_with_audio, starts, stops, wait_mic};
@@ -145,7 +145,7 @@ pub(crate) fn judged_capture<'server>(
     let dir = rig.session().dir.path();
     let capture = Recorder::superwhisper(server, &source, &dir.join("dictation.wav"));
     let witness = Recorder::witness(server, &source, &dir.join("witness.wav"));
-    link_pair(server, &source, capture.node(), witness.node());
+    server.link_pair(&source, capture.node(), witness.node());
     JudgedCapture::new(capture, witness, min_quantum)
 }
 
@@ -159,7 +159,7 @@ pub(crate) fn relink_judged_capture<'server>(
     let source = node_name();
     let file = rig.session().dir.path().join("witness.wav");
     let witness = Recorder::witness(server, &source, &file);
-    link_pair(server, &source, capture.node(), witness.node());
+    server.link_pair(&source, capture.node(), witness.node());
     JudgedCapture::new(capture, witness, min_quantum)
 }
 
