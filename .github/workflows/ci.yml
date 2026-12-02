@@ -86,10 +86,11 @@ jobs:
                 home_manager=true ;;
             esac
             case "$path" in
-              packaging/systemd/*.service|packaging/package/*.service|packaging/install.sh|packaging/uninstall.sh|packaging/common.sh|packaging/dependencies.sh|packaging/ci/apt-install.sh|packaging/ci/user-unit-start.sh|tests/user-unit-start.sh|.github/workflows/ci.yml)
+              packaging/install.sh|packaging/uninstall.sh|packaging/common.sh|packaging/dependencies.sh|packaging/ci/apt-install.sh|packaging/ci/user-unit-start.sh|tests/user-unit-start.sh)
                 user_unit=true ;;
             esac
           done <<< "$changed"
+          # The rust list holds both unit files and this workflow, so every rust path also starts user-unit.
           if [ "$rust" = true ]; then user_unit=true; fi
           printf 'rust=%s\npw_ffi=%s\npw_sanitize=%s\nplugin=%s\npackaging=%s\nlicenses=%s\nslow=%s\nhome_manager=%s\nuser_unit=%s\n' \
             "$rust" "$pw_ffi" "$pw_sanitize" "$plugin" "$packaging" "$licenses" "$slow" "$home_manager" "$user_unit" >> "$GITHUB_OUTPUT"
