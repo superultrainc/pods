@@ -281,7 +281,7 @@ done
 printf '%s\n' 'Testing a succeeding command whose installed client status call fails'
 STUB_PODS_EXIT=$daemon_unavailable_exit STUB_PODS_STDOUT='' STUB_PODS_STDERR='Could not connect to the pods daemon' \
     run_helper true 1 1 restricted fake-installer --from-source
-((status == 0)) || fail "expected exit 0 when only the printed pods status call failed, got $status"
+((status == 1)) || fail "expected exit 1 when pods status failed after a succeeding command, got $status"
 expected_stdout=$(printf '%s\n' \
     'host_state=restricted' \
     "$userns_file=1")
