@@ -259,6 +259,19 @@ for rc in .bashrc .zshrc; do
         printf '\n%s\n%s\n' "$marker" "$export_line"
     } | cmp -- - "$HOME/$rc"
 done
+
+printf '%s\n' 'Testing that rc cleanup needs no scratch file in the runtime folder'
+mkdir -m 0500 -- "$fixture/read-only-runtime"
+for rc in .bashrc .zshrc; do
+    {
+        cat -- "$fixture/before$rc"
+        printf '%s\n' "$marker" "$export_line" "$close_line"
+    } > "$HOME/$rc"
+done
+XDG_RUNTIME_DIR="$fixture/read-only-runtime" "$uninstall" > result.log 2>&1
+if grep -Fq 'could not update' result.log; then exit 1; fi
+cmp -- "$fixture/before.bashrc" "$HOME/.bashrc"
+cmp -- "$fixture/before.zshrc" "$HOME/.zshrc"
 mv -f -- "$fixture/saved.bashrc" "$HOME/.bashrc"
 mv -f -- "$fixture/saved.zshrc" "$HOME/.zshrc"
 remove_fixture_file "$fixture/partial.bashrc"
