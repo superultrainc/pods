@@ -156,11 +156,17 @@ grep -Fq -- "recipe: expected one numeric pkgrel in $copy_pkgbuild" step.log ||
     fail 'missing bad-pkgrel message for duplicate lines'
 [[ ! -s $TEST_PODMAN_CALLS ]] || fail 'podman was called for duplicate pkgrel lines'
 
-printf '%s\n' 'Testing matching upstream wiring with a different version and generated checksums'
+printf '%s\n' 'Testing an upstream checkout with no pods recipe folder'
 cat -- "$root/packaging/omarchy/pods/PKGBUILD" > "$copy_pkgbuild"
-mkdir -p -- opr/pkgbuilds
+mkdir -p -- opr/pkgbuilds/other
+run_check "$fixture/opr"
+((status == 1)) || fail "expected exit 1 for a checkout with no pods recipe, got $status"
+grep -Fq 'recipe drift: no pods recipe folder' step.log || fail 'missing no-recipe drift message'
+[[ ! -s $TEST_PODMAN_CALLS ]] || fail 'podman was called despite a missing upstream recipe'
+
+printf '%s\n' 'Testing matching upstream wiring with a different version, pkgrel and generated checksums'
 cp -R -- repo/packaging/omarchy/pods opr/pkgbuilds/
-sed -i -e 's/^pkgver=.*/pkgver=2.0.0/' -e '/^# sha256sums,/d' opr/pkgbuilds/pods/PKGBUILD
+sed -i -e 's/^pkgver=.*/pkgver=2.0.0/' -e 's/^pkgrel=.*/pkgrel=3/' -e '/^# sha256sums,/d' opr/pkgbuilds/pods/PKGBUILD
 cat >> opr/pkgbuilds/pods/PKGBUILD <<'PKGBUILD'
 sha256sums=('a'
             'b')

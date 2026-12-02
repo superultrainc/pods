@@ -37,18 +37,35 @@ finish() {
 }
 trap finish EXIT
 
-# Sample assignments: pkgver=1.0.0 and sha256sums_x86_64=('abc' followed by 'def') on the next line.
+# Sample lines dropped: pkgver=1.0.0, pkgrel=1, and sha256sums_x86_64=('abc' followed by a line 'def').
 recipe_wiring() {
-    sed -E -e '/^pkgver=/d' -e '/^# sha256sums,/d' \
-        -e '/^sha256sums(_[[:alnum:]_]+)?=\([^)]*$/,/\)[[:space:]]*$/d' \
-        -e '/^sha256sums(_[[:alnum:]_]+)?=\(/d' "$1"
+    local line in_sums=0
+    while IFS= read -r line || [[ -n $line ]]; do
+        if ((in_sums)); then
+            if [[ $line == *')'* ]]; then in_sums=0; fi
+            continue
+        fi
+        case $line in
+            pkgver=* | pkgrel=* | '# sha256sums,'*) continue ;;
+            sha256sums=\(* | sha256sums_*=\(*)
+                if [[ $line != *')'* ]]; then in_sums=1; fi
+                continue
+                ;;
+        esac
+        printf '%s\n' "$line"
+    done < "$1"
 }
 
+# check_recipe_drift <checkout>: only a stub checkout with no pkgbuilds folder skips the check.
 check_recipe_drift() {
-    local upstream=$1 file local_wiring upstream_wiring
-    if [[ ! -e $upstream ]]; then
-        printf 'SKIP recipe drift check: no %s\n' "$upstream"
+    local upstream=$1/pkgbuilds/pods file local_wiring upstream_wiring
+    if [[ ! -e $1/pkgbuilds ]]; then
+        printf 'SKIP recipe drift check: no %s\n' "$1/pkgbuilds"
         return
+    fi
+    if [[ ! -d $upstream ]]; then
+        printf 'recipe drift: no pods recipe folder at %s; update the Omarchy package checkout\n' "$upstream" >&2
+        return 1
     fi
     for file in package-user-setup 90-pods-user-setup.hook test.sh; do
         if ! cmp -s -- "$recipe/$file" "$upstream/$file"; then
@@ -198,13 +215,12 @@ bootstrap_omarchy_keyring() {
 # check_steps <channel> <version> <pkgrel> <package file>: install and inspect in a fresh container, the scratch folder read-only.
 check_steps() {
     set -euo pipefail
-    local channel=$1 version=$2 pkgrel=$3 package=/scratch/out/$4 output live_version comparison
+    local channel=$1 version=$2 pkgrel=$3 package=/scratch/out/$4 output live_version comparison siglevel
     local server="https://pkgs.omarchy.org/$channel/x86_64"
     step="Point pacman at $channel"
     trap 'status=$?; ((status == 0)) || printf "FAIL %s (exit %s)\n" "$step" "$status" >&2' EXIT
     if bootstrap_omarchy_keyring "$server" > /tmp/keyring.log 2>&1; then
         bash /opr-helpers/fast-ring-check.sh prepare "$channel" x86_64
-        printf 'PASS %s: Omarchy SigLevel = Required DatabaseOptional\n' "$step"
     else
         cat /tmp/keyring.log >&2
         printf 'WARN %s: Omarchy keyring bootstrap failed; using SigLevel = Never for Omarchy\n' "$step" >&2
@@ -212,8 +228,11 @@ check_steps() {
         # This throwaway Arch image lacks a usable Omarchy keyring; build_steps already checked the bundle with minisign.
         sed -i "\|^\[core\]$|i [omarchy]\nSigLevel = Never\nServer = $server\n" /etc/pacman.conf
         pacman -Syy --noconfirm
-        printf 'PASS %s: Omarchy SigLevel = Never\n' "$step"
     fi
+    # Sample output: PackageRequired, PackageTrustedOnly, DatabaseOptional, DatabaseTrustedOnly, one per line.
+    siglevel=$(pacman-conf --repo=omarchy SigLevel | tr '\n' ' ')
+    [[ -n ${siglevel// /} ]] || { printf 'pacman-conf: no SigLevel for the omarchy repository on %s\n' "$channel" >&2; return 1; }
+    printf 'PASS %s: Omarchy SigLevel = %s\n' "$step" "${siglevel% }"
 
     step="Compare the candidate with live omarchy/pods on $channel"
     if ! output=$(pacman -Si omarchy/pods); then
@@ -241,6 +260,7 @@ check_steps() {
     printf 'PASS %s: vercmp %s %s = %s\n' "$step" "$version-$pkgrel" "$live_version" "$comparison"
 
     step="Install live omarchy/pods on $channel"
+    # pods ships no install scriptlet, and fast-ring-check.sh check installs with --noscriptlet too.
     pacman -S --noconfirm --noscriptlet omarchy/pods
     output=$(pacman -Q pods)
     [[ $output == "pods $live_version" ]] || { printf 'pacman: expected live pods %s on %s, installed %s\n' "$live_version" "$channel" "$output" >&2; return 1; }
@@ -328,7 +348,7 @@ pkgrel=${pkgrel_lines[0]#pkgrel=}
 printf 'PASS %s: %s, %s\n' "$step" "$bundle" "$helpers"
 
 step='Check upstream recipe drift'
-check_recipe_drift "$2/pkgbuilds/pods"
+check_recipe_drift "$2"
 
 step='Make the scratch folder'
 scratch_parent=$(realpath -e -- "${TMPDIR:-/tmp}")
