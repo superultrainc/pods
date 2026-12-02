@@ -91,8 +91,9 @@ prerelease, and the first public tag is `v1.0.0`.
        "$candidate"/pods-linux-x86_64-*/bin/pods daemon
    ```
 
-   The daemon must print no `prefs:`, `keys:` or `case:` line saying a file is
-   unreadable or cannot be read. In a second terminal, the installed
+   The daemon must print no line that starts with `prefs:`, `keys:` or
+   `case:`, since each one reports trouble with those files. In a second
+   terminal, the installed
    `pods-ctl status` and the widget must show the same settings, battery and
    case as before, and a listening mode change and a setting change made from
    the widget must both take effect. Stop the candidate with Ctrl-C, then put
