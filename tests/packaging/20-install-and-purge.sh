@@ -77,7 +77,7 @@ good=$("$pack" --version "$upgrade" --binary "$fixture/pods-upgrade" --output "$
 cmp -- "$root/packaging/plugin/README.md" "$plugin/superwhisper.pods/README.md"
 
 printf '%s\n' 'Testing that a third version removes only the version folder it superseded'
-third=1.2.0
+third=$major.$((minor + 2)).0
 write_binary "$fixture/pods-third" "$third" "$status"
 write_binary "$fixture/pods-third-bad" "$third" 'schema_version but no JSON'
 third_failed=$("$pack" --version "$third" --binary "$fixture/pods-third-bad" --output "$fixture/third-failed-dist" --tree-only)

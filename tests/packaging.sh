@@ -167,12 +167,11 @@ STUB
     chmod 0755 -- "$path"
 }
 
-version=$(
-    # shellcheck source=packaging/common.sh
-    source "$root/packaging/common.sh"
-    repo_version "$root"
-)
-upgrade=1.1.0
+# A child bash keeps the readonly names of common.sh out of this shell.
+version=$(bash -c 'source "$1/packaging/common.sh" && repo_version "$1"' _ "$root")
+# Sample input: 1.0.1 gives the later fixture versions 1.1.0 and 1.2.0.
+IFS=. read -r major minor _ <<< "$version"
+upgrade=$major.$((minor + 1)).0
 status='{"connected":false,"schema_version":1}'
 arch=$(uname -m)
 name="pods-linux-$arch-$version"
