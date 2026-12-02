@@ -12,15 +12,19 @@ pub fn unblock_stop_signals() -> io::Result<()> {
     // SAFETY: set is writable and aligned for sigset_t.
     let result = unsafe { libc::sigemptyset(&raw mut set) };
     if result != 0 {
-        return Err(io::Error::last_os_error());
+        return Err(named("sigemptyset", &io::Error::last_os_error()));
     }
 
-    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+    for (signal, name) in [
+        (libc::SIGTERM, "sigaddset SIGTERM"),
+        (libc::SIGINT, "sigaddset SIGINT"),
+        (libc::SIGHUP, "sigaddset SIGHUP"),
+    ] {
         #[expect(unsafe_code, reason = "libc adds a stop signal to the signal set")]
         // SAFETY: set was initialized by sigemptyset and signal is a valid signal number.
         let result = unsafe { libc::sigaddset(&raw mut set, signal) };
         if result != 0 {
-            return Err(io::Error::last_os_error());
+            return Err(named(name, &io::Error::last_os_error()));
         }
     }
 
@@ -29,7 +33,15 @@ pub fn unblock_stop_signals() -> io::Result<()> {
     let result =
         unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, &raw const set, std::ptr::null_mut()) };
     if result != 0 {
-        return Err(io::Error::from_raw_os_error(result));
+        return Err(named(
+            "pthread_sigmask SIG_UNBLOCK",
+            &io::Error::from_raw_os_error(result),
+        ));
     }
     Ok(())
+}
+
+/// Prefixes an OS error with the libc call and signal that produced it.
+fn named(call: &str, error: &io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{call}: {error}"))
 }
