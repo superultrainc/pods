@@ -167,7 +167,7 @@ STUB
     chmod 0755 -- "$path"
 }
 
-# A child bash keeps the readonly names of common.sh out of this shell.
+# A child bash, not a $( ) subshell that sources common.sh, keeps shellcheck -x -a free of SC2030 and SC2031.
 version=$(bash -c 'source "$1/packaging/common.sh" && repo_version "$1"' _ "$root")
 # Sample input: 1.0.1 gives the later fixture versions 1.1.0 and 1.2.0.
 IFS=. read -r major minor _ <<< "$version"
