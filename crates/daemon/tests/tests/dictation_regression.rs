@@ -3,9 +3,10 @@
 use std::cell::RefCell;
 use std::io::{self, Write};
 
+use pods_mic::{CATCH_UP_BASE, CATCH_UP_FULL};
 use pods_proto::doap::doap_mode_on;
 
-use super::super::super::support::recording::{frames, rms_dbfs, span_of};
+use super::super::super::support::recording::{WINDOW, frames, rms_dbfs, span_of};
 use super::*;
 
 fn mode_set_at(fixture: &Fixture) -> Instant {
@@ -171,11 +172,22 @@ fn late_anchor() -> Option<CaptureError> {
     const FIRST_WORD: u32 = 2;
     const RELEASE: Duration = Duration::from_millis(317);
     const STALL: Duration = Duration::from_millis(67);
-    const MARK_AT: Duration = Duration::from_millis(1_510);
+    const LAST_WORD_FRAME: u32 = 75;
+    const LAST_WORD_START: Duration = FRAME.saturating_mul(LAST_WORD_FRAME);
+    const MARK_AT: Duration = LAST_WORD_START.saturating_add(FRAME.checked_div(2).unwrap());
     const PLAY_WORD: Duration = Duration::from_millis(240);
     const TAIL_DEADLINE: Duration = Duration::from_millis(1_277);
-    // Ruling A closes at most 43 ms in 1 s at 1.045, so the 1,300 ms input keeps 1,252 ms after 5 ms of analysis slack.
-    const TAIL_FLOOR: Duration = Duration::from_millis(1_252);
+    const INPUT_SPAN: Duration = LAST_WORD_START
+        .saturating_add(MARK_LENGTH)
+        .saturating_sub(FRAME.saturating_mul(LEADING));
+    const ANALYSIS_SLACK: Duration = WINDOW.saturating_mul(2);
+    // Separate stalls can renew catch-up across the span; allow one analysis window at each edge.
+    #[expect(clippy::as_conversions, reason = "a const context has no `From`")]
+    const TAIL_FLOOR: Duration = INPUT_SPAN
+        .saturating_mul(CATCH_UP_BASE as u32)
+        .checked_div(CATCH_UP_FULL as u32)
+        .unwrap()
+        .saturating_sub(ANALYSIS_SLACK);
 
     let mut fixture = Fixture::with_recorder_quantum();
     let doap = fixture.device.pods.doap();
@@ -225,7 +237,6 @@ fn late_anchor() -> Option<CaptureError> {
     let delivery = samples.delivery().describe();
     assert_eq!(timing, (0, None), "opening catch-up ran ({delivery})");
     let marks = samples.marks();
-    // The words span 1,300 ms in the input, or less on the recorder clock once the reader catches up.
     let Some(span) = marks[1].end.checked_sub(marks[0].start) else {
         panic!("the last word ended before the first began, {marks:?}");
     };
