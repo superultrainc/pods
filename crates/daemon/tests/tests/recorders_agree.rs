@@ -6,8 +6,8 @@ use pods_samples::opus::MARK_HZ;
 
 use super::super::support::dictation::SERVER_MIN_QUANTUM;
 use super::super::support::recording::{
-    CaptureError, Counts, GraphDelivery, RECORDER_RATE, judge_capture, recorders_disagree,
-    retry_rig_miss, span_of,
+    CaptureError, Counts, GraphDelivery, RECORDER_RATE, dictation_marks, judge_capture,
+    recorders_disagree, retry_rig_miss, span_of,
 };
 
 /// The silence before the first word, on a whole 2.5 ms analysis window of the capture's grid.
@@ -237,7 +237,10 @@ fn the_starvation_bound_is_the_catch_up_rate_on_both_recorders() {
     };
     let intact = heard();
     let result = judged(&intact, at_bound, Counts::default(), "");
-    assert!(result.is_ok(), "4.5 %: {result:?}");
+    assert!(
+        matches!(&result, Ok(marks) if *marks == dictation_marks(&intact)),
+        "4.5 %: {result:?}"
+    );
     let result = judged(&intact, past_bound, Counts::default(), "");
     assert!(is_rig_miss(&result, "graph starved"), "4.6 %: {result:?}");
     let result = judged(&intact, one_starved, Counts::default(), "");
