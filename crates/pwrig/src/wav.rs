@@ -166,7 +166,7 @@ fn sample_format(chunk: &[u8], tag: u16, bits: u16) -> Option<(u32, u16)> {
 mod tests {
     use proptest::prelude::*;
 
-    use super::{FLOAT_HEADER_LEN, HEADER_LEN, encode, parse, parse_float};
+    use super::{BITS, FLOAT_HEADER_LEN, HEADER_LEN, IEEE_FLOAT, PCM, encode, parse, parse_float};
 
     proptest! {
         #[test]
@@ -292,5 +292,29 @@ mod tests {
     fn each_parser_refuses_the_other_format() {
         assert!(parse(&closed_float(&[[0; 4]])).is_none());
         assert!(parse_float(&encode(48_000, &[0, 0]).unwrap()).is_none());
+    }
+
+    /// The format tag and the bits a sample in the `fmt ` chunk, at the same offsets in both headers.
+    const FORMAT_TAG_AT: std::ops::Range<usize> = 20..22;
+    const BITS_AT: std::ops::Range<usize> = 34..36;
+    /// The bits of a float sample, which a PCM parser refuses.
+    const FLOAT_BITS: u16 = 32;
+
+    /// `bytes` with `field` set to `value`.
+    fn with(mut bytes: Vec<u8>, field: std::ops::Range<usize>, value: u16) -> Vec<u8> {
+        bytes[field].copy_from_slice(&value.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn each_parser_checks_the_tag_and_the_bits_on_their_own() {
+        let float = closed_float(&[[0; 4]]);
+        let pcm = encode(48_000, &[0, 0]).unwrap();
+        assert!(parse_float(&float).is_some());
+        assert!(parse(&pcm).is_some());
+        assert!(parse_float(&with(float.clone(), FORMAT_TAG_AT, PCM)).is_none());
+        assert!(parse_float(&with(float, BITS_AT, BITS)).is_none());
+        assert!(parse(&with(pcm.clone(), FORMAT_TAG_AT, IEEE_FLOAT)).is_none());
+        assert!(parse(&with(pcm, BITS_AT, FLOAT_BITS)).is_none());
     }
 }
