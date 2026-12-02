@@ -148,7 +148,7 @@ bluez_bus_start() {
     bluez_bus_dir="$fixture/bluez-bus;&<~%-$mode"
     # D-Bus takes only [-0-9A-Za-z_/.*] unescaped, and quote() never escapes "~".
     bluez_bus_address=$("$(bluez_host_command python3)" -I -c \
-        'import sys, urllib.parse as u; print("unix:path=" + u.quote(sys.argv[1], safe="/._-*").replace("~", "%7E"))' \
+        'import sys; from urllib.parse import quote; print("unix:path=" + quote(sys.argv[1], safe="/._-*").replace("~", "%7E"))' \
         "$bluez_bus_dir/bus")
     mkdir -- "$bluez_bus_dir" "$bluez_bus_dir/bin"
     ln -s -- "$(bluez_host_command busctl)" "$bluez_bus_dir/bin/busctl"
