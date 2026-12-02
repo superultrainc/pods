@@ -516,11 +516,13 @@ if [[ -z ${INVOCATION_ID:-} ]]; then
         printf 'pods: could not write fish PATH file\n' >&2
 fi
 
-# Sample input: b true for Powered, then as 1 "or_patterns".
-if ! busctl --system --timeout=2 get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered >/dev/null 2>&1; then
+# Sample input: v b true for Powered, then v as 1 "or_patterns".
+if ! busctl --system --timeout=2 --auto-start=no call org.bluez /org/bluez/hci0 \
+    org.freedesktop.DBus.Properties Get ss org.bluez.Adapter1 Powered >/dev/null 2>&1; then
     printf 'Pods could not ask BlueZ about hci0. Check that bluetooth.service is running.\n'
-elif ! monitor=$(busctl --system --timeout=2 get-property org.bluez /org/bluez/hci0 \
-    org.bluez.AdvertisementMonitorManager1 SupportedMonitorTypes 2>/dev/null) || [[ $monitor != *or_patterns* ]]; then
+elif ! monitor=$(busctl --system --timeout=2 --auto-start=no call org.bluez /org/bluez/hci0 \
+    org.freedesktop.DBus.Properties Get ss org.bluez.AdvertisementMonitorManager1 SupportedMonitorTypes 2>/dev/null) ||
+    [[ $monitor != *or_patterns* ]]; then
     printf 'BlueZ experimental monitoring is off. Enable it for case, lid and ear state while AirPods are away.\n'
 fi
 printf 'Installed Pods %s. Reopen your shell for the PATH update.\n' "$version"

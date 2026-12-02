@@ -212,11 +212,7 @@ STUB
 done
 
 printf '%s\n' 'Testing the BlueZ hint when BlueZ does not answer'
-cp -- stubs/busctl stubs/busctl.orig
-printf '#!/bin/sh\nexit 1\n' > stubs/busctl
-chmod 0755 -- stubs/busctl
-"$install" --binary "$fixture/pods-good" > result.log 2>&1
-mv -f -- stubs/busctl.orig stubs/busctl
+PODS_TEST_NO_BLUEZ=1 "$install" --binary "$fixture/pods-good" > result.log 2>&1
 if grep -Fq 'BlueZ experimental monitoring is off' result.log; then exit 1; fi
 grep -Fq 'Pods could not ask BlueZ about hci0' result.log
 grep -Fq 'run omarchy pkg add pods or rerun the unpinned web installer' result.log

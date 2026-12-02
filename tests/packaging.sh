@@ -39,6 +39,7 @@ fi
 export PODS_SKIP_PACKAGES=1
 export XDG_CURRENT_DESKTOP=GNOME
 unset PODS_SKIP_SERVICE INVOCATION_ID
+unset PODS_TEST_NO_BLUEZ PODS_TEST_MONITOR
 mkdir -p -- "$HOME" "$XDG_RUNTIME_DIR" "$TMPDIR" "$XDG_CACHE_HOME" stubs
 export PATH="$fixture/stubs:$PATH"
 app="$XDG_DATA_HOME/pods/app"
@@ -121,10 +122,7 @@ case "$2" in
     *) exit 4 ;;
 esac
 STUB
-cat > stubs/busctl <<'STUB'
-#!/bin/sh
-printf 'as 0\n'
-STUB
+cp -- "$root/tests/packaging/busctl-stub.sh" stubs/busctl
 cat > stubs/omarchy <<'STUB'
 #!/bin/sh
 printf '%s\n' "omarchy $*" >> "$TEST_COMMANDS"

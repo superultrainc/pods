@@ -52,11 +52,14 @@ grep -Fqx 'systemctl --user disable --now librepods.service' "$TEST_COMMANDS"
 grep -Fqx 'omarchy plugin disable io.github.thisisgm.omapods' "$TEST_COMMANDS"
 grep -Fqx 'omarchy-shell -q shell rescanPlugins' "$TEST_COMMANDS"
 grep -Fq 'BlueZ experimental monitoring is off' result.log
+if grep -Fq 'Pods could not ask BlueZ about hci0' result.log; then exit 1; fi
 # A home copy on Omarchy never updates, so the installer must name the package that does.
 grep -Fq 'omarchy pkg add pods' result.log
 [[ $(< "$HOME/.zshrc") == 'read-only zshrc' ]]
 chmod 0644 -- "$HOME/.zshrc"
-"$install" --binary "$fixture/pods-good"
+printf '%s\n' 'Testing that supported BlueZ monitoring needs no hint'
+PODS_TEST_MONITOR=1 "$install" --binary "$fixture/pods-good" > result.log 2>&1
+if grep -Fq -e 'Pods could not ask BlueZ about hci0' -e 'BlueZ experimental monitoring is off' result.log; then exit 1; fi
 [[ $(grep -Fxc -- "$marker" "$HOME/.bashrc") == 1 ]]
 [[ $(grep -Fxc -- "$marker" "$HOME/.zshrc") == 1 ]]
 [[ $(grep -Fxc 'omarchy plugin enable superwhisper.pods' "$TEST_COMMANDS") == 1 ]]

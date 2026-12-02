@@ -133,6 +133,7 @@ show_state after
 [[ $(calls 'omarchy-shell -q shell rescanPlugins') == 1 ]]
 [[ $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 2 ]]
 grep -Fq 'BlueZ experimental monitoring is off' "$fixture/result.log"
+if grep -Fq 'Pods could not ask BlueZ about hci0' "$fixture/result.log"; then exit 1; fi
 second_run_changes_nothing
 grep -Fqx 'systemctl --user start podsd.service' "$TEST_COMMANDS"
 
@@ -171,7 +172,7 @@ grep -Fqx "gtk-update-icon-cache -q -t $XDG_DATA_HOME/icons/hicolor" "$TEST_COMM
 [[ $(calls 'systemctl --user disable --now podsd.service') == 1 ]]
 [[ $(calls 'systemctl --user enable podsd.service') == 1 && $(calls 'systemctl --user restart podsd.service') == 1 ]]
 [[ $(calls 'omarchy-shell -q shell rescanPlugins') == 1 && $(calls 'omarchy-shell shell putBarWidget superwhisper.pods {}') == 0 ]]
-if grep -Fq 'BlueZ experimental monitoring' "$fixture/result.log"; then exit 1; fi
+if grep -Fq -e 'Pods could not ask BlueZ about hci0' -e 'BlueZ experimental monitoring' "$fixture/result.log"; then exit 1; fi
 second_run_changes_nothing
 
 printf '%s\n' 'Case: a web installer copy under a data folder reached through a symlink'
