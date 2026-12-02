@@ -61,8 +61,8 @@ prerelease, and the first public tag is `v1.0.0`.
    `../omarchy-pkgs`, which the first command brings up to date. It checks
    for upstream recipe drift, uses `vercmp` to
    reject candidates older than live `omarchy/pods`, and verifies an in-place
-   upgrade on each of `stable`, `rc`, and `edge`. Keep the same shell for the
-   tag step, and proceed after the recipe check passes.
+   upgrade on each of `stable`, `rc`, and `edge`. Keep the same shell for
+   step 4 and the tag step, and proceed after the recipe check passes.
 
    ```sh
    git -C ../omarchy-pkgs pull --ff-only &&
@@ -75,12 +75,12 @@ prerelease, and the first public tag is `v1.0.0`.
    ```
 
 4. Check mixed-version compatibility for `pacman -Syu`; the first release has
-   no previous one and skips this step. Use an Omarchy desktop that runs the
-   previous release from `omarchy/pods`, with the AirPods connected and the bar
-   widget showing, and note what `pods-ctl status` and the widget show. Then
-   save the state folder, stop the packaged daemon and run the candidate in
-   its place on the previous release's untouched
-   `~/.local/state/pods/{settings,keys,case}.json` files.
+   no previous one and skips this step. Work in the step 3 shell, on an
+   Omarchy desktop that runs the previous release from `omarchy/pods`, with
+   the AirPods connected and the bar widget showing. Note what
+   `pods-ctl status` and the widget show. Then save the state folder, stop the
+   packaged daemon and run the candidate in its place on the previous
+   release's untouched `~/.local/state/pods/{settings,keys,case}.json` files.
 
    ```sh
    candidate=$(mktemp -d) &&
@@ -93,14 +93,16 @@ prerelease, and the first public tag is `v1.0.0`.
 
    The daemon must print no line that starts with `prefs:`, `keys:` or
    `case:`, since each one reports trouble with those files. In a second
-   terminal, the installed
-   `pods-ctl status` and the widget must show the same settings, battery and
-   case as before, and a listening mode change and a setting change made from
-   the widget must both take effect. Stop the candidate with Ctrl-C, then put
-   the saved state back and restart the packaged daemon.
+   terminal, the installed `pods-ctl status` and the widget must show the same
+   settings, battery and case as before, and a listening mode change and a
+   setting change made from the widget must both take effect. Stop the
+   candidate with Ctrl-C, then move the state it leaves aside, put the saved
+   state back and restart the packaged daemon.
 
    ```sh
-   cp -a -- "$candidate/state/." "$state/" && systemctl --user start podsd.service
+   mv -- "$state" "$candidate/state-after-run" &&
+       cp -a -- "$candidate/state" "$state" &&
+       systemctl --user start podsd.service
    ```
 
 ## Push the tag
