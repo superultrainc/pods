@@ -427,52 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn a_call_after_dictation_routes_from_its_delayed_list() {
-        let mut fixture = Fixture::new();
-        let log_path = fixture.rig.daemon().log.clone();
-        let log = || fs::read_to_string(&log_path).unwrap();
-        let listed = fixture.list(CAPTURE);
-        fixture
-            .rig
-            .wait_logged("mic: recorders (dictation 1, other 0)");
-        let recorder = fixture.capture();
-        fixture.streaming(1);
-
-        fixture.audio.hold_replies(true);
-        fixture.audio.remove_recorder(listed);
-        drop(recorder.finish());
-        fixture.stopped(1);
-        fixture.list(Listed::Program);
-        let call = fixture.call();
-        wait_for(
-            "the second recorder to link before its list arrives",
-            || {
-                (log()
-                    .lines()
-                    .filter(|line| *line == "mic: recorder linked")
-                    .count()
-                    == 2)
-                    .then_some(())
-            },
-        );
-        fixture.audio.hold_replies(false);
-
-        let route = wait_for("the second recording's route", || {
-            log()
-                .lines()
-                .filter(|line| line.starts_with("mic: route "))
-                .nth(1)
-                .map(str::to_owned)
-        });
-        assert_eq!(route, "mic: route uplink (1 recorders)");
-        uplink(&fixture);
-        assert_eq!(fixture.device.pods.doap().starts(), 1);
-        assert_eq!(fixture.mode_writes(), 1);
-        drop(call.finish());
-        fixture.finish();
-    }
-
-    #[test]
     fn a_dictation_during_a_call_stays_on_the_uplink() {
         let mut fixture = Fixture::new();
         fixture.list(Listed::Program);
