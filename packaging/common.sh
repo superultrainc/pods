@@ -177,34 +177,28 @@ write_path_file() {
 
 # Sample input: a shell rc file containing the exact three-line Pods block.
 remove_rc_block() {
-    local file=$1 line pending=0 removed=0 scratch
-    [[ -f $file ]] && grep -Fqx -- "$path_open" "$file" || return 0
+    local file=$1 scratch original_size cleaned_size
+    local export_pattern=${path_export//\$/\\$}
+    export_pattern=${export_pattern//./\\.}
+    [[ -f $file ]] && grep -aFqx -- "$path_open" "$file" || return 0
     scratch=$(mktemp "$XDG_RUNTIME_DIR/pods-path.XXXXXX") || return 1
-    while IFS= read -r line || [[ -n $line ]]; do
-        if ((pending == 2)); then
-            pending=0
-            if [[ $line == "$path_close" ]]; then
-                removed=1
-                continue
-            fi
-            printf '%s\n' "$path_open" "$path_export"
-        elif ((pending == 1)); then
-            if [[ $line == "$path_export" ]]; then
-                pending=2
-                continue
-            fi
-            pending=0
-            printf '%s\n' "$path_open"
-        fi
-        if [[ $line == "$path_open" ]]; then
-            pending=1
-        else
-            printf '%s\n' "$line"
-        fi
-    done < "$file" > "$scratch"
-    if ((pending >= 1)); then printf '%s\n' "$path_open" >> "$scratch"; fi
-    if ((pending == 2)); then printf '%s\n' "$path_export" >> "$scratch"; fi
-    if ((removed)); then
+    # GNU sed keeps every byte outside a complete block, and P and D retry any buffered lines after a partial match.
+    if ! LC_ALL=C sed -n "
+        /^$path_open\$/ {
+            \$!N
+            \\|\n$export_pattern\$| {
+                \$!N
+                /\n$path_close\$/d
+            }
+            P
+            D
+        }
+        p
+    " -- "$file" > "$scratch" ||
+        ! original_size=$(stat -Lc %s -- "$file") ||
+        ! cleaned_size=$(stat -c %s -- "$scratch"); then
+        printf 'pods: could not update %s\n' "$file" >&2
+    elif ((cleaned_size < original_size)); then
         cat -- "$scratch" > "$file" || printf 'pods: could not update %s\n' "$file" >&2
     fi
     rm -f -- "$scratch"
