@@ -71,26 +71,36 @@ prerelease, and the first public tag is `v1.0.0`.
        release_commit=$(gh run view "$release_run_id" --repo superultrainc/pods --json headSha --jq .headSha) &&
        release_artifacts=$(mktemp -d) &&
        gh run download "$release_run_id" --repo superultrainc/pods --name pods-x86_64 --dir "$release_artifacts" &&
-       packaging/ci/omarchy-recipe-check.sh "$release_artifacts/pods-linux-x86_64-1.0.0.tar.zst" ../omarchy-pkgs
+       packaging/ci/omarchy-recipe-check.sh "$release_artifacts"/pods-linux-x86_64-*.tar.zst ../omarchy-pkgs
    ```
 
-4. Check mixed-version compatibility for `pacman -Syu` on an Omarchy desktop
-   that runs the previous release (today `v1.0.0`) from `omarchy/pods`, with
-   the AirPods connected and the bar widget showing. Stop the packaged daemon
-   and run the candidate binary in its place, so it reads that release's
-   `~/.local/state/pods/{settings,keys,case}.json` files untouched.
+4. Check mixed-version compatibility for `pacman -Syu`; the first release has
+   no previous one and skips this step. Use an Omarchy desktop that runs the
+   previous release from `omarchy/pods`, with the AirPods connected and the bar
+   widget showing, and note what `pods-ctl status` and the widget show. Then
+   save the state folder, stop the packaged daemon and run the candidate in
+   its place on the previous release's untouched
+   `~/.local/state/pods/{settings,keys,case}.json` files.
 
    ```sh
    candidate=$(mktemp -d) &&
-       tar -xf "$release_artifacts/pods-linux-x86_64-1.0.0.tar.zst" -C "$candidate" &&
+       state=${XDG_STATE_HOME:-$HOME/.local/state}/pods &&
+       cp -a -- "$state" "$candidate/state" &&
+       tar -xf "$release_artifacts"/pods-linux-x86_64-*.tar.zst -C "$candidate" &&
        systemctl --user stop podsd.service &&
-       "$candidate/pods-linux-x86_64-1.0.0/bin/pods" daemon
+       "$candidate"/pods-linux-x86_64-*/bin/pods daemon
    ```
 
-   In a second terminal, run the installed `pods-ctl status`, then change the
-   listening mode from the bar widget and watch the widget show the new mode.
-   The daemon must print no warning about those files. Stop it with Ctrl-C and
-   run `systemctl --user start podsd.service`.
+   The daemon must print no `prefs:`, `keys:` or `case:` line saying a file is
+   unreadable or cannot be read. In a second terminal, the installed
+   `pods-ctl status` and the widget must show the same settings, battery and
+   case as before, and a listening mode change and a setting change made from
+   the widget must both take effect. Stop the candidate with Ctrl-C, then put
+   the saved state back and restart the packaged daemon.
+
+   ```sh
+   cp -a -- "$candidate/state/." "$state/" && systemctl --user start podsd.service
+   ```
 
 ## Push the tag
 
