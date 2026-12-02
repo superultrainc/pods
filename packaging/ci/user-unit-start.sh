@@ -48,16 +48,6 @@ command_status=0
 "$@" || command_status=$?
 if ((command_status != 0)); then
     printf 'user-unit-start: %s failed (exit %d)\n' "$*" "$command_status" >&2
-    unit_status_exit=0
-    systemctl --user status "$unit_name" --no-pager || unit_status_exit=$?
-    if ((unit_status_exit != 0)); then
-        printf 'user-unit-start: systemctl --user status %s exited %d\n' "$unit_name" "$unit_status_exit" >&2
-    fi
-    journal_exit=0
-    journalctl --user -u "$unit_name" --no-pager -n "$journal_lines" || journal_exit=$?
-    if ((journal_exit != 0)); then
-        printf 'user-unit-start: journalctl --user -u %s exited %d\n' "$unit_name" "$journal_exit" >&2
-    fi
 else
     printf 'user-unit-start: %s succeeded (exit 0)\n' "$*" >&2
     # install.sh keeps working for seconds after its health check, so a daemon that died since then fails here.
@@ -68,6 +58,18 @@ else
         command_status=1
     else
         printf 'pods_status=%s\n' "$client_reply"
+    fi
+fi
+if ((command_status != 0)); then
+    unit_status_exit=0
+    systemctl --user status "$unit_name" --no-pager || unit_status_exit=$?
+    if ((unit_status_exit != 0)); then
+        printf 'user-unit-start: systemctl --user status %s exited %d\n' "$unit_name" "$unit_status_exit" >&2
+    fi
+    journal_exit=0
+    journalctl --user -u "$unit_name" --no-pager -n "$journal_lines" || journal_exit=$?
+    if ((journal_exit != 0)); then
+        printf 'user-unit-start: journalctl --user -u %s exited %d\n' "$unit_name" "$journal_exit" >&2
     fi
 fi
 

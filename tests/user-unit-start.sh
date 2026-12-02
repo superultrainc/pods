@@ -280,11 +280,15 @@ done
 
 printf '%s\n' 'Testing a succeeding command whose installed client status call fails'
 STUB_PODS_EXIT=$daemon_unavailable_exit STUB_PODS_STDOUT='' STUB_PODS_STDERR='Could not connect to the pods daemon' \
+    STUB_STATUS_STDOUT='podsd.service - pods AirPods daemon' \
+    STUB_JOURNAL_STDOUT='podsd.service: Main process exited, code=dumped, status=6/ABRT' \
     run_helper true 1 1 restricted fake-installer --from-source
 ((status == 1)) || fail "expected exit 1 when pods status failed after a succeeding command, got $status"
 expected_stdout=$(printf '%s\n' \
     'host_state=restricted' \
-    "$userns_file=1")
+    "$userns_file=1" \
+    'podsd.service - pods AirPods daemon' \
+    'podsd.service: Main process exited, code=dumped, status=6/ABRT')
 [[ $(< step.out) == "$expected_stdout" ]] || fail "unexpected stdout when pods status failed: $(< step.out)"
 expected_stderr=$(printf '%s\n' \
     'user-unit-start: fake-installer --from-source succeeded (exit 0)' \
@@ -292,6 +296,12 @@ expected_stderr=$(printf '%s\n' \
     "user-unit-start: $pods_client status failed (exit $daemon_unavailable_exit)" \
     "$control_line 1")
 [[ $(< step.err) == "$expected_stderr" ]] || fail "unexpected stderr when pods status failed: $(< step.err)"
+assert_lines_in_order commands.log \
+    'fake-installer' \
+    'pods status' \
+    "systemctl --user status $unit_name --no-pager" \
+    "journalctl --user -u $unit_name --no-pager -n $journal_lines" \
+    'unshare --user --map-root-user true'
 
 printf '%s\n' 'Testing a failing command with diagnostics and an agreeing control'
 STUB_COMMAND_EXIT=$command_fail_exit \
