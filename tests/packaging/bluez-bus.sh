@@ -1,6 +1,7 @@
 # Real busctl against a private D-Bus whose org.bluez never answers; callers set fixture and put stubs first on PATH.
 
 bluez_bus_dir=
+bluez_bus_address=
 bluez_bus_pids=()
 # Far below the 25 s D-Bus default and far above the probes' own 2 s timeout.
 bluez_bus_cap_s=8
@@ -101,10 +102,12 @@ PEER
 
 # Writes the bus configuration, and for an activatable BlueZ a service whose start leaves its pid in a marker.
 bluez_bus_write_config() {
-    local mode=$1
+    local mode=$1 xml_dir
     mkdir -- "$bluez_bus_dir/services"
-    printf '%s\n' '<busconfig>' '  <type>session</type>' "  <listen>unix:path=$bluez_bus_dir/bus</listen>" \
-        '  <auth>EXTERNAL</auth>' "  <servicedir>$bluez_bus_dir/services</servicedir>" \
+    xml_dir=$("$(bluez_host_command python3)" -I -c 'import html, sys; print(html.escape(sys.argv[1], quote=False))' \
+        "$bluez_bus_dir")
+    printf '%s\n' '<busconfig>' '  <type>session</type>' "  <listen>$bluez_bus_address</listen>" \
+        '  <auth>EXTERNAL</auth>' "  <servicedir>$xml_dir/services</servicedir>" \
         '  <policy context="default">' '    <allow send_destination="*"/>' '    <allow receive_sender="*"/>' \
         '    <allow own="*"/>' \
         '  </policy>' '</busconfig>' > "$bluez_bus_dir/bus.conf"
@@ -119,7 +122,7 @@ bluez_bus_write_config() {
 
 # Asks the private bus one question with the real busctl, whose Hello keeps the 25 s default, and prints its answer.
 bluez_bus_ask() {
-    DBUS_SYSTEM_BUS_ADDRESS="unix:path=$bluez_bus_dir/bus" "$(bluez_host_command timeout)" -k 1 2 \
+    DBUS_SYSTEM_BUS_ADDRESS="$bluez_bus_address" "$(bluez_host_command timeout)" -k 1 2 \
         "$bluez_bus_dir/bin/busctl" --system --timeout=2 \
         call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus "$@"
 }
@@ -142,6 +145,9 @@ bluez_bus_wait_for() {
 bluez_bus_start() {
     local mode=$1
     bluez_bus_dir="$fixture/bluez-bus-$mode"
+    bluez_bus_address=$("$(bluez_host_command python3)" -I -c \
+        'import sys, urllib.parse; print("unix:path=" + urllib.parse.quote(sys.argv[1], safe="/._-*"))' \
+        "$bluez_bus_dir/bus")
     mkdir -- "$bluez_bus_dir" "$bluez_bus_dir/bin"
     ln -s -- "$(bluez_host_command busctl)" "$bluez_bus_dir/bin/busctl"
     bluez_bus_write_config "$mode"
@@ -174,6 +180,7 @@ bluez_bus_stop() {
     done
     bluez_bus_pids=()
     bluez_bus_dir=
+    bluez_bus_address=
 }
 
 # Runs one installer command against the private bus and checks that the probes give up within the cap.
@@ -183,7 +190,7 @@ bluez_bus_case() {
     bluez_bus_start "$mode"
     dir=$bluez_bus_dir
     started=${EPOCHREALTIME/[.,]/}
-    DBUS_SYSTEM_BUS_ADDRESS="unix:path=$bluez_bus_dir/bus" PATH="$bluez_bus_dir/bin:$PATH" \
+    DBUS_SYSTEM_BUS_ADDRESS="$bluez_bus_address" PATH="$bluez_bus_dir/bin:$PATH" \
         "$(bluez_host_command timeout)" -k 1 "$bluez_bus_cap_s" "$@" > "$fixture/result.log" 2>&1 || status=$?
     elapsed_ms=$(((${EPOCHREALTIME/[.,]/} - started) / 1000))
     if [[ $mode == activatable ]]; then
