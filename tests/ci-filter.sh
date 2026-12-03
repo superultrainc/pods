@@ -210,8 +210,8 @@ for path in packaging/ci/apt-install.sh tests/apt-install.sh; do
 done
 
 printf '%s\n' 'Testing a change to each path that starts the Home Manager job'
-for path in flake.nix flake.lock packaging/nix/home-manager.nix packaging/nix/package.nix Cargo.lock crates/daemon/Cargo.toml \
-    tests/home-manager.nix tests/home-manager.sh .github/workflows/ci.yml; do
+for path in flake.nix flake.lock packaging/nix/home-manager.nix packaging/nix/package.nix rust-toolchain.toml \
+    Cargo.lock Cargo.toml crates/daemon/Cargo.toml tests/home-manager.nix tests/home-manager.sh .github/workflows/ci.yml; do
     head=$(commit_change "home-manager-${path//[\/.]/-}" "$path")
     run_filter pull_request "$base" "$head"
     [[ $status -eq 0 ]] || { cat step.log >&2; fail "the step failed for $path"; }
