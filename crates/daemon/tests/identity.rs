@@ -192,24 +192,24 @@ mod tests {
                 .then_some(())
         });
 
-        let output = rig.client(&["set", "off_listening_mode", "true"]);
-        assert!(output.status.success(), "{output:?}");
-        device
-            .pods
-            .wait_heard(&setting(ALLOW_OFF_OPTION, OFFERED), 1, HANG_LIMIT)
-            .unwrap();
-        wait_offers_off(&rig, true);
-
         let reply = bus
             .call(
                 BUS_NAME,
                 OBJECT_PATH,
                 INTERFACE,
                 "SetOffListeningMode",
-                &(false,),
+                &(true,),
             )
             .unwrap();
         assert_eq!(reply.body().deserialize::<String>().unwrap(), "sent");
+        device
+            .pods
+            .wait_heard(&setting(ALLOW_OFF_OPTION, OFFERED), 1, HANG_LIMIT)
+            .unwrap();
+        wait_offers_off(&rig, true);
+
+        let output = rig.client(&["set", "off_listening_mode", "false"]);
+        assert!(output.status.success(), "{output:?}");
         device
             .pods
             .wait_heard(&setting(ALLOW_OFF_OPTION, NOT_OFFERED), 1, HANG_LIMIT)

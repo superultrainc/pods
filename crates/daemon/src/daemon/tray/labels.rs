@@ -161,7 +161,7 @@ fn readings(state: &State) -> [(Part, &'static str, Option<Charge>); 4] {
     ]
 }
 
-/// The compact form the tooltip keeps, for example `L 65% \u{00b7} R 82%+ \u{00b7} Case 91%`.
+/// The compact form the tooltip keeps, for example `L 65% · R 82%+ · Case 91%`.
 pub(super) fn battery_summary(state: &State) -> String {
     readings(state)
         .into_iter()
@@ -177,7 +177,7 @@ pub(super) fn battery_summary(state: &State) -> String {
             })
         })
         .collect::<Vec<_>>()
-        .join(" \u{00b7} ")
+        .join(" · ")
 }
 
 pub(super) fn battery_rows(state: &State) -> Vec<BatteryRow> {

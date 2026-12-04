@@ -91,6 +91,7 @@ impl Machine {
     }
 }
 
+/// Pods in Off allow Off, but only an unknown option is filled: a `34 01` or `34 02` report or write wins.
 fn show_report(settings: &mut ChannelSettings, state: &mut State, setting: Setting) {
     if setting == Setting::Noise(NoiseMode::Off) && state.noise_off.is_none() {
         state.noise_off = Some(true);

@@ -34,6 +34,8 @@ mod tests {
     const PRO_NAME: &str = "AirPods Pro 2 (USB-C)";
     const SUMMARY: &str = "L 99%+ · R 100% · Case 50%";
     const OFF_SWITCH: &str = "Off _listening mode";
+    /// The `ALLOW_OFF_OPTION` value that withdraws Off.
+    const NOT_OFFERED: u8 = 0x02;
     const LEFT_ROW: &str = "Left 99%, charging";
     const POLL: Duration = Duration::from_millis(10);
 
@@ -267,7 +269,7 @@ mod tests {
         click(bus, row_at(menu, OFF_SWITCH)).await;
         device
             .pods
-            .wait_heard(&setting(ALLOW_OFF_OPTION, 0x02), 1, HANG_LIMIT)
+            .wait_heard(&setting(ALLOW_OFF_OPTION, NOT_OFFERED), 1, HANG_LIMIT)
             .unwrap();
         rig.wait_status("Off listening mode turned off", |state| {
             state["supports_noise_off"] == false
