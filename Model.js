@@ -167,7 +167,7 @@ function utf8Length(text) {
 // {"adaptive_level_changes_total":0,"adaptive_noise_level":50,"ca_changes_total":0,
 //  "case":{"available":true,"charging":false,"level":100},"connect_calls_total":0,
 //  "connect_failures_total":0,"connected":true,"conversational_awareness":true,
-//  "device_name":"Test\u2019s AirPods Pro","disconnect_calls_total":0,
+//  "device_name":"Test’s AirPods Pro","disconnect_calls_total":0,
 //  "disconnect_failures_total":0,"ear_detection_behavior":0,
 //  "ear_detection_changes_total":0,"forget_calls_total":0,"is_pro_series":true,
 //  "left":{"available":true,"charging":false,"in_ear":false,"level":79},
@@ -419,7 +419,7 @@ function micCue(mic, micDictation) {
   return ""
 }
 
-// Sample output: "AirPods Pro 2 \u00b7 L 65% R 82% \u00b7 Adaptive", "Not connected" or "Pods is not running".
+// Sample output: "AirPods Pro 2 · L 65% R 82% · Adaptive", "Not connected" or "Pods is not running".
 function barTooltip(info) {
   // A right click changes the mode with the panel shut, so its refusal leads here while it lasts.
   if (info.actionStatus) return info.actionStatus
@@ -434,7 +434,7 @@ function barTooltip(info) {
   if (levels.length > 0 && levels[0] !== levelText(LEVEL_UNKNOWN)) parts.push(levels.join(" "))
   if (!info.connected) parts.push(NOT_CONNECTED_TEXT)
   else if (info.hasNoiseControl && info.noiseMode !== NOISE_UNKNOWN) parts.push(noiseModeName(info.noiseMode))
-  return parts.join(" \u00b7 ")
+  return parts.join(" · ")
 }
 
 function levelText(level) {
@@ -465,7 +465,7 @@ var DAEMON_DOWN_TEXT = "Pods is not running"
 // Collapse stderr like "Refused\nTry again\n" into one line for the panel.
 function elideError(text) {
   var value = String(text || "").replace(/\s+/g, " ").trim()
-  return value.length > MAX_ERROR_CHARS ? value.substring(0, ELIDED_ERROR_CHARS) + "\u2026" : value
+  return value.length > MAX_ERROR_CHARS ? value.substring(0, ELIDED_ERROR_CHARS) + "…" : value
 }
 
 // The refusal is the first line: "That setting does not take this value.\nValues: off, anc, transparency, adaptive, cycle\n".

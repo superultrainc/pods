@@ -20,12 +20,12 @@ Deno.test("Omarchy plugin model and contrast", () => {
   }
 
   // Byte for byte the line a running daemon wrote, counters and all, copied from the box.
-  const live = '{"adaptive_level_changes_total":0,"adaptive_noise_level":50,"ca_changes_total":0,"case":{"available":true,"charging":false,"level":100},"connect_calls_total":0,"connect_failures_total":0,"connected":true,"conversational_awareness":true,"device_name":"Test\u2019s AirPods Pro","disconnect_calls_total":0,"disconnect_failures_total":0,"ear_detection_behavior":0,"ear_detection_changes_total":0,"forget_calls_total":0,"is_pro_series":true,"left":{"available":true,"charging":false,"in_ear":false,"level":79},"lid_state":2,"model_int":11,"model_name":"AirPods Pro 3","model_number":"A3064","noise_control_changes_total":0,"noise_mode":1,"one_bud_anc_changes_total":0,"one_bud_anc_mode":true,"reconnect_attempts_total":0,"reconnect_failures_total":0,"reopen_calls_total":0,"right":{"available":true,"charging":true,"in_ear":false,"level":100},"schema_version":1,"supports_noise_off":false}'
+  const live = '{"adaptive_level_changes_total":0,"adaptive_noise_level":50,"ca_changes_total":0,"case":{"available":true,"charging":false,"level":100},"connect_calls_total":0,"connect_failures_total":0,"connected":true,"conversational_awareness":true,"device_name":"Test’s AirPods Pro","disconnect_calls_total":0,"disconnect_failures_total":0,"ear_detection_behavior":0,"ear_detection_changes_total":0,"forget_calls_total":0,"is_pro_series":true,"left":{"available":true,"charging":false,"in_ear":false,"level":79},"lid_state":2,"model_int":11,"model_name":"AirPods Pro 3","model_number":"A3064","noise_control_changes_total":0,"noise_mode":1,"one_bud_anc_changes_total":0,"one_bud_anc_mode":true,"reconnect_attempts_total":0,"reconnect_failures_total":0,"reopen_calls_total":0,"right":{"available":true,"charging":true,"in_ear":false,"level":100},"schema_version":1,"supports_noise_off":false}'
 
   const good = Model.parseStatus(live)
   check("live line parses", good.ok, true)
   check("live modelName", good.modelName, "AirPods Pro 3")
-  check("live deviceName keeps the daemon's apostrophe", good.deviceName, "Test\u2019s AirPods Pro")
+  check("live deviceName keeps the daemon's apostrophe", good.deviceName, "Test’s AirPods Pro")
   check("live left level", good.left.level, 79)
   check("live case has no in_ear", good.caseBattery, { level: 100, charging: false })
   check("live supportsNoiseOff is honoured", good.supportsNoiseOff, false)
@@ -60,7 +60,7 @@ Deno.test("Omarchy plugin model and contrast", () => {
     "The pods status file is too large to read")
   // head counts bytes, so a line of two byte characters is over the bound at half the characters.
   check("a line of two byte characters over the bound is refused",
-    Model.parseStatus(lineOfBytes(Model.MAX_STATUS_BYTES + 3, "\u00e9", 2)).lastError,
+    Model.parseStatus(lineOfBytes(Model.MAX_STATUS_BYTES + 3, "é", 2)).lastError,
     "The pods status file is too large to read")
   // U+2019 is three bytes and U+1D11E four, the second written as a surrogate pair.
   check("a line of three byte characters under the bound is read",
@@ -522,17 +522,17 @@ Deno.test("Omarchy plugin model and contrast", () => {
     daemonReachable: true, connected: true, hasBattery: true, name: "AirPods Pro 2", isHeadset: false,
     left: pod(65, false), right: pod(82, false), headset: unknown, hasNoiseControl: true, noiseMode: Model.NOISE_ADAPTIVE
   }, overrides))
-  check("tooltip connected", tip({}), "AirPods Pro 2 \u00b7 L 65% R 82% \u00b7 Adaptive")
+  check("tooltip connected", tip({}), "AirPods Pro 2 · L 65% R 82% · Adaptive")
   check("tooltip daemon down", tip({ daemonReachable: false }), "Pods is not running")
   check("tooltip nothing heard", tip({ connected: false, hasBattery: false }), "Not connected")
-  check("tooltip away", tip({ connected: false, right: unknown }), "AirPods Pro 2 \u00b7 L 65% \u00b7 Not connected")
+  check("tooltip away", tip({ connected: false, right: unknown }), "AirPods Pro 2 · L 65% · Not connected")
   check("tooltip headset", tip({ name: "AirPods Max", isHeadset: true, headset: pod(88, false), noiseMode: Model.NOISE_ANC }),
-    "AirPods Max \u00b7 88% \u00b7 Noise Cancellation")
-  check("tooltip plain buds", tip({ name: "", hasNoiseControl: false }), "AirPods \u00b7 L 65% R 82%")
+    "AirPods Max · 88% · Noise Cancellation")
+  check("tooltip plain buds", tip({ name: "", hasNoiseControl: false }), "AirPods · L 65% R 82%")
   check("tooltip before a battery packet", tip({ left: unknown, right: unknown, noiseMode: Model.NOISE_UNKNOWN }), "AirPods Pro 2")
   // A right click on the mark is refused while the panel is shut, so the tooltip leads with the refusal while it lasts.
   check("tooltip leads with a refusal while it lasts", tip({ actionStatus: "The AirPods are not in an ear." }), "The AirPods are not in an ear.")
-  check("tooltip without a refusal", tip({ actionStatus: "" }), "AirPods Pro 2 \u00b7 L 65% R 82% \u00b7 Adaptive")
+  check("tooltip without a refusal", tip({ actionStatus: "" }), "AirPods Pro 2 · L 65% R 82% · Adaptive")
 
   // n, then c and b while n is still running: no change waits on another control's change.
   const caOn = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", true), value: true }

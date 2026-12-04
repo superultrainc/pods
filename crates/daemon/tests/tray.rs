@@ -32,7 +32,7 @@ mod tests {
     const MENU_PATH: &str = "/MenuBar";
     const QUIET_WINDOW: Duration = Duration::from_millis(100);
     const PRO_NAME: &str = "AirPods Pro 2 (USB-C)";
-    const SUMMARY: &str = "L 99%+ \u{00b7} R 100% \u{00b7} Case 50%";
+    const SUMMARY: &str = "L 99%+ · R 100% · Case 50%";
     const OFF_SWITCH: &str = "Off _listening mode";
     const LEFT_ROW: &str = "Left 99%, charging";
     const POLL: Duration = Duration::from_millis(10);
