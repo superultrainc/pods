@@ -331,6 +331,7 @@ fn properties_reflect_the_state() {
             "conversational_awareness",
             "noise_control",
             "noise_off",
+            "off_listening_mode",
             "one_bud_anc",
         ];
         assert_eq!(capabilities, expected_capabilities);

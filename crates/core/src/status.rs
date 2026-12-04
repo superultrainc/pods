@@ -33,6 +33,7 @@ pub const ADDITIVE_KEYS: &[&str] = &[
     "mic_span_restarts",
     "mic_span_gone_frames",
     "mic_span_peak_dbfs",
+    "supports_off_listening_mode",
 ];
 
 /// Keys in ascending byte order, as the C++ `QJsonObject` writes them.
@@ -89,6 +90,10 @@ pub fn to_status_object(state: &State) -> Value {
         (
             "supports_one_bud_anc",
             Value::from(capabilities.one_bud_anc),
+        ),
+        (
+            "supports_off_listening_mode",
+            Value::from(capabilities.noise_control),
         ),
         ("model_number", Value::from(state.model_number.as_str())),
         (

@@ -18,7 +18,7 @@ Item {
     readonly property var batteryRows: PodsModel.batteryRows(Model, status)
     readonly property var modes: PodsModel.availableModes(Model, status)
     readonly property bool showSwitches: status.connected
-        && (status.supportsConversationalAwareness || status.supportsOneBudANC || status.supportsNoiseControl)
+        && (status.supportsConversationalAwareness || status.supportsOneBudANC || status.supportsOffListeningMode)
     readonly property bool showEar: Model.showsEarDetection(status)
     readonly property var earOptions: Model.earChoices(status.isHeadset)
     // The system tray already draws an applet header with the icon; avoid doubling it there.
@@ -269,7 +269,7 @@ Item {
 
         ToggleRow {
             Layout.fillWidth: true
-            visible: full.status.connected && full.status.supportsNoiseControl
+            visible: full.status.connected && full.status.supportsOffListeningMode
             title: Model.LABEL_OFF_LISTENING_MODE
             caption: Model.CAPTION_OFF_LISTENING_MODE
             active: full.status.supportsNoiseOff

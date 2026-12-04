@@ -22,6 +22,7 @@ Item {
   property bool supportsAdaptive: false
   property bool supportsConversationalAwareness: false
   property bool supportsOneBudANC: false
+  property bool supportsOffListeningMode: false
   property int noiseMode: Model.NOISE_UNKNOWN
   property int adaptiveNoiseLevel: 0
   property bool oneBudANC: false
@@ -130,6 +131,7 @@ Item {
     supportsAdaptive = status.supportsAdaptive
     supportsConversationalAwareness = status.supportsConversationalAwareness
     supportsOneBudANC = status.supportsOneBudANC
+    supportsOffListeningMode = status.supportsOffListeningMode
     leftPod = status.left
     rightPod = status.right
     caseBattery = status.caseBattery

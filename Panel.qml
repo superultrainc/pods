@@ -123,8 +123,8 @@ Panel {
   readonly property bool modesVisible: pods.hasAirPods && modes.length > 0
   readonly property bool caVisible: pods.hasAirPods && pods.supportsConversationalAwareness
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
-  // The C++ daemon has no off_listening_mode setting, so only the Rust daemon offers the switch.
-  readonly property bool offModeVisible: pods.hasAirPods && pods.supportsNoiseControl && pods.daemonCurrent
+  // Older daemons omit supports_off_listening_mode, so only daemons that accept the key show the switch.
+  readonly property bool offModeVisible: pods.hasAirPods && pods.supportsOffListeningMode
   readonly property bool switchesVisible: caVisible || oneBudVisible || offModeVisible
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)

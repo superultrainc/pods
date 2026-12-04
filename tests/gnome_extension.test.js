@@ -27,6 +27,7 @@ function makeStatus(overrides = {}) {
         supports_adaptive: true,
         supports_conversational_awareness: true,
         supports_one_bud_anc: true,
+        supports_off_listening_mode: true,
         noise_mode: 1,
         adaptive_noise_level: 50,
         conversational_awareness: false,
@@ -295,6 +296,7 @@ Deno.test('Plain AirPods hide noise modes (including Off), Max uses Headphones r
         supports_adaptive: false,
         supports_conversational_awareness: false,
         supports_one_bud_anc: false,
+        supports_off_listening_mode: false,
         noise_mode: 0,
         left: {available: true, level: 95, charging: false, in_ear: false},
         right: {available: false, level: 0, charging: false, in_ear: false},
@@ -703,9 +705,15 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     harness.emitStatus(makeStatus({supports_noise_off: true}));
     assert(popupOff.visible && tileOff.visible, 'both menus offer Off again');
 
+    // Older Rust daemons omit supports_off_listening_mode even when noise control and advert_intake exist.
+    const v1Status = JSON.parse(Deno.readTextFileSync(new URL('../crates/core/tests/fixtures/status-v1.0.0.json', import.meta.url)));
+    harness.emitStatus({...v1Status, connected: true});
+    assert(!popupSwitch.row.visible && !tileSwitch.visible, 'older Rust daemon hides the Off switch');
+
     // Plain buds have no listening modes, so a press opens the menu.
     harness.emitStatus(makeStatus({model_name: 'AirPods 4', is_pro_series: false, supports_noise_control: false,
-        supports_adaptive: false, supports_conversational_awareness: false, supports_one_bud_anc: false}));
+        supports_off_listening_mode: false, supports_adaptive: false, supports_conversational_awareness: false,
+        supports_one_bud_anc: false}));
     assertEq([toggle.subtitle, toggle.checked], ['Connected · 18%', false], 'plain buds tile');
     assert(quick._modes.every(mode => !mode.item.visible), 'plain buds hide tile modes');
     assert(!popupSwitch.row.visible && !tileSwitch.visible, 'plain buds hide the Off switch');

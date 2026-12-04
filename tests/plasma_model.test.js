@@ -28,6 +28,7 @@ function statusLine(overrides = {}) {
     supports_adaptive: true,
     supports_conversational_awareness: true,
     supports_one_bud_anc: true,
+    supports_off_listening_mode: true,
     noise_mode: 1,
     adaptive_noise_level: 50,
     conversational_awareness: false,
@@ -366,4 +367,13 @@ Deno.test("the tooltip leads with a refused change while its message lasts", () 
   assertEq(Plasma.toolTipSubText("The AirPods are not in an ear.", "Adaptive", "18%"), "The AirPods are not in an ear.", "refusal")
   assertEq(Plasma.toolTipSubText("", "Adaptive", "18%"), "Adaptive, 18%", "no refusal")
   assertEq(Plasma.toolTipSubText("", "Not connected", ""), "Not connected", "no battery")
+})
+
+Deno.test("older Rust daemons hide the Off listening mode switch in Plasma", () => {
+  const v1 = Deno.readTextFileSync(new URL("../crates/core/tests/fixtures/status-v1.0.0.json", import.meta.url))
+  const parsedOld = Plasma.readStatus(Core, 0, v1)
+  assertEq([parsedOld.daemonUp, parsedOld.status.supportsNoiseControl, parsedOld.status.supportsOffListeningMode],
+    [true, true, false], "v1.0.0 omits supports_off_listening_mode")
+  const parsedNew = Plasma.readStatus(Core, 0, statusLine({ supports_off_listening_mode: true }))
+  assertEq(parsedNew.status.supportsOffListeningMode, true, "current daemon advertises supports_off_listening_mode")
 })

@@ -29,7 +29,7 @@ export const SWITCHES = [
     ['One-Bud ANC', 'Keep noise cancellation on with one pod in',
         'one_bud_anc_mode', 'supports_one_bud_anc', 'SetOneBudAnc'],
     ['Off listening mode', 'Allow turning noise control off',
-        'supports_noise_off', 'supports_noise_control', 'SetOffListeningMode'],
+        'supports_noise_off', 'supports_off_listening_mode', 'SetOffListeningMode'],
 ];
 // Each choice lists the ear_detection_behavior values it stands for.
 export const EAR_MODES = [

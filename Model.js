@@ -114,6 +114,7 @@ function defaultStatus() {
     supportsAdaptive: false,
     supportsConversationalAwareness: false,
     supportsOneBudANC: false,
+    supportsOffListeningMode: false,
     noiseMode: NOISE_UNKNOWN,
     adaptiveNoiseLevel: 0,
     oneBudANC: false,
@@ -228,6 +229,8 @@ function parseStatus(raw) {
   status.supportsAdaptive = boolOr(parsed.supports_adaptive, status.isProSeries)
   status.supportsConversationalAwareness = boolOr(parsed.supports_conversational_awareness, status.isProSeries)
   status.supportsOneBudANC = boolOr(parsed.supports_one_bud_anc, status.isProSeries)
+  // Older daemons omit this key, so desktop widgets hide the switch until the daemon advertises it.
+  status.supportsOffListeningMode = parsed.supports_off_listening_mode === true
   status.noiseMode = intOr(parsed.noise_mode, NOISE_UNKNOWN)
   status.adaptiveNoiseLevel = intOr(parsed.adaptive_noise_level, 0)
   status.oneBudANC = parsed.one_bud_anc_mode === true
