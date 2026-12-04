@@ -141,6 +141,7 @@ fn off_unlocks_allow_off_option_once_per_channel_unless_pods_disable_it() {
         failed.step_of("SendFailed").actions,
         ["Resolve(0)", "Close"]
     );
+    assert!(!failed.machine.channel_settings.off_option_enabled);
     assert_eq!(failed.outcome(0), [NOT_CONNECTED]);
     assert_eq!(failed.state.noise_mode, NoiseMode::Anc);
     assert_eq!(failed.state.counters.noise_control_changes, 0);
@@ -635,7 +636,7 @@ fn commands_that_are_not_pod_settings_answer_in_up_as_without_a_link() {
 fn counters_rise_with_each_write_and_never_with_a_refusal() {
     let mut sim = up_pro3(NoiseMode::Anc);
     let before = sim.state.counters;
-    // Adaptive level is refused outside Adaptive mode; an unknown-model Adaptive mode is refused too.
+    // Adaptive level is refused outside Adaptive mode.
     sim.feed(Input::Command(Command::SetAdaptiveLevel(level(30))));
     assert_eq!(sim.last().len(), 1);
     assert_eq!(sim.state.counters, before);

@@ -207,7 +207,7 @@ impl Machine {
                     at: now,
                 });
                 let mut actions = Vec::new();
-                // AirPods with iOS 18.1+ firmware ignore Off until ALLOW_OFF_OPTION (0x34) is enabled.
+                // Measured on Pro 3 (A3064): Off is ignored until ALLOW_OFF_OPTION (0x34) is enabled.
                 if setting == Setting::Noise(NoiseMode::Off)
                     && !self.channel_settings.off_option_enabled
                 {

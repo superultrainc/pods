@@ -1,13 +1,17 @@
 ---
 type: reference
-title: AirPods Pro 3 have no Off listening mode
-description: The Off packet is accepted and silently ignored, so the panel takes its mode list from the daemon rather than assuming four modes
+title: AirPods Pro 3 ignore Off until ALLOW_OFF_OPTION is enabled
+description: The Off packet is ignored until 0x34 01 is written first, so the daemon writes it before Off and every model offers Off
 tags: [airpods, aap, listening-mode]
 status: stable
 verified:
   - by: three consecutive noise:off attempts against a real AirPods Pro 3 with both pods in ear, with noise:transparency as the control
     at: 2026-08-16
 ---
+
+The file name and the 2026-08-16 sections below predate the 2026-12-04
+update: Pro 3 does offer Off once `ALLOW_OFF_OPTION` is enabled. The name is
+kept so links to it stay valid.
 
 # The measurement
 
@@ -57,3 +61,8 @@ Every noise-control model, including AirPods Pro 3, exports
 the current channel, `crates/core/src/link/commands.rs` prepends
 `04 00 04 00 09 00 34 01 00 00 00` right before the `0x0D 01` frame. Except on
 a headset, the daemon still refuses any mode change while no bud is in an ear.
+
+The panel builds both its row list and its right-click cycle from
+`Service.availableModes()`. Device knowledge stays in the daemon, where it can
+be corrected for one model without touching the display. A daemon too old to
+send the field is treated as supporting Off.

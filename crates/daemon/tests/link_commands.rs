@@ -46,6 +46,8 @@ mod tests {
 
     /// The two modes the noise tests alternate between, with the word `set noise` takes.
     const MODES: [(&str, Mode); 2] = [("anc", ANC), ("transparency", TRANSPARENCY)];
+    /// The `ALLOW_OFF_OPTION` value that offers Off.
+    const OFF_OFFERED: u8 = 1;
 
     /// The default pods, in transparency.
     fn in_transparency() -> Profile {
@@ -125,6 +127,19 @@ mod tests {
             .collect()
     }
 
+    /// The `ALLOW_OFF_OPTION` enabled and Off frames the pods heard, in order.
+    fn unlock_and_off_frames(device: &Device) -> Vec<Vec<u8>> {
+        let allow_off = setting(ALLOW_OFF_OPTION, OFF_OFFERED);
+        let off = setting(NOISE, OFF.wire);
+        device
+            .pods
+            .heard()
+            .into_iter()
+            .map(|heard| heard.sdu)
+            .filter(|sdu| *sdu == allow_off || *sdu == off)
+            .collect()
+    }
+
     /// Fails unless `pods <args>` exited 1 with `message` on stderr.
     fn refused(rig: &Rig, args: &[&str], message: &str) {
         let output = rig.client(args);
@@ -188,17 +203,10 @@ mod tests {
         let output = rig.client(&["set", "noise", "off"]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         wait_noise(&rig, OFF.status);
-        let allow_off = setting(ALLOW_OFF_OPTION, 1);
+        let allow_off = setting(ALLOW_OFF_OPTION, OFF_OFFERED);
         let off = setting(NOISE, OFF.wire);
         device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
-        let heard: Vec<Vec<u8>> = device
-            .pods
-            .heard()
-            .into_iter()
-            .map(|entry| entry.sdu)
-            .filter(|sdu| *sdu == allow_off || *sdu == off)
-            .collect();
-        assert_eq!(heard, [allow_off, off]);
+        assert_eq!(unlock_and_off_frames(&device), [allow_off, off]);
         rig.finish();
     }
 
@@ -215,7 +223,11 @@ mod tests {
         let output = rig.client(&["ctl", "noise:cycle"]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         wait_noise(&rig, OFF.status);
-        assert_eq!(noise_frames(&device), [setting(NOISE, OFF.wire)]);
+        let off = setting(NOISE, OFF.wire);
+        assert_eq!(noise_frames(&device), std::slice::from_ref(&off));
+        // The cycle lands on Off through the same write, so the unlock goes first here too.
+        let allow_off = setting(ALLOW_OFF_OPTION, OFF_OFFERED);
+        assert_eq!(unlock_and_off_frames(&device), [allow_off, off]);
         rig.finish();
     }
 

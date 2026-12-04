@@ -44,9 +44,9 @@ mod tests {
     const CUT: &str = "bluetooth:v004Cp200B";
     const NOT_AIRPODS_LOG: &str = "bluez: one device is not AirPods";
     /// AirPods Pro 3 (omits `ALLOW_OFF_OPTION` in its connect burst).
-    const TABLE_WITHOUT_OFF: &str = "A3063";
+    const PRO_3: &str = "A3063";
     /// AirPods Pro 2 (USB-C).
-    const TABLE_WITH_OFF: &str = "A3048";
+    const PRO_2_USBC: &str = "A3048";
     const UNKNOWN_MODEL: &str = "A0000";
     /// Modalias, which decides only the dial, the model number the pods report, then the name, `model_int` and headset flag it gives.
     const NAMED_MODELS: [(&str, &str, &str, i64, bool); 4] = [
@@ -144,23 +144,32 @@ mod tests {
         keys
     }
 
+    /// The `ALLOW_OFF_OPTION` enabled and Off frames the pods heard, in order.
+    fn unlock_and_off_frames(device: &Device) -> Vec<Vec<u8>> {
+        let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
+        let off = setting(NOISE, OFF.wire);
+        device
+            .pods
+            .heard()
+            .into_iter()
+            .map(|entry| entry.sdu)
+            .filter(|sdu| *sdu == allow_off || *sdu == off)
+            .collect()
+    }
+
     #[test]
     fn pro_3_offers_off_and_unlocks_allow_off_option_once_per_channel() {
-        let (rig, device) = started(pods(TABLE_WITHOUT_OFF), None);
+        let (rig, device) = started(pods(PRO_3), None);
         assert_eq!(rig.wait_filled()["supports_noise_off"], true);
 
         let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
         let off = setting(NOISE, OFF.wire);
         assert_eq!(ask_off(&rig), "sent");
         device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
-        let heard: Vec<Vec<u8>> = device
-            .pods
-            .heard()
-            .into_iter()
-            .map(|entry| entry.sdu)
-            .filter(|sdu| *sdu == allow_off || *sdu == off)
-            .collect();
-        assert_eq!(heard, [allow_off.clone(), off.clone()]);
+        assert_eq!(
+            unlock_and_off_frames(&device),
+            [allow_off.clone(), off.clone()]
+        );
         assert_eq!(rig.status()["noise_mode"], OFF.status);
 
         // A second Off write on the same channel skips the redundant 0x34 01.
@@ -168,13 +177,10 @@ mod tests {
         assert_eq!(outcome(&reply), "sent", "{reply}");
         assert_eq!(ask_off(&rig), "sent");
         device.pods.wait_heard(&off, 2, HANG_LIMIT).unwrap();
-        let allow_count = device
-            .pods
-            .heard()
-            .iter()
-            .filter(|entry| entry.sdu == allow_off)
-            .count();
-        assert_eq!(allow_count, 1);
+        assert_eq!(
+            unlock_and_off_frames(&device),
+            [allow_off.clone(), off.clone(), off.clone()]
+        );
 
         // If the pods later report 0x34 02, Off stays offered and the next Off write re-enables 0x34 01.
         device.pods.set_setting(ALLOW_OFF_OPTION, NOT_OFFERED);
@@ -185,14 +191,17 @@ mod tests {
         });
         assert_eq!(rig.status()["supports_noise_off"], true);
         assert_eq!(ask_off(&rig), "sent");
-        device.pods.wait_heard(&allow_off, 2, HANG_LIMIT).unwrap();
         device.pods.wait_heard(&off, 3, HANG_LIMIT).unwrap();
+        assert_eq!(
+            unlock_and_off_frames(&device),
+            [allow_off.clone(), off.clone(), off.clone(), allow_off, off]
+        );
         rig.finish();
     }
 
     #[test]
     fn a_device_that_already_reported_allow_off_writes_off_directly() {
-        let (rig, device) = started(pods(TABLE_WITH_OFF), None);
+        let (rig, device) = started(pods(PRO_3), None);
         assert_eq!(rig.wait_filled()["supports_noise_off"], true);
         device.pods.set_setting(ALLOW_OFF_OPTION, OFFERED);
         device.pods.set_setting(NOISE, TRANSPARENCY.wire);
@@ -202,20 +211,13 @@ mod tests {
         assert_eq!(ask_off(&rig), "sent");
         let off = setting(NOISE, OFF.wire);
         device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
-        let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
-        assert!(
-            device
-                .pods
-                .heard()
-                .iter()
-                .all(|entry| entry.sdu != allow_off)
-        );
+        assert_eq!(unlock_and_off_frames(&device), [off]);
         rig.finish();
     }
 
     #[test]
     fn reconnect_resets_the_channel_off_option_flag() {
-        let (rig, device) = started(pods(TABLE_WITHOUT_OFF), None);
+        let (rig, device) = started(pods(PRO_3), None);
         rig.wait_filled();
         let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
         let off = setting(NOISE, OFF.wire);
@@ -430,7 +432,7 @@ mod tests {
     #[test]
     fn a_beats_modalias_is_never_dialled() {
         for modalias in [BEATS, STUDIO_PRO, SOLO_4] {
-            let (mut rig, _device) = started(pods(TABLE_WITH_OFF), Some(modalias));
+            let (mut rig, _device) = started(pods(PRO_2_USBC), Some(modalias));
             wait_for("a sweep", || {
                 (!rig.bluez().sweeps().is_empty()).then_some(())
             });
@@ -450,7 +452,7 @@ mod tests {
     #[test]
     fn a_beats_modalias_after_the_uuids_is_never_dialled() {
         let mut rig = Rig::new();
-        let device = rig.add_pods(pods(TABLE_WITH_OFF));
+        let device = rig.add_pods(pods(PRO_2_USBC));
         rig.start();
         rig.wait_disconnect_answers("not_connected");
         set_modalias(&rig, &device, BEATS);
@@ -468,11 +470,11 @@ mod tests {
     fn beats_are_logged_once_without_an_address() {
         let mut rig = Rig::new();
         for _ in 0..2 {
-            let beats = rig.add_pods(pods(TABLE_WITH_OFF));
+            let beats = rig.add_pods(pods(PRO_2_USBC));
             set_modalias(&rig, &beats, BEATS);
             rig.link_up(&beats);
         }
-        let airpods = rig.add_pods(pods(TABLE_WITH_OFF));
+        let airpods = rig.add_pods(pods(PRO_2_USBC));
         rig.start();
         wait_for("the line for the Beats", || {
             rig.daemon().log().contains(NOT_AIRPODS_LOG).then_some(())
@@ -496,21 +498,21 @@ mod tests {
 
     #[test]
     fn an_unknown_apple_product_with_the_uuid_is_dialled() {
-        let (rig, _device) = started(pods(TABLE_WITH_OFF), Some(UNKNOWN_APPLE));
+        let (rig, _device) = started(pods(PRO_2_USBC), Some(UNKNOWN_APPLE));
         rig.wait_filled();
         rig.finish();
     }
 
     #[test]
     fn a_modalias_that_does_not_parse_changes_nothing() {
-        let (rig, _device) = started(pods(TABLE_WITH_OFF), Some(CUT));
+        let (rig, _device) = started(pods(PRO_2_USBC), Some(CUT));
         rig.wait_filled();
         rig.finish();
     }
 
     #[test]
     fn another_vendor_with_the_uuid_is_treated_as_today() {
-        let (rig, _device) = started(pods(TABLE_WITH_OFF), Some(OTHER_VENDOR));
+        let (rig, _device) = started(pods(PRO_2_USBC), Some(OTHER_VENDOR));
         rig.wait_filled();
         rig.finish();
     }
