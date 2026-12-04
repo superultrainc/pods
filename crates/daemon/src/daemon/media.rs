@@ -30,15 +30,14 @@ const BUS: &str = "org.freedesktop.DBus";
 
 const BUS_PATH: &str = "/org/freedesktop/DBus";
 
-const PLAYER_PATH: &str = "/org/mpris/MediaPlayer2";
+pub(super) const PLAYER_PATH: &str = "/org/mpris/MediaPlayer2";
 
-const PLAYER_PREFIX: &str = "org.mpris.MediaPlayer2.";
+/// Every player's bus name is this, a dot, then its own name.
+pub(super) const PLAYER_NAMESPACE: &str = "org.mpris.MediaPlayer2";
 
-const PLAYER_INTERFACE: &str = "org.mpris.MediaPlayer2.Player";
+pub(super) const PLAYER_INTERFACE: &str = "org.mpris.MediaPlayer2.Player";
 
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-
-const PLAYING: &str = "Playing";
+pub(super) const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 const QUEUE_FULL: &str = "media: request queue full";
 
@@ -181,7 +180,7 @@ async fn pause_playing(session: &Connection, since: &Since<'_>) -> Vec<PlayerOwn
 }
 
 /// The first `PLAYERS_MAX` names under the MPRIS prefix, with one line when there are more.
-async fn list_players(session: &Connection) -> Result<Vec<String>, String> {
+pub(super) async fn list_players(session: &Connection) -> Result<Vec<String>, String> {
     let call = session.call_method(Some(BUS), BUS_PATH, Some(BUS), "ListNames", &());
     let reply = within(call)
         .await
@@ -195,7 +194,8 @@ async fn list_players(session: &Connection) -> Result<Vec<String>, String> {
     let mut players: Vec<String> = names
         .into_iter()
         .filter(|name| {
-            name.strip_prefix(PLAYER_PREFIX)
+            name.strip_prefix(PLAYER_NAMESPACE)
+                .and_then(|rest| rest.strip_prefix('.'))
                 .is_some_and(|rest| !rest.is_empty())
         })
         .collect();
@@ -210,7 +210,7 @@ async fn list_players(session: &Connection) -> Result<Vec<String>, String> {
 }
 
 /// Asks every player at once inside this task and gives the `Some` answers; each ask bounds its own calls.
-async fn ask_each<P, T, F: Future<Output = Option<T>>>(
+pub(super) async fn ask_each<P, T, F: Future<Output = Option<T>>>(
     players: Vec<P>,
     ask: impl Fn(P) -> F,
 ) -> Vec<T> {
@@ -263,7 +263,7 @@ async fn pause_if_playing(
 }
 
 /// The connection that owns `name` now; a name released meanwhile has none.
-async fn owner_of(session: &Connection, name: String) -> Option<PlayerOwner> {
+pub(super) async fn owner_of(session: &Connection, name: String) -> Option<PlayerOwner> {
     let call = session.call_method(Some(BUS), BUS_PATH, Some(BUS), "GetNameOwner", &name);
     // A `GetNameOwner` reply: ":1.42"
     let owner: OwnedUniqueName = call.await.ok()?.body().deserialize().ok()?;
@@ -301,7 +301,7 @@ fn left_the_bus(error: &zbus::Error) -> bool {
     )
 }
 
-async fn call(
+pub(super) async fn call(
     session: &Connection,
     owner: &PlayerOwner,
     interface: &str,
@@ -314,14 +314,47 @@ async fn call(
         .await
 }
 
-/// The reply to `Get`, a variant holding the string `Playing`; any other type or text is not playing.
-fn reads_playing(reply: &Message) -> bool {
-    let body = reply.body();
-    body.deserialize::<Variant<'_>>()
-        .is_ok_and(|status| <&str>::try_from(&status).is_ok_and(|status| status == PLAYING))
+/// A player's `PlaybackStatus`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Playback {
+    Playing,
+    Paused,
+    Stopped,
 }
 
-async fn within<T>(work: impl Future<Output = T>) -> Option<T> {
+impl Playback {
+    /// Sample input: `Paused`; MPRIS defines only the three words, so any other text reads as stopped, which plays nothing.
+    pub(super) fn read(word: &str) -> Self {
+        match word {
+            "Playing" => Self::Playing,
+            "Paused" => Self::Paused,
+            _ => Self::Stopped,
+        }
+    }
+
+    /// The MPRIS word, which is also the one BlueZ's `play_status_to_val` reads.
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Playing => "Playing",
+            Self::Paused => "Paused",
+            Self::Stopped => "Stopped",
+        }
+    }
+}
+
+/// The reply to `Get`, a variant holding the string `Playing`; any other type or text is not playing.
+fn reads_playing(reply: &Message) -> bool {
+    playback_of(reply) == Some(Playback::Playing)
+}
+
+/// Sample input: `<"Paused">`, the reply to `Get` of `PlaybackStatus`; any other type has no status.
+pub(super) fn playback_of(reply: &Message) -> Option<Playback> {
+    let body = reply.body();
+    let status = body.deserialize::<Variant<'_>>().ok()?;
+    <&str>::try_from(&status).ok().map(Playback::read)
+}
+
+pub(super) async fn within<T>(work: impl Future<Output = T>) -> Option<T> {
     timeout(Duration::from_millis(PLAYER_CALL_TIMEOUT_MS), work)
         .await
         .ok()
