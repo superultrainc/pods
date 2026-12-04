@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.4] - 2026-12-04
+
+- Offer `Off` in listening modes on AirPods Pro 3. Automatically enable the AAP
+  `ALLOW_OFF_OPTION` (`0x34`) switch before writing `Off` so users can turn noise
+  control off without extra configuration (#109) (#107, @nocategory).
+
+### Thanks
+
+Thanks to @nocategory for reporting the missing Off listening mode on AirPods
+Pro 3 (#107).
+
 ## [1.0.3] - 2026-12-03
 
 - Track `flake.lock` and build the Nix package, overlay, and Home Manager
