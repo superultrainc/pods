@@ -123,7 +123,8 @@ Panel {
   readonly property bool modesVisible: pods.hasAirPods && modes.length > 0
   readonly property bool caVisible: pods.hasAirPods && pods.supportsConversationalAwareness
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
-  readonly property bool offModeVisible: pods.hasAirPods && pods.supportsNoiseControl
+  // The C++ daemon has no off_listening_mode setting, so only the Rust daemon offers the switch.
+  readonly property bool offModeVisible: pods.hasAirPods && pods.supportsNoiseControl && pods.daemonCurrent
   readonly property bool switchesVisible: caVisible || oneBudVisible || offModeVisible
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)
@@ -161,6 +162,16 @@ Panel {
     }
     return rows
   }
+
+  // Off is the first row when shown, so its arrival or exit moves the cursor along with the row it was on.
+  property bool offRowShown: false
+  onModesChanged: {
+    const shown = modes.indexOf(Model.NOISE_OFF) >= 0
+    if (cursorActive && shown && !offRowShown) cursorIndex += 1
+    else if (cursorActive && !shown && offRowShown && cursorIndex > 0) cursorIndex -= 1
+    offRowShown = shown
+  }
+  Component.onCompleted: offRowShown = modes.indexOf(Model.NOISE_OFF) >= 0
 
   readonly property string cursorRow: cursorRows.length === 0
     ? ""
@@ -368,7 +379,7 @@ Panel {
       else if (key === "a") pods.setNoiseMode(Model.NOISE_ADAPTIVE)
       else if (key === "c" && pods.supportsConversationalAwareness) pods.setConversationalAwareness(!pods.conversationalAwareness)
       else if (key === "b" && pods.supportsOneBudANC) pods.setOneBudANC(!pods.oneBudANC)
-      else if (key === "l" && pods.supportsNoiseControl) pods.setOffListeningMode(!pods.supportsNoiseOff)
+      else if (key === "l" && root.offModeVisible) pods.setOffListeningMode(!pods.supportsNoiseOff)
       else if (key === "e" && root.earVisible) pods.cycleEarDetection()
     }
 
