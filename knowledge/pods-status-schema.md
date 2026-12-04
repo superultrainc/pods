@@ -68,6 +68,7 @@ variants (Lightning, USB-C, wireless case).
 | `supports_adaptive` | bool | AirPods 4 with ANC, AirPods 5, Pro 2, Pro 3 and Max 2 | `is_pro_series` |
 | `supports_conversational_awareness` | bool | the same five | `is_pro_series` |
 | `supports_one_bud_anc` | bool | AirPods 4 with ANC, AirPods 5, Pro, Pro 2 and Pro 3 | `is_pro_series` |
+| `supports_off_listening_mode` | bool | the same as `supports_noise_control`: the daemon accepts the `off_listening_mode` setting for this model | false, so the Off listening mode switch stays hidden on a daemon that predates the setting |
 | `mic` | string | the microphone's status word, see [protocol 1](../docs/protocol-1.md) | empty string |
 | `mic_dictation` | string | the dictation status word, see [protocol 1](../docs/protocol-1.md) | empty |
 

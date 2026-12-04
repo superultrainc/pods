@@ -709,6 +709,9 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     const v1Status = JSON.parse(Deno.readTextFileSync(new URL('../crates/core/tests/fixtures/status-v1.0.0.json', import.meta.url)));
     harness.emitStatus({...v1Status, connected: true});
     assert(!popupSwitch.row.visible && !tileSwitch.visible, 'older Rust daemon hides the Off switch');
+    const popupCa = ext._switches.find(item => item.key === 'conversational_awareness');
+    const tileCa = quick._switches.find(item => item.key === 'conversational_awareness').item;
+    assert(popupCa.row.visible && tileCa.visible, 'older Rust daemon keeps Conversation Awareness');
 
     // Plain buds have no listening modes, so a press opens the menu.
     harness.emitStatus(makeStatus({model_name: 'AirPods 4', is_pro_series: false, supports_noise_control: false,
