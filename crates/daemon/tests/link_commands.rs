@@ -224,6 +224,7 @@ mod tests {
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         wait_noise(&rig, OFF.status);
         let off = setting(NOISE, OFF.wire);
+        device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
         assert_eq!(noise_frames(&device), std::slice::from_ref(&off));
         // The cycle lands on Off through the same write, so the unlock goes first here too.
         let allow_off = setting(ALLOW_OFF_OPTION, OFF_OFFERED);

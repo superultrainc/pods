@@ -222,15 +222,18 @@ mod tests {
         let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
         let off = setting(NOISE, OFF.wire);
         assert_eq!(ask_off(&rig), "sent");
-        device.pods.wait_heard(&allow_off, 1, HANG_LIMIT).unwrap();
+        device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
 
         rig.link_down(&device);
         rig.wait_status("disconnected after link drop", |status| !connected(status));
         rig.relink(&device);
         assert_eq!(rig.status()["supports_noise_off"], true);
         assert_eq!(ask_off(&rig), "sent");
-        device.pods.wait_heard(&allow_off, 2, HANG_LIMIT).unwrap();
         device.pods.wait_heard(&off, 2, HANG_LIMIT).unwrap();
+        assert_eq!(
+            unlock_and_off_frames(&device),
+            [allow_off.clone(), off.clone(), allow_off, off]
+        );
         rig.finish();
     }
 
