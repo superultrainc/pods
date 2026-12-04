@@ -7,6 +7,8 @@ status: stable
 verified:
   - by: three consecutive noise:off attempts against a real AirPods Pro 3 with both pods in ear, with noise:transparency as the control
     at: 2026-08-16
+  - by: 0x34 02 then 0x0D 01 as the negative control, then 0x34 01 followed at once by 0x0D 01, on a real AirPods Pro 3 (A3064) with both pods in ear; Off applied in 3 of 3 trials
+    at: 2026-12-04
 ---
 
 The file name and the 2026-08-16 sections below predate the 2026-12-04
