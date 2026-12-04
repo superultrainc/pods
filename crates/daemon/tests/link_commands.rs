@@ -15,11 +15,12 @@ mod tests {
     use pods_core::link::REPORT_HOLD_MS;
     use pods_fake::{Fault, Profile};
     use pods_samples::{
-        ADAPTIVE_LEVEL, CONVERSATION_AWARENESS, NOISE, ONE_BUD_ANC, Placed, setting,
+        ADAPTIVE_LEVEL, ALLOW_OFF_OPTION, CONVERSATION_AWARENESS, NOISE, ONE_BUD_ANC, Placed,
+        setting,
     };
     use serde_json::Value;
 
-    use super::support::rig::{ADAPTIVE, ANC, Device, Mode, Rig, TRANSPARENCY, assert_gap};
+    use super::support::rig::{ADAPTIVE, ANC, Device, Mode, OFF, Rig, TRANSPARENCY, assert_gap};
     use super::support::watch::{Printed, Watch};
     use super::support::{HANG_LIMIT, Proto1, outcome, set_request};
 
@@ -177,29 +178,44 @@ mod tests {
     }
 
     #[test]
-    fn off_on_a_model_without_off_is_refused_and_nothing_is_written() {
-        let (rig, device) = up(Profile::default(), Fault::None);
-        refused(
-            &rig,
-            &["set", "noise", "off"],
-            "These AirPods do not support that.",
-        );
-        assert_eq!(noise_frames(&device), Vec::<Vec<u8>>::new());
+    fn off_on_pro_3_enables_allow_off_option_before_writing_off() {
+        let profile = Profile {
+            noise: ANC.wire,
+            ..Profile::default()
+        };
+        let (rig, device) = up(profile, Fault::None);
+        wait_noise(&rig, ANC.status);
+        let output = rig.client(&["set", "noise", "off"]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        wait_noise(&rig, OFF.status);
+        let allow_off = setting(ALLOW_OFF_OPTION, 1);
+        let off = setting(NOISE, OFF.wire);
+        device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
+        let heard: Vec<Vec<u8>> = device
+            .pods
+            .heard()
+            .into_iter()
+            .map(|entry| entry.sdu)
+            .filter(|sdu| *sdu == allow_off || *sdu == off)
+            .collect();
+        assert_eq!(heard, [allow_off, off]);
         rig.finish();
     }
 
     #[test]
     fn legacy_noise_cycle_skips_the_modes_the_model_lacks() {
+        // AirPods Pro (1st gen) has no Adaptive mode, so Transparency cycles to Off.
         let profile = Profile {
-            noise: ADAPTIVE.wire,
+            model_number: "A2084".to_owned(),
+            noise: TRANSPARENCY.wire,
             ..Profile::default()
         };
         let (rig, device) = up(profile, Fault::None);
-        wait_noise(&rig, ADAPTIVE.status);
+        wait_noise(&rig, TRANSPARENCY.status);
         let output = rig.client(&["ctl", "noise:cycle"]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
-        wait_noise(&rig, ANC.status);
-        assert_eq!(noise_frames(&device), [setting(NOISE, ANC.wire)]);
+        wait_noise(&rig, OFF.status);
+        assert_eq!(noise_frames(&device), [setting(NOISE, OFF.wire)]);
         rig.finish();
     }
 

@@ -43,9 +43,9 @@ mod tests {
     const OTHER_VENDOR: &str = "bluetooth:v0059p200Bd0001";
     const CUT: &str = "bluetooth:v004Cp200B";
     const NOT_AIRPODS_LOG: &str = "bluez: one device is not AirPods";
-    /// AirPods Pro 3, whose table entry offers no Off.
+    /// AirPods Pro 3 (omits `ALLOW_OFF_OPTION` in its connect burst).
     const TABLE_WITHOUT_OFF: &str = "A3063";
-    /// AirPods Pro 2 (USB-C), whose table entry offers Off.
+    /// AirPods Pro 2 (USB-C).
     const TABLE_WITH_OFF: &str = "A3048";
     const UNKNOWN_MODEL: &str = "A0000";
     /// Modalias, which decides only the dial, the model number the pods report, then the name, `model_int` and headset flag it gives.
@@ -105,12 +105,6 @@ mod tests {
         outcome(&reply).to_owned()
     }
 
-    fn wait_offers_off(rig: &Rig, offered: bool) -> Value {
-        rig.wait_status(&format!("supports_noise_off {offered}"), |status| {
-            status["supports_noise_off"] == offered
-        })
-    }
-
     /// The label `keep_state` files the state of `model` under.
     fn kept_label(model: Model) -> String {
         format!("model-{}", model.as_int())
@@ -151,67 +145,90 @@ mod tests {
     }
 
     #[test]
-    fn a_device_that_reports_the_off_option_offers_noise_off() {
+    fn pro_3_offers_off_and_unlocks_allow_off_option_once_per_channel() {
         let (rig, device) = started(pods(TABLE_WITHOUT_OFF), None);
-        assert_eq!(rig.wait_filled()["supports_noise_off"], false);
-        device.pods.set_setting(ALLOW_OFF_OPTION, OFFERED);
-        wait_offers_off(&rig, true);
+        assert_eq!(rig.wait_filled()["supports_noise_off"], true);
+
+        let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
+        let off = setting(NOISE, OFF.wire);
         assert_eq!(ask_off(&rig), "sent");
+        device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
+        let heard: Vec<Vec<u8>> = device
+            .pods
+            .heard()
+            .into_iter()
+            .map(|entry| entry.sdu)
+            .filter(|sdu| *sdu == allow_off || *sdu == off)
+            .collect();
+        assert_eq!(heard, [allow_off.clone(), off.clone()]);
         assert_eq!(rig.status()["noise_mode"], OFF.status);
+
+        // A second Off write on the same channel skips the redundant 0x34 01.
+        let reply = Proto1::connect(rig.session()).ask(&set_request(2, "noise", "anc"));
+        assert_eq!(outcome(&reply), "sent", "{reply}");
+        assert_eq!(ask_off(&rig), "sent");
+        device.pods.wait_heard(&off, 2, HANG_LIMIT).unwrap();
+        let allow_count = device
+            .pods
+            .heard()
+            .iter()
+            .filter(|entry| entry.sdu == allow_off)
+            .count();
+        assert_eq!(allow_count, 1);
+
+        // If the pods later report 0x34 02, Off stays offered and the next Off write re-enables 0x34 01.
+        device.pods.set_setting(ALLOW_OFF_OPTION, NOT_OFFERED);
+        // Send a transparency report after 0x34 02 so we know the daemon processed the 0x34 02 frame.
+        device.pods.set_setting(NOISE, TRANSPARENCY.wire);
+        rig.wait_status("transparency after 0x34 02", |status| {
+            status["noise_mode"] == TRANSPARENCY.status
+        });
+        assert_eq!(rig.status()["supports_noise_off"], true);
+        assert_eq!(ask_off(&rig), "sent");
+        device.pods.wait_heard(&allow_off, 2, HANG_LIMIT).unwrap();
+        device.pods.wait_heard(&off, 3, HANG_LIMIT).unwrap();
         rig.finish();
     }
 
     #[test]
-    fn a_report_of_no_off_option_refuses_noise_off() {
+    fn a_device_that_already_reported_allow_off_writes_off_directly() {
         let (rig, device) = started(pods(TABLE_WITH_OFF), None);
         assert_eq!(rig.wait_filled()["supports_noise_off"], true);
-        device.pods.set_setting(ALLOW_OFF_OPTION, NOT_OFFERED);
-        wait_offers_off(&rig, false);
-        assert_eq!(ask_off(&rig), "not_supported");
-        assert_eq!(rig.status()["noise_mode"], ANC.status);
-        let reply = Proto1::connect(rig.session()).ask(&set_request(2, "noise", "transparency"));
-        assert_eq!(outcome(&reply), "sent", "{reply}");
-        // The channel keeps order, so once the later write is heard a refused Off frame would be too.
-        let transparency = setting(NOISE, TRANSPARENCY.wire);
-        device
-            .pods
-            .wait_heard(&transparency, 1, HANG_LIMIT)
-            .unwrap();
+        device.pods.set_setting(ALLOW_OFF_OPTION, OFFERED);
+        device.pods.set_setting(NOISE, TRANSPARENCY.wire);
+        rig.wait_status("transparency after 0x34 01", |status| {
+            status["noise_mode"] == TRANSPARENCY.status
+        });
+        assert_eq!(ask_off(&rig), "sent");
         let off = setting(NOISE, OFF.wire);
-        assert!(device.pods.heard().iter().all(|heard| heard.sdu != off));
+        device.pods.wait_heard(&off, 1, HANG_LIMIT).unwrap();
+        let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
+        assert!(
+            device
+                .pods
+                .heard()
+                .iter()
+                .all(|entry| entry.sdu != allow_off)
+        );
         rig.finish();
     }
 
     #[test]
-    fn without_the_report_the_model_table_decides() {
-        for (model_number, offered, answer) in [
-            (TABLE_WITHOUT_OFF, false, "not_supported"),
-            (TABLE_WITH_OFF, true, "sent"),
-        ] {
-            let (rig, _device) = started(pods(model_number), None);
-            assert_eq!(
-                rig.wait_filled()["supports_noise_off"],
-                offered,
-                "{model_number}"
-            );
-            assert_eq!(ask_off(&rig), answer, "{model_number}");
-            rig.finish();
-        }
-    }
-
-    #[test]
-    fn the_report_does_not_outlive_the_link() {
+    fn reconnect_resets_the_channel_off_option_flag() {
         let (rig, device) = started(pods(TABLE_WITHOUT_OFF), None);
         rig.wait_filled();
-        device.pods.set_setting(ALLOW_OFF_OPTION, OFFERED);
-        wait_offers_off(&rig, true);
+        let allow_off = setting(ALLOW_OFF_OPTION, OFFERED);
+        let off = setting(NOISE, OFF.wire);
+        assert_eq!(ask_off(&rig), "sent");
+        device.pods.wait_heard(&allow_off, 1, HANG_LIMIT).unwrap();
+
         rig.link_down(&device);
-        rig.wait_status("the device forgotten after the grace", |status| {
-            !connected(status) && status["model_int"] == 0
-        });
-        rig.link_up(&device);
-        assert_eq!(rig.wait_filled()["supports_noise_off"], false);
-        assert_eq!(ask_off(&rig), "not_supported");
+        rig.wait_status("disconnected after link drop", |status| !connected(status));
+        rig.relink(&device);
+        assert_eq!(rig.status()["supports_noise_off"], true);
+        assert_eq!(ask_off(&rig), "sent");
+        device.pods.wait_heard(&allow_off, 2, HANG_LIMIT).unwrap();
+        device.pods.wait_heard(&off, 2, HANG_LIMIT).unwrap();
         rig.finish();
     }
 
