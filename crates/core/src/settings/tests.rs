@@ -52,6 +52,16 @@ fn every_documented_value_sets_its_command() {
         ),
         ("one_bud_anc", "true", Command::SetOneBudAnc(true)),
         ("one_bud_anc", "false", Command::SetOneBudAnc(false)),
+        (
+            "off_listening_mode",
+            "true",
+            Command::SetOffListeningMode(true),
+        ),
+        (
+            "off_listening_mode",
+            "false",
+            Command::SetOffListeningMode(false),
+        ),
         ("notifications", "true", Command::SetNotifications(true)),
         ("notifications", "false", Command::SetNotifications(false)),
         ("microphone", "auto", Command::SetMicrophone(MicPref::Auto)),
@@ -110,6 +120,9 @@ fn a_word_the_key_does_not_take_is_bad_value() {
         ("conversational_awareness", "1"),
         ("one_bud_anc", "off"),
         ("one_bud_anc", "True"),
+        ("off_listening_mode", "True"),
+        ("off_listening_mode", "off"),
+        ("off_listening_mode", ""),
         ("notifications", "on"),
         ("notifications", "maybe"),
         ("notifications", ""),
@@ -135,7 +148,7 @@ fn a_word_the_key_does_not_take_is_bad_value() {
 
 #[test]
 fn values_lists_every_word_each_key_takes() {
-    let table: [(&str, Option<&[&str]>); 8] = [
+    let table: [(&str, Option<&[&str]>); 9] = [
         (
             NOISE,
             Some(&["off", "anc", "transparency", "adaptive", "cycle"]),
@@ -143,6 +156,7 @@ fn values_lists_every_word_each_key_takes() {
         (EAR_DETECTION, Some(&["off", "one", "both"])),
         (CONVERSATIONAL_AWARENESS, Some(&["true", "false"])),
         (ONE_BUD_ANC, Some(&["true", "false"])),
+        (OFF_LISTENING_MODE, Some(&["true", "false"])),
         (ADAPTIVE_LEVEL, None),
         (NOTIFICATIONS, Some(&["true", "false"])),
         (MICROPHONE, Some(&["auto", "always", "off"])),

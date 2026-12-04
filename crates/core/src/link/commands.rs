@@ -19,6 +19,7 @@ pub(super) enum Setting {
     Noise(NoiseMode),
     ConversationalAwareness(bool),
     OneBudAnc(bool),
+    OffListeningMode(bool),
     AdaptiveLevel(AdaptiveLevel),
 }
 
@@ -31,6 +32,7 @@ impl Setting {
                 report.state().map(Self::ConversationalAwareness)
             }
             ControlId::ONE_BUD_ANC => report.state().map(Self::OneBudAnc),
+            ControlId::ALLOW_OFF_OPTION => report.state().map(Self::OffListeningMode),
             ControlId::ADAPTIVE_NOISE_LEVEL => {
                 let [percent, ..] = report.value;
                 AdaptiveLevel::new(percent).ok().map(Self::AdaptiveLevel)
@@ -46,6 +48,9 @@ impl Setting {
                 ControlCommand::switch(ControlId::CONVERSATIONAL_AWARENESS, enabled)
             }
             Self::OneBudAnc(enabled) => ControlCommand::switch(ControlId::ONE_BUD_ANC, enabled),
+            Self::OffListeningMode(enabled) => {
+                ControlCommand::switch(ControlId::ALLOW_OFF_OPTION, enabled)
+            }
             Self::AdaptiveLevel(level) => ControlCommand {
                 id: ControlId::ADAPTIVE_NOISE_LEVEL,
                 value: [level.percent(), 0, 0, 0],
@@ -58,6 +63,7 @@ impl Setting {
             Self::Noise(mode) => state.noise_mode = mode,
             Self::ConversationalAwareness(enabled) => state.conversational_awareness = enabled,
             Self::OneBudAnc(enabled) => state.one_bud_anc_mode = enabled,
+            Self::OffListeningMode(enabled) => state.noise_off = Some(enabled),
             Self::AdaptiveLevel(level) => state.adaptive_noise_level = level,
         }
     }
@@ -68,6 +74,7 @@ impl Setting {
             Self::ConversationalAwareness(_) => &mut counters.conversational_awareness_changes,
             Self::OneBudAnc(_) => &mut counters.one_bud_anc_changes,
             Self::AdaptiveLevel(_) => &mut counters.adaptive_level_changes,
+            Self::OffListeningMode(_) => return,
         };
         raise(counter);
     }
@@ -96,10 +103,11 @@ struct Hold {
 }
 
 /// The settings a write holds against late reports, one hold slot each.
-const HELD: [ControlId; 4] = [
+const HELD: [ControlId; 5] = [
     ControlId::NOISE_CONTROL,
     ControlId::CONVERSATIONAL_AWARENESS,
     ControlId::ONE_BUD_ANC,
+    ControlId::ALLOW_OFF_OPTION,
     ControlId::ADAPTIVE_NOISE_LEVEL,
 ];
 
@@ -240,6 +248,9 @@ fn handling(state: &State, noise_known: bool, command: Command) -> Handling {
             Setting::ConversationalAwareness(enabled),
         ),
         Command::SetOneBudAnc(enabled) => switch(features.one_bud_anc, Setting::OneBudAnc(enabled)),
+        Command::SetOffListeningMode(enabled) => {
+            switch(features.noise_control, Setting::OffListeningMode(enabled))
+        }
         Command::SetAdaptiveLevel(level) => {
             let adaptive = noise_known && state.noise_mode == NoiseMode::Adaptive;
             if features.adaptive && adaptive {

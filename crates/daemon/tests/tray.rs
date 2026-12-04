@@ -13,7 +13,9 @@ mod tests {
     use std::time::Duration;
 
     use pods_fake::Profile;
-    use pods_samples::{ADAPTIVE_LEVEL, CONVERSATION_AWARENESS, Cell, NOISE, Placed, setting};
+    use pods_samples::{
+        ADAPTIVE_LEVEL, ALLOW_OFF_OPTION, CONVERSATION_AWARENESS, Cell, NOISE, Placed, setting,
+    };
     use tokio::runtime::Builder as Runtime;
     use zbus::export::futures_core::Stream;
     use zbus::export::serde::Serialize;
@@ -30,7 +32,8 @@ mod tests {
     const MENU_PATH: &str = "/MenuBar";
     const QUIET_WINDOW: Duration = Duration::from_millis(100);
     const PRO_NAME: &str = "AirPods Pro 2 (USB-C)";
-    const SUMMARY: &str = "L 99%+ · R 100% · Case 50%";
+    const SUMMARY: &str = "L 99%+ \u{00b7} R 100% \u{00b7} Case 50%";
+    const OFF_SWITCH: &str = "Off _listening mode";
     const LEFT_ROW: &str = "Left 99%, charging";
     const POLL: Duration = Duration::from_millis(10);
 
@@ -261,6 +264,14 @@ mod tests {
         assert_ear_detection_submenu(rig, bus, &adaptive_menu).await;
         click(bus, i32::MAX).await;
         assert_pointer_gestures(rig, device, bus).await;
+        click(bus, row_at(menu, OFF_SWITCH)).await;
+        device
+            .pods
+            .wait_heard(&setting(ALLOW_OFF_OPTION, 0x02), 1, HANG_LIMIT)
+            .unwrap();
+        rig.wait_status("Off listening mode turned off", |state| {
+            state["supports_noise_off"] == false
+        });
     }
 
     /// Scroll steps the Adaptive level by 5, then middle click cycles Adaptive on to Noise Cancellation.
@@ -479,6 +490,7 @@ mod tests {
                     "",
                     "_Conversation Awareness",
                     "One-_Bud ANC",
+                    OFF_SWITCH,
                     "_Ear detection (Pause when one is out)"
                 ]
             );
@@ -496,7 +508,11 @@ mod tests {
                 assert_eq!(<&str>::try_from(&*props["icon-name"]).unwrap(), icon);
                 assert!(!props.contains_key("toggle-type"));
             }
-            for (text, kind) in [("_Off", "radio"), ("_Conversation Awareness", "checkmark")] {
+            for (text, kind) in [
+                ("_Off", "radio"),
+                ("_Conversation Awareness", "checkmark"),
+                (OFF_SWITCH, "checkmark"),
+            ] {
                 let (_, props, _) = menu
                     .iter()
                     .find(|(_, props, _)| label(props) == text)

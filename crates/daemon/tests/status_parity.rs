@@ -141,20 +141,11 @@ mod tests {
             .filter_map(|(key, _)| key.strip_prefix(CAPABILITY_PREFIX))
             .map(str::to_owned)
             .collect();
-        BTreeMap::from([
-            ("Connected", Variant::from(flag(&document["connected"]))),
+        let properties = [
             ("DeviceName", Variant::from(word("device_name"))),
             ("ModelName", Variant::from(word("model_name"))),
             ("NoiseMode", Variant::from(noise)),
             ("EarDetection", Variant::from(ear)),
-            (
-                "ConversationalAwareness",
-                Variant::from(flag(&document["conversational_awareness"])),
-            ),
-            (
-                "OneBudAnc",
-                Variant::from(flag(&document["one_bud_anc_mode"])),
-            ),
             (
                 "AdaptiveLevel",
                 Variant::from(byte(&document["adaptive_noise_level"])),
@@ -190,7 +181,15 @@ mod tests {
                 "MicNonfinite",
                 Variant::from(count(&document["mic_nonfinite"])),
             ),
-        ])
+        ];
+        let flags = [
+            ("Connected", "connected"),
+            ("ConversationalAwareness", "conversational_awareness"),
+            ("OneBudAnc", "one_bud_anc_mode"),
+            ("OffListeningMode", "supports_noise_off"),
+        ]
+        .map(|(property, key)| (property, Variant::from(flag(&document[key]))));
+        properties.into_iter().chain(flags).collect()
     }
 
     /// What one read of the four surfaces shows apart from `pods status`, one line each.

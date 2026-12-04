@@ -41,6 +41,7 @@ pub enum Command {
     SetEarDetection(EarDetectionBehavior),
     SetConversationalAwareness(bool),
     SetOneBudAnc(bool),
+    SetOffListeningMode(bool),
     SetAdaptiveLevel(AdaptiveLevel),
     SetNotifications(bool),
     SetMicrophone(MicPref),
@@ -199,9 +200,11 @@ pub fn apply(state: &mut State, command: &Command) -> Outcome {
             Outcome::Refused(CommandError::NotConnected)
         }
         // The C++ counts one bud only after a send, and the rest only with a device address.
-        Command::SetOneBudAnc(_) | Command::Connect | Command::Disconnect | Command::Forget => {
-            Outcome::Refused(CommandError::NotConnected)
-        }
+        Command::SetOneBudAnc(_)
+        | Command::SetOffListeningMode(_)
+        | Command::Connect
+        | Command::Disconnect
+        | Command::Forget => Outcome::Refused(CommandError::NotConnected),
         Command::Reopen => {
             raise(&mut counters.reopen_calls);
             Outcome::Refused(CommandError::Headless)

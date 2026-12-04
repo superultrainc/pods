@@ -114,6 +114,7 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, ear de
     assertEq(ext._switches.map(sw => [sw.button.accessible_name, sw.button.toggle_mode, sw.button.checked]), [
         ['Conversation Awareness', true, false],
         ['One-Bud ANC', true, false],
+        ['Off listening mode', true, true],
     ], 'switch accessibility');
     assert(!ext._modes[3].text.has_style_class_name('pods-mode-selected'), 'no selection fill class');
 
@@ -262,7 +263,7 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, ear de
         console.error = prevError;
     }
     assertEq(harness.state.timers.size, timersBeforeRefusal + 1, 'second refusal replaces the timer');
-    assertEq(ext._errorLabel.text, `${'x'.repeat(137)}…`, 'long refusal elided');
+    assertEq(ext._errorLabel.text, `${'x'.repeat(137)}\u2026`, 'long refusal elided');
 
     // Full teardown with the banner timer pending leaves zero watches, subscriptions, timers, signals, or actor refs.
     const indicator = ext._indicator;
@@ -599,11 +600,11 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     harness.appear(':1.96');
     assert(!toggle.visible, 'hidden while waiting for the first status');
     harness.resolveGet(harness.state.calls[0], makeStatus());
-    assertEq([toggle.title, toggle.subtitle, toggle.checked], ['AirPods', 'Noise Cancellation · 18%', true],
+    assertEq([toggle.title, toggle.subtitle, toggle.checked], ['AirPods', 'Noise Cancellation \u00b7 18%', true],
         'connected tile keeps short title');
     assertEq(toggle.gicon.file.name, 'pods-pro-symbolic.svg', 'tile mark follows the model');
     assertEq(toggle.menu.header.title, 'AirPods Pro 2', 'menu header title');
-    assertEq(toggle.menu.header.subtitle, 'Noise Cancellation · 18%', 'menu header subtitle');
+    assertEq(toggle.menu.header.subtitle, 'Noise Cancellation \u00b7 18%', 'menu header subtitle');
     assert(!quick._downItem.visible, 'guidance gone once connected');
     assertEq(quick._batterySection.ornament, 3, 'tile battery block hides empty ornament gutter');
     assertEq(quick._adaptiveItem.ornament, 3, 'tile adaptive slider hides empty ornament gutter');
@@ -635,7 +636,7 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
         'press in ANC sends off');
     assertEq(toggle.checked, false, 'tile unchecks at once');
     harness.emitStatus(makeStatus({noise_mode: 0}));
-    assertEq([toggle.subtitle, toggle.checked], ['Off · 18%', false], 'off tile');
+    assertEq([toggle.subtitle, toggle.checked], ['Off \u00b7 18%', false], 'off tile');
     toggle.click();
     assertEq(harness.state.calls.at(-1).args, ['anc'], 'press in Off restores ANC');
     harness.emitStatus(makeStatus({noise_mode: 3, adaptive_noise_level: 50}));
@@ -654,7 +655,7 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     quick._modes[1].item.emit('activate');
     assertEq(harness.state.calls.at(-1).args, ['transparency'], 'tile mode item');
     assertEq(quick._switches.map(sw => [sw.item.label.text, sw.item.visible]),
-        [['Conversation Awareness', true], ['One-Bud ANC', true]], 'tile switches');
+        [['Conversation Awareness', true], ['One-Bud ANC', true], ['Off listening mode', true]], 'tile switches');
     quick._switches[0].item.toggle();
     assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args],
         ['SetConversationalAwareness', [true]], 'tile switch call');
@@ -668,14 +669,23 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     assertEq(quick._errorLabel.text, refusalReason, 'the menu shows the full reason');
     assertEq(quick._switches[0].item.state, false, 'tile switch reverts to the daemon state');
     assertEq(toggle.subtitle, refusedSubtitle, 'the closed tile shows the short refusal');
-    assertEq(toggle.menu.header.subtitle, 'Off · 18%', 'menu header keeps the status');
+    assertEq(toggle.menu.header.subtitle, 'Off \u00b7 18%', 'menu header keeps the status');
     harness.emitStatus(makeStatus({noise_mode: 1}));
     assertEq(toggle.subtitle, refusedSubtitle, 'a status read keeps the short refusal while it lasts');
     assert(quick._errorItem.visible, 'a status read keeps the error row visible');
     assertEq(quick._errorLabel.text, refusalReason, 'the menu keeps the full reason');
     harness.runTimers();
     assert(!quick._errorItem.visible, 'tile refusal clears');
-    assertEq(toggle.subtitle, 'Noise Cancellation · 18%', 'tile subtitle returns to the status read during the refusal');
+    assertEq(toggle.subtitle, 'Noise Cancellation \u00b7 18%', 'tile subtitle returns to the status read during the refusal');
+
+    const popupSwitch = ext._switches.find(item => item.key === 'supports_noise_off');
+    const tileSwitch = quick._switches.find(item => item.key === 'supports_noise_off').item;
+    const popupOff = ext._modes[0].row;
+    const tileOff = quick._modes[0].item;
+    assert(popupOff.visible && tileOff.visible, 'both menus offer Off while enabled');
+    popupSwitch.button.click();
+    assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args],
+        ['SetOffListeningMode', [false]], 'popup disables Off');
 
     // Without Off, a press in a noise mode opens the menu rather than guessing.
     harness.emitStatus(makeStatus({model_name: 'AirPods Pro 3', supports_noise_off: false, noise_mode: 1}));
@@ -684,18 +694,27 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     toggle.click();
     assert(toggle.menu.isOpen, 'press without Off opens the menu');
     assertEq(harness.state.calls.length, callsBefore, 'press without Off sends nothing');
+    assert(!popupOff.visible && !tileOff.visible, 'both menus hide Off when disabled');
+    assert(popupSwitch.row.visible && tileSwitch.visible, 'the switch remains available');
+    assert(!popupSwitch.button.checked && !tileSwitch.state, 'both switches show Off disabled');
+    tileSwitch.toggle();
+    assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args],
+        ['SetOffListeningMode', [true]], 'tile enables Off');
+    harness.emitStatus(makeStatus({supports_noise_off: true}));
+    assert(popupOff.visible && tileOff.visible, 'both menus offer Off again');
 
     // Plain buds have no listening modes, so a press opens the menu.
     harness.emitStatus(makeStatus({model_name: 'AirPods 4', is_pro_series: false, supports_noise_control: false,
         supports_adaptive: false, supports_conversational_awareness: false, supports_one_bud_anc: false}));
-    assertEq([toggle.subtitle, toggle.checked], ['Connected · 18%', false], 'plain buds tile');
+    assertEq([toggle.subtitle, toggle.checked], ['Connected \u00b7 18%', false], 'plain buds tile');
     assert(quick._modes.every(mode => !mode.item.visible), 'plain buds hide tile modes');
+    assert(!popupSwitch.row.visible && !tileSwitch.visible, 'plain buds hide the Off switch');
 
     // Away with a bud advert reads Not connected; nothing to show hides the tile.
     harness.emitStatus(makeStatus({connected: false,
         left: {available: true, level: 97, charging: false, in_ear: false},
         right: {available: false, level: 0, charging: false, in_ear: false}}));
-    assertEq([toggle.visible, toggle.subtitle, toggle.checked], [true, 'Not connected · 97%', false], 'away tile');
+    assertEq([toggle.visible, toggle.subtitle, toggle.checked], [true, 'Not connected \u00b7 97%', false], 'away tile');
     assert(!quick._earItem.visible && quick._modes.every(mode => !mode.item.visible), 'away hides controls');
     harness.emitStatus(makeStatus({connected: false,
         left: {available: false, level: 0, charging: false, in_ear: false},

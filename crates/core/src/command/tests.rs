@@ -31,6 +31,7 @@ pub(crate) fn any_command() -> impl Strategy<Value = Command> {
         behavior.prop_map(Command::SetEarDetection),
         any::<bool>().prop_map(Command::SetConversationalAwareness),
         any::<bool>().prop_map(Command::SetOneBudAnc),
+        any::<bool>().prop_map(Command::SetOffListeningMode),
         (0..=ADAPTIVE_LEVEL_MAX).prop_map(|percent| Command::SetAdaptiveLevel(level(percent))),
         any::<bool>().prop_map(Command::SetNotifications),
         proptest::sample::select(MicPref::ALL.to_vec()).prop_map(Command::SetMicrophone),
@@ -98,6 +99,7 @@ proptest! {
             Command::SetNoise(_)
             | Command::SetAdaptiveLevel(_)
             | Command::SetOneBudAnc(_)
+            | Command::SetOffListeningMode(_)
             | Command::Connect
             | Command::Disconnect
             | Command::Forget
@@ -120,6 +122,7 @@ proptest! {
             Command::SetNoise(_)
             | Command::SetConversationalAwareness(_)
             | Command::SetOneBudAnc(_)
+            | Command::SetOffListeningMode(_)
             | Command::SetAdaptiveLevel(_)
             | Command::Connect
             | Command::Disconnect

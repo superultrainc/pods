@@ -126,7 +126,6 @@ Item {
     modelInt = status.modelInt
     isProSeries = status.isProSeries
     isHeadset = status.isHeadset
-    supportsNoiseOff = status.supportsNoiseOff
     supportsNoiseControl = status.supportsNoiseControl
     supportsAdaptive = status.supportsAdaptive
     supportsConversationalAwareness = status.supportsConversationalAwareness
@@ -142,6 +141,7 @@ Item {
     const settled = Model.settleHolds(status, _holds)
     _holds = settled.holds
     if (_holds === null) settleTimer.stop()
+    supportsNoiseOff = settled.status.supportsNoiseOff
     noiseMode = settled.status.noiseMode
     adaptiveNoiseLevel = settled.status.adaptiveNoiseLevel
     oneBudANC = settled.status.oneBudANC
@@ -202,6 +202,10 @@ Item {
 
   function setOneBudANC(enabled) {
     _send(Model.switchChange("one_bud_anc", enabled), "oneBudANC", enabled)
+  }
+
+  function setOffListeningMode(enabled) {
+    _send(Model.switchChange("off_listening_mode", enabled), "supportsNoiseOff", enabled)
   }
 
   function setEarDetectionBehavior(behavior) {

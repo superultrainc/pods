@@ -21,6 +21,7 @@ function omarchyLabels() {
     const M = new Function(`${read('Model.js')}; return {noiseModeName, earChoices, podMeta, lidText, ` +
         'LABEL_BATTERY, LABEL_LISTENING_MODE, LABEL_ADAPTIVE_NOISE, LABEL_EAR_DETECTION, ' +
         'LABEL_CONVERSATION_AWARENESS, CAPTION_CONVERSATION_AWARENESS, LABEL_ONE_BUD_ANC, CAPTION_ONE_BUD_ANC, ' +
+        'LABEL_OFF_LISTENING_MODE, CAPTION_OFF_LISTENING_MODE, ' +
         'LABEL_LEFT, LABEL_RIGHT, LABEL_CASE, LABEL_HEADPHONES, NOT_CONNECTED_TEXT, DAEMON_DOWN_TEXT, ' +
         'DAEMON_DOWN_GUIDANCE, NOISE_OFF, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, NOISE_ANC, LID_OPEN, LID_CLOSED}')();
     const [one, both, off] = M.earChoices(false).map(choice => choice.label);
@@ -37,6 +38,8 @@ function omarchyLabels() {
         'switch.ca.caption': M.CAPTION_CONVERSATION_AWARENESS,
         'switch.onebud': M.LABEL_ONE_BUD_ANC,
         'switch.onebud.caption': M.CAPTION_ONE_BUD_ANC,
+        'switch.off': M.LABEL_OFF_LISTENING_MODE,
+        'switch.off.caption': M.CAPTION_OFF_LISTENING_MODE,
         'ear.title': M.LABEL_EAR_DETECTION,
         'ear.buds.one': one,
         'ear.buds.both': both,
@@ -60,7 +63,7 @@ function omarchyLabels() {
 function gnomeLabels() {
     const mode = value => Gnome.MODES.find(entry => entry[3] === value)[0];
     const battery = key => Gnome.BATTERIES.find(entry => entry[0] === key)[1];
-    const [ca, onebud] = Gnome.SWITCHES;
+    const [ca, onebud, offMode] = Gnome.SWITCHES;
     return {
         'mode.off': mode(0),
         'mode.transparency': mode(2),
@@ -73,6 +76,8 @@ function gnomeLabels() {
         'switch.ca.caption': ca[1],
         'switch.onebud': onebud[0],
         'switch.onebud.caption': onebud[1],
+        'switch.off': offMode[0],
+        'switch.off.caption': offMode[1],
         'ear.title': Gnome.EAR_TITLE,
         'ear.buds.one': Gnome.EAR_MODES[0][0],
         'ear.buds.both': Gnome.EAR_MODES[1][0],
@@ -142,6 +147,7 @@ function trayLabels() {
         'adaptive.title': constant('ADAPTIVE_NOISE'),
         'switch.ca': constant('CONVERSATION_AWARENESS'),
         'switch.onebud': constant('ONE_BUD_ANC'),
+        'switch.off': constant('OFF_LISTENING_MODE'),
         'ear.title': constant('EAR_DETECTION'),
         'ear.buds.one': one,
         'ear.buds.both': both,
@@ -164,6 +170,7 @@ function plasmaLabels() {
     const M = new Function(`${read('Model.js')}; return {noiseModeName, earChoices, podMeta, lidText, ` +
         'LABEL_BATTERY, LABEL_LISTENING_MODE, LABEL_ADAPTIVE_NOISE, LABEL_EAR_DETECTION, ' +
         'LABEL_CONVERSATION_AWARENESS, CAPTION_CONVERSATION_AWARENESS, LABEL_ONE_BUD_ANC, CAPTION_ONE_BUD_ANC, ' +
+        'LABEL_OFF_LISTENING_MODE, CAPTION_OFF_LISTENING_MODE, ' +
         'LABEL_LEFT, LABEL_RIGHT, LABEL_CASE, LABEL_HEADPHONES, CONNECTED_TEXT, NOT_CONNECTED_TEXT, ' +
         'DAEMON_DOWN_TEXT, DAEMON_DOWN_GUIDANCE, NOISE_OFF, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, NOISE_ANC, ' +
         'LID_OPEN, LID_CLOSED}')();
@@ -183,6 +190,8 @@ function plasmaLabels() {
         'switch.ca.caption': M.CAPTION_CONVERSATION_AWARENESS,
         'switch.onebud': M.LABEL_ONE_BUD_ANC,
         'switch.onebud.caption': M.CAPTION_ONE_BUD_ANC,
+        'switch.off': M.LABEL_OFF_LISTENING_MODE,
+        'switch.off.caption': M.CAPTION_OFF_LISTENING_MODE,
         'ear.title': M.LABEL_EAR_DETECTION,
         'ear.buds.one': one,
         'ear.buds.both': both,

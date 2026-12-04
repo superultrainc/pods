@@ -1,15 +1,15 @@
 //! Packets to state: each report the pods send lands in the fields its row names, one report per packet.
 
 use pods_proto::addr::BdAddr;
-use pods_proto::control::{ControlCommand, ControlId};
 use pods_proto::keys::ProximityKeys;
 use pods_proto::model::Model;
+use pods_proto::noise::NoiseMode;
 use pods_proto::packet::{Incoming, classify};
 use pods_proto::packets::REQUEST_PROXIMITY_KEYS;
 
 use std::time::Duration;
 
-use super::commands::Setting;
+use super::commands::{ChannelSettings, Setting};
 use super::{Action, Machine, Phase, Signal};
 use crate::state::State;
 
@@ -22,7 +22,7 @@ pub struct SavedKeys {
 }
 
 impl Machine {
-    /// Applies the report in one packet to `state`; a control report held back by an earlier write is dropped.
+    /// Applies the report in one packet to `state`; a control report can be held back by an earlier write.
     pub(super) fn report(&mut self, state: &mut State, sdu: &[u8], now: Duration) -> Vec<Action> {
         // A packet no parser here reads, or one its parser refuses, changes nothing and is not logged.
         let Ok(incoming) = classify(sdu) else {
@@ -49,10 +49,10 @@ impl Machine {
             }
             Incoming::Control(control) => {
                 let settings = &mut self.channel_settings;
-                match Setting::read(control) {
-                    Some(setting) if settings.admit(setting, now) => settings.show(state, setting),
-                    Some(_) => {}
-                    None => apply_unheld(state, control),
+                if let Some(setting) = Setting::read(control)
+                    && settings.admit(setting, now)
+                {
+                    show_report(settings, state, setting);
                 }
                 Vec::new()
             }
@@ -86,17 +86,14 @@ impl Machine {
     pub(super) fn release_held(&mut self, state: &mut State, now: Duration) {
         let settings = &mut self.channel_settings;
         for setting in settings.release(now) {
-            settings.show(state, setting);
+            show_report(settings, state, setting);
         }
     }
 }
 
-/// Stores a valid report of a setting no write holds: `04 00 04 00 09 00 34 01 00 00 00` offers Off.
-fn apply_unheld(state: &mut State, control: ControlCommand) {
-    // A held identifier with a value out of range lands here and changes nothing.
-    if control.id == ControlId::ALLOW_OFF_OPTION
-        && let Some(offered) = control.state()
-    {
-        state.noise_off = Some(offered);
+fn show_report(settings: &mut ChannelSettings, state: &mut State, setting: Setting) {
+    if setting == Setting::Noise(NoiseMode::Off) && state.noise_off.is_none() {
+        state.noise_off = Some(true);
     }
+    settings.show(state, setting);
 }

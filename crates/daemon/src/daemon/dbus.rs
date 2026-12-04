@@ -10,7 +10,7 @@ use std::task::Poll;
 use pods_core::command::{Command, CommandError, NoiseTarget, Outcome};
 use pods_core::settings::{
     self, ADAPTIVE_LEVEL, CONVERSATIONAL_AWARENESS, EAR_DETECTION, MICROPHONE, NOISE,
-    NOTIFICATIONS, ONE_BUD_ANC,
+    NOTIFICATIONS, OFF_LISTENING_MODE, ONE_BUD_ANC,
 };
 use pods_core::state::{MicCounts, State};
 use pods_core::status::{battery_reading, in_ear, to_status_object};
@@ -210,6 +210,10 @@ async fn first_of<F: Future>(
 }
 
 /// All but the constant `ApiVersion`.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the D-Bus interface exposes independent boolean properties"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Properties {
     connected: bool,
@@ -219,6 +223,7 @@ struct Properties {
     ear_detection: &'static str,
     conversational_awareness: bool,
     one_bud_anc: bool,
+    off_listening_mode: bool,
     adaptive_level: u8,
     batteries: BTreeMap<&'static str, (bool, bool, u8)>,
     in_ear: BTreeMap<&'static str, bool>,
@@ -255,6 +260,7 @@ impl Properties {
             ear_detection: state.ear_detection_behavior.word(),
             conversational_awareness: state.conversational_awareness,
             one_bud_anc: state.one_bud_anc_mode,
+            off_listening_mode: state.supports_noise_off(),
             adaptive_level: state.adaptive_noise_level.percent(),
             batteries: BTreeMap::from([
                 ("left", battery_reading(batteries.left)),
@@ -279,7 +285,7 @@ impl Properties {
         }
     }
 
-    fn values(&self) -> [(&'static str, Variant<'_>); 24] {
+    fn values(&self) -> [(&'static str, Variant<'_>); 25] {
         [
             ("Connected", Variant::from(self.connected)),
             ("DeviceName", Variant::from(self.device_name.as_str())),
@@ -291,6 +297,7 @@ impl Properties {
                 Variant::from(self.conversational_awareness),
             ),
             ("OneBudAnc", Variant::from(self.one_bud_anc)),
+            ("OffListeningMode", Variant::from(self.off_listening_mode)),
             ("AdaptiveLevel", Variant::from(self.adaptive_level)),
             ("Batteries", Variant::from(self.batteries.clone())),
             ("InEar", Variant::from(self.in_ear.clone())),
@@ -396,6 +403,11 @@ impl Pods {
     }
 
     #[zbus(property)]
+    fn off_listening_mode(&self) -> bool {
+        self.now().off_listening_mode
+    }
+
+    #[zbus(property)]
     fn adaptive_level(&self) -> u8 {
         self.now().adaptive_level
     }
@@ -495,6 +507,10 @@ impl Pods {
 
     async fn set_one_bud_anc(&self, enabled: bool) -> Result<&'static str, CallError> {
         self.set(ONE_BUD_ANC, &enabled.to_string()).await
+    }
+
+    async fn set_off_listening_mode(&self, enabled: bool) -> Result<&'static str, CallError> {
+        self.set(OFF_LISTENING_MODE, &enabled.to_string()).await
     }
 
     async fn set_adaptive_level(&self, level: u8) -> Result<&'static str, CallError> {

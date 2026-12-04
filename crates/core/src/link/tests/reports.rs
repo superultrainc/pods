@@ -39,6 +39,7 @@ fn changed(before: &State, after: &State) -> Vec<&'static str> {
         ("model", before.model != after.model),
         ("model_number", before.model_number != after.model_number),
         ("noise_mode", before.noise_mode != after.noise_mode),
+        ("noise_off", before.noise_off != after.noise_off),
         (
             "adaptive_noise_level",
             before.adaptive_noise_level != after.adaptive_noise_level,
@@ -73,7 +74,7 @@ const ONE_CHANGE: [&[&str]; 8] = [
     &["connected"],
     &["batteries", "primary"],
     &["ear"],
-    &["noise_mode"],
+    &["noise_mode", "noise_off"],
     &["conversational_awareness"],
     &["one_bud_anc_mode"],
     &["adaptive_noise_level"],
@@ -164,6 +165,29 @@ fn battery_ear_noise_and_metadata_reach_the_state() {
 }
 
 #[test]
+fn off_reports_infer_the_option_only_when_it_is_unknown() {
+    for option in [None, Some(false), Some(true)] {
+        let mut sim = Sim::new();
+        sim.bring_up(0);
+        sim.state.model = Model::AirPodsPro3;
+        assert_eq!(sim.state.noise_off, None);
+        assert!(!sim.state.supports_noise_off());
+        if let Some(enabled) = option {
+            sim.feed(Input::Packet(report(
+                ControlId::ALLOW_OFF_OPTION,
+                if enabled { 0x01 } else { 0x02 },
+            )));
+        }
+        sim.feed(Input::Packet(NoiseMode::Anc.command().encode()));
+        assert_eq!(sim.state.noise_off, option);
+        sim.feed(Input::Packet(NoiseMode::Off.command().encode()));
+        assert_eq!(sim.state.noise_mode, NoiseMode::Off);
+        assert_eq!(sim.state.noise_off, option.or(Some(true)));
+        sim.check();
+    }
+}
+
+#[test]
 fn the_first_burst_fills_the_state() {
     let mut sim = Sim::new();
     sim.feed(Input::Up(0));
@@ -250,8 +274,8 @@ fn one_packet_makes_at_most_one_change() {
             changes += 1;
         }
     }
-    // Up, battery, ear, metadata, then the four added reports; the second battery repeats the first.
-    assert_eq!(changes, 8);
+    // Up, battery, ear, metadata and the burst's Off report, then the four added reports.
+    assert_eq!(changes, 9);
     sim.check();
 }
 

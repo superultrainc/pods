@@ -25,6 +25,7 @@ mod tests {
     use zbus::{OwnedVariant, Str};
 
     use super::support::advert::{HEADER, PAYLOAD, PRIMARY_LEVEL, keyed, ours};
+    use super::support::bus::{BUS_NAME, INTERFACE, Listener, OBJECT_PATH, changes_rule};
     use super::support::rig::{ANC, DIAL_WAIT, Device, OFF, Rig, TRANSPARENCY, connected};
     use super::support::{
         BINARY_VARIABLE, HANG_LIMIT, KEEP_STATE, KEEP_STATE_REFUSED, KEEP_STATE_TAKEN, Proto1,
@@ -148,6 +149,85 @@ mod tests {
         let mut keys: Vec<String> = status.as_object().unwrap().keys().cloned().collect();
         keys.sort();
         keys
+    }
+
+    #[test]
+    fn protocol_can_toggle_the_off_listening_mode_option() {
+        let (rig, device) = started(pods(TABLE_WITHOUT_OFF), None);
+        assert_eq!(rig.wait_filled()["supports_noise_off"], false);
+        assert_eq!(ask_off(&rig), "not_supported");
+
+        let mut client = Proto1::connect(rig.session());
+        let reply = client.ask(&set_request(1, "off_listening_mode", "true"));
+        assert_eq!(outcome(&reply), "sent", "{reply}");
+        device
+            .pods
+            .wait_heard(&setting(ALLOW_OFF_OPTION, OFFERED), 1, HANG_LIMIT)
+            .unwrap();
+        wait_offers_off(&rig, true);
+        assert_eq!(ask_off(&rig), "sent");
+        device
+            .pods
+            .wait_heard(&setting(NOISE, OFF.wire), 1, HANG_LIMIT)
+            .unwrap();
+
+        let reply = client.ask(&set_request(2, "off_listening_mode", "false"));
+        assert_eq!(outcome(&reply), "sent", "{reply}");
+        device
+            .pods
+            .wait_heard(&setting(ALLOW_OFF_OPTION, NOT_OFFERED), 1, HANG_LIMIT)
+            .unwrap();
+        wait_offers_off(&rig, false);
+        assert_eq!(ask_off(&rig), "not_supported");
+        rig.finish();
+    }
+
+    #[test]
+    fn the_cli_and_dbus_can_each_write_off_listening_mode() {
+        let (rig, device) = started(pods(TABLE_WITHOUT_OFF), None);
+        rig.wait_filled();
+        let bus = Listener::subscribe(rig.session_bus(), &changes_rule());
+        wait_for("the Pods D-Bus name", || {
+            bus.ask_bus::<bool>("NameHasOwner", &(BUS_NAME,))
+                .then_some(())
+        });
+
+        let output = rig.client(&["set", "off_listening_mode", "true"]);
+        assert!(output.status.success(), "{output:?}");
+        device
+            .pods
+            .wait_heard(&setting(ALLOW_OFF_OPTION, OFFERED), 1, HANG_LIMIT)
+            .unwrap();
+        wait_offers_off(&rig, true);
+
+        let reply = bus
+            .call(
+                BUS_NAME,
+                OBJECT_PATH,
+                INTERFACE,
+                "SetOffListeningMode",
+                &(false,),
+            )
+            .unwrap();
+        assert_eq!(reply.body().deserialize::<String>().unwrap(), "sent");
+        device
+            .pods
+            .wait_heard(&setting(ALLOW_OFF_OPTION, NOT_OFFERED), 1, HANG_LIMIT)
+            .unwrap();
+        wait_offers_off(&rig, false);
+        rig.finish();
+    }
+
+    #[test]
+    fn an_incoming_off_mode_offers_off_without_an_option_report() {
+        let (rig, device) = started(pods(TABLE_WITHOUT_OFF), None);
+        assert_eq!(rig.wait_filled()["supports_noise_off"], false);
+        device.pods.set_setting(NOISE, OFF.wire);
+        let status = rig.wait_status("the Off mode report", |status| {
+            status["noise_mode"] == OFF.status
+        });
+        assert_eq!(status["supports_noise_off"], true, "{status}");
+        rig.finish();
     }
 
     #[test]

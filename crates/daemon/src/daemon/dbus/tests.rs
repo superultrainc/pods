@@ -80,6 +80,10 @@ const INTROSPECTED: &str = r#"
     <arg name="enabled" type="b" direction="in"/>
     <arg type="s" direction="out"/>
   </method>
+  <method name="SetOffListeningMode">
+    <arg name="enabled" type="b" direction="in"/>
+    <arg type="s" direction="out"/>
+  </method>
   <method name="SetAdaptiveLevel">
     <arg name="level" type="y" direction="in"/>
     <arg type="s" direction="out"/>
@@ -126,6 +130,7 @@ const INTROSPECTED: &str = r#"
   <property name="Microphone" type="s" access="read"/>
   <property name="ModelName" type="s" access="read"/>
   <property name="NoiseMode" type="s" access="read"/>
+  <property name="OffListeningMode" type="b" access="read"/>
   <property name="OneBudAnc" type="b" access="read"/>
   <property name="StatusJson" type="s" access="read"/>
 </interface>
@@ -306,6 +311,7 @@ fn properties_reflect_the_state() {
         assert_eq!(text(&value("EarDetection")), "both");
         assert!(bool::try_from(value("ConversationalAwareness")).unwrap());
         assert!(bool::try_from(value("OneBudAnc")).unwrap());
+        assert!(bool::try_from(value("OffListeningMode")).unwrap());
         assert_eq!(u8::try_from(value("AdaptiveLevel")).unwrap(), 37);
         let batteries = BTreeMap::<String, (bool, bool, u8)>::try_from(value("Batteries")).unwrap();
         let expected_batteries = BTreeMap::from([
@@ -369,6 +375,36 @@ fn unknown_device_strings_are_empty_and_every_key_is_listed() {
         assert_eq!(in_ear.len(), 2);
         assert!(in_ear.contains_key("left") && in_ear.contains_key("right"));
         assert!(!in_ear.values().any(|worn| *worn));
+    });
+}
+
+#[test]
+fn off_listening_mode_emits_its_value_with_the_capabilities_and_status() {
+    run(async {
+        let peer = peer(Running::new()).await;
+        let mut stream = MessageStream::from(&peer.client);
+        let before = State {
+            model: Model::AirPodsPro3,
+            ..populated()
+        };
+        peer.hub.replace(before.clone());
+        next_change(&mut stream).await;
+        for enabled in [true, false] {
+            peer.hub.replace(State {
+                noise_off: Some(enabled),
+                ..before.clone()
+            });
+            let changed = next_change(&mut stream).await;
+            assert_eq!(
+                names(&changed),
+                BTreeSet::from(["Capabilities", "OffListeningMode", "StatusJson"])
+            );
+            let all = get_all(&peer.client).await;
+            for properties in [&changed, &all] {
+                let value = properties["OffListeningMode"].try_clone().unwrap();
+                assert_eq!(bool::try_from(value).unwrap(), enabled);
+            }
+        }
     });
 }
 
@@ -476,6 +512,12 @@ fn every_method_answers_with_what_submit_returns() {
         );
         assert!(peer.hub.state().conversational_awareness);
         assert_eq!(call(client, "SetOneBudAnc", &(true,)).await, not_connected);
+        for enabled in [true, false] {
+            assert_eq!(
+                call(client, "SetOffListeningMode", &(enabled,)).await,
+                not_connected
+            );
+        }
         let no_device = Err(format!("{ERROR_PREFIX}NoDevice"));
         for method in ["Connect", "Disconnect", "Forget"] {
             assert_eq!(call(client, method, &()).await, no_device, "{method}");

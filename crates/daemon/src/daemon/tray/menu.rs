@@ -8,8 +8,9 @@ use zbus::{OwnedVariant, Result, Variant, fdo, interface};
 
 use super::Commands;
 use super::labels::{
-    ADAPTIVE_NOISE, CONVERSATION_AWARENESS, EAR_DETECTION, NOT_CONNECTED, ONE_BUD_ANC, Part,
-    battery_rows, device_label, ear_choices, mnemonic_safe, mode_label, offered_modes,
+    ADAPTIVE_NOISE, CONVERSATION_AWARENESS, EAR_DETECTION, NOT_CONNECTED, OFF_LISTENING_MODE,
+    ONE_BUD_ANC, Part, battery_rows, device_label, ear_choices, mnemonic_safe, mode_label,
+    offered_modes,
 };
 
 pub(super) const MENU_PATH: &str = "/MenuBar";
@@ -19,8 +20,9 @@ const NOT_CONNECTED_ROW: i32 = 2;
 const ADAPTIVE_MENU: i32 = 8;
 const EAR_MENU: i32 = 11;
 const ERROR_ROW: i32 = 21;
+const OFF_LISTENING_MODE_ROW: i32 = 26;
 const ERROR_ICON: &str = "dialog-warning-symbolic";
-/// Each mode's row and mnemonic key; O, T, A, N, C, B and E never collide.
+/// Each mode's row and mnemonic key; O, T, A, N, C, B, L and E never collide.
 const MODES: [(i32, char, NoiseMode); 4] = [
     (4, 'O', NoiseMode::Off),
     (6, 'T', NoiseMode::Transparency),
@@ -212,7 +214,8 @@ fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
 
 fn add_switches(rows: &mut Vec<Row>, state: &State) {
     let caps = state.capabilities();
-    if caps.conversational_awareness || caps.ear_detection || caps.one_bud_anc {
+    if caps.conversational_awareness || caps.ear_detection || caps.one_bud_anc || caps.noise_control
+    {
         rows.push(Row::separator(9));
     }
     for (id, label, available, selected, command) in [
@@ -229,6 +232,13 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
             caps.one_bud_anc,
             state.one_bud_anc_mode,
             Command::SetOneBudAnc(!state.one_bud_anc_mode),
+        ),
+        (
+            OFF_LISTENING_MODE_ROW,
+            mnemonic(OFF_LISTENING_MODE, 'l'),
+            caps.noise_control,
+            caps.noise_off,
+            Command::SetOffListeningMode(!caps.noise_off),
         ),
     ] {
         if available {
@@ -469,6 +479,8 @@ impl Menu {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use pods_proto::model::Model;
 
     use super::*;
@@ -533,6 +545,60 @@ mod tests {
                 (19, "Pause when both are out".to_owned(), 1),
                 (20, "Never pause".to_owned(), 0),
             ]
+        );
+    }
+
+    #[test]
+    fn off_listening_mode_is_a_unique_toggle_for_noise_control_devices() {
+        for enabled in [true, false] {
+            let state = State {
+                connected: true,
+                model: Model::AirPodsPro3,
+                noise_mode: NoiseMode::Adaptive,
+                noise_off: Some(enabled),
+                ..State::default()
+            };
+            let menu = rows(&state, None);
+            let mut ids = HashSet::new();
+            let mut mnemonics = HashSet::new();
+            for row in &menu {
+                assert!(ids.insert(row.id), "duplicate menu ID {}", row.id);
+                if let Some(label) = row.properties.get("label")
+                    && let Some((_, marked)) = <&str>::try_from(label).unwrap().split_once('_')
+                {
+                    let key = marked.chars().next().unwrap().to_ascii_lowercase();
+                    assert!(mnemonics.insert(key), "duplicate menu mnemonic {key}");
+                }
+            }
+            let toggle = menu
+                .iter()
+                .find(|row| row.id == OFF_LISTENING_MODE_ROW)
+                .unwrap();
+            assert_eq!(
+                <&str>::try_from(&toggle.properties["label"]).unwrap(),
+                "Off _listening mode"
+            );
+            assert_eq!(
+                <&str>::try_from(&toggle.properties["toggle-type"]).unwrap(),
+                "checkmark"
+            );
+            assert_eq!(
+                i32::try_from(&toggle.properties["toggle-state"]).unwrap(),
+                i32::from(enabled)
+            );
+            assert_eq!(toggle.command, Some(Command::SetOffListeningMode(!enabled)));
+            assert_eq!(menu.iter().any(|row| row.id == 4), enabled);
+        }
+
+        let unsupported = State {
+            connected: true,
+            model: Model::AirPods4,
+            ..State::default()
+        };
+        assert!(
+            rows(&unsupported, None)
+                .iter()
+                .all(|row| row.id != OFF_LISTENING_MODE_ROW)
         );
     }
 

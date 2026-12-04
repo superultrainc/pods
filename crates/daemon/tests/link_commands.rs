@@ -178,7 +178,11 @@ mod tests {
 
     #[test]
     fn off_on_a_model_without_off_is_refused_and_nothing_is_written() {
-        let (rig, device) = up(Profile::default(), Fault::None);
+        let profile = Profile {
+            noise: ANC.wire,
+            ..Profile::default()
+        };
+        let (rig, device) = up(profile, Fault::None);
         refused(
             &rig,
             &["set", "noise", "off"],

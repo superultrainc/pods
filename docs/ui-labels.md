@@ -44,6 +44,8 @@ Casing rules the table does not repeat:
 | `switch.ca.caption` | Lower the volume when you start talking | yes | yes | yes | no |
 | `switch.onebud` | One-Bud ANC | yes | yes | yes | yes |
 | `switch.onebud.caption` | Keep noise cancellation on with one pod in | yes | yes | yes | no |
+| `switch.off` | Off listening mode | yes | yes | yes | yes |
+| `switch.off.caption` | Allow turning noise control off | yes | yes | yes | no |
 | `ear.title` | Ear detection | yes | yes | yes | yes |
 | `ear.buds.one` | Pause when one is out | yes | yes | yes | yes |
 | `ear.buds.both` | Pause when both are out | yes | yes | yes | yes |

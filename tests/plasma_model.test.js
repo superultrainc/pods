@@ -258,6 +258,29 @@ function stubTimer() {
   return { restarts: 0, restart() { this.restarts++ }, stop() {} }
 }
 
+Deno.test("Off listening mode updates the available modes and sends the switch", () => {
+  const started = []
+  const root = {
+    Model: Core, PodsModel: Plasma, daemonUp: true, status: Core.parseStatus(statusLine({ supports_noise_off: false })),
+    errorText: "", running: null, queued: [], pending: null,
+    settleTimer: stubTimer(), settlePoll: stubTimer(), errorTimer: stubTimer(),
+    runner: { connectSource(command) { started.push(command) } },
+  }
+  const widget = loadWidget(root)
+  const offersOff = () => Plasma.availableModes(Core, root.status).includes(Core.NOISE_OFF)
+  assertEq(offersOff(), false, "Off starts unavailable")
+  widget.setOffListeningMode(true)
+  assertEq(offersOff(), true, "Off appears optimistically")
+  widget.applyStatus(0, statusLine({ supports_noise_off: false }))
+  assertEq(offersOff(), true, "a stale poll keeps Off available")
+  widget.applyStatus(0, statusLine({ supports_noise_off: true }))
+  widget.commandFinished(0, "")
+  widget.setOffListeningMode(false)
+  assertEq(offersOff(), false, "Off disappears optimistically")
+  const prefix = 'PATH="$HOME/.local/bin:$PATH" pods set off_listening_mode '
+  assertEq(started.filter(command => command.startsWith(prefix)), [prefix + "true", prefix + "false"], "both switch values go to pods")
+})
+
 Deno.test("a change to one control is never lost to a change to another", () => {
   const started = []
   const root = {

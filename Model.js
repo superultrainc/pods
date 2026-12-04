@@ -34,6 +34,8 @@ var LABEL_CONVERSATION_AWARENESS = "Conversation Awareness"
 var CAPTION_CONVERSATION_AWARENESS = "Lower the volume when you start talking"
 var LABEL_ONE_BUD_ANC = "One-Bud ANC"
 var CAPTION_ONE_BUD_ANC = "Keep noise cancellation on with one pod in"
+var LABEL_OFF_LISTENING_MODE = "Off listening mode"
+var CAPTION_OFF_LISTENING_MODE = "Allow turning noise control off"
 var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
@@ -165,7 +167,7 @@ function utf8Length(text) {
 // {"adaptive_level_changes_total":0,"adaptive_noise_level":50,"ca_changes_total":0,
 //  "case":{"available":true,"charging":false,"level":100},"connect_calls_total":0,
 //  "connect_failures_total":0,"connected":true,"conversational_awareness":true,
-//  "device_name":"Test’s AirPods Pro","disconnect_calls_total":0,
+//  "device_name":"Test\u2019s AirPods Pro","disconnect_calls_total":0,
 //  "disconnect_failures_total":0,"ear_detection_behavior":0,
 //  "ear_detection_changes_total":0,"forget_calls_total":0,"is_pro_series":true,
 //  "left":{"available":true,"charging":false,"in_ear":false,"level":79},
@@ -290,23 +292,24 @@ function earChange(behavior) {
   return changeOf("ear_detection", values[behavior], "ear:" + values[behavior])
 }
 
-// The two switches, each with the name pods-ctl's verbs give it; values is indexed off then on.
+// Switches and their legacy verb prefixes, with null for Protocol 1 only.
 function switchChange(key, on) {
-  var keys = ["conversational_awareness", "one_bud_anc"]
-  var verbNames = ["ca", "onebud"]
+  var keys = ["conversational_awareness", "one_bud_anc", "off_listening_mode"]
+  var verbNames = ["ca", "onebud", null]
   var values = ["false", "true"]
   var at = keys.indexOf(key)
   if (at < 0) return null
-  return changeOf(key, values[on ? 1 : 0], verbNames[at] + (on ? ":on" : ":off"))
+  var verb = verbNames[at]
+  return changeOf(key, values[on ? 1 : 0], verb === null ? null : verb + (on ? ":on" : ":off"))
 }
 
 function adaptiveChange(level) {
   return changeOf("adaptive_level", String(level), "adaptive:" + level)
 }
 
-// The released plugin runs [ctlPath or "pods-ctl", verb], and an older daemon gets exactly that.
+// Legacy settings keep their verb when the status comes from an older daemon.
 function commandFor(daemonCurrent, ctlPath, change) {
-  if (daemonCurrent) return [SET_PROGRAM, "set", change.key, change.value]
+  if (daemonCurrent || change.verb === null) return [SET_PROGRAM, "set", change.key, change.value]
   return [String(ctlPath || "pods-ctl"), change.verb]
 }
 
@@ -416,7 +419,7 @@ function micCue(mic, micDictation) {
   return ""
 }
 
-// Sample output: "AirPods Pro 2 · L 65% R 82% · Adaptive", "Not connected" or "Pods is not running".
+// Sample output: "AirPods Pro 2 \u00b7 L 65% R 82% \u00b7 Adaptive", "Not connected" or "Pods is not running".
 function barTooltip(info) {
   // A right click changes the mode with the panel shut, so its refusal leads here while it lasts.
   if (info.actionStatus) return info.actionStatus
@@ -431,7 +434,7 @@ function barTooltip(info) {
   if (levels.length > 0 && levels[0] !== levelText(LEVEL_UNKNOWN)) parts.push(levels.join(" "))
   if (!info.connected) parts.push(NOT_CONNECTED_TEXT)
   else if (info.hasNoiseControl && info.noiseMode !== NOISE_UNKNOWN) parts.push(noiseModeName(info.noiseMode))
-  return parts.join(" · ")
+  return parts.join(" \u00b7 ")
 }
 
 function levelText(level) {
@@ -462,7 +465,7 @@ var DAEMON_DOWN_TEXT = "Pods is not running"
 // Collapse stderr like "Refused\nTry again\n" into one line for the panel.
 function elideError(text) {
   var value = String(text || "").replace(/\s+/g, " ").trim()
-  return value.length > MAX_ERROR_CHARS ? value.substring(0, ELIDED_ERROR_CHARS) + "…" : value
+  return value.length > MAX_ERROR_CHARS ? value.substring(0, ELIDED_ERROR_CHARS) + "\u2026" : value
 }
 
 // The refusal is the first line: "That setting does not take this value.\nValues: off, anc, transparency, adaptive, cycle\n".

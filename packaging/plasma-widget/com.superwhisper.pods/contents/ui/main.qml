@@ -110,6 +110,10 @@ PlasmoidItem {
         send(PodsModel.switchCommand(Model, "one_bud_anc", on), "oneBudANC", on)
     }
 
+    function setOffListeningMode(on) {
+        send(PodsModel.switchCommand(Model, "off_listening_mode", on), "supportsNoiseOff", on)
+    }
+
     function setEarDetection(behavior) {
         send(PodsModel.earCommand(Model, behavior), "earDetectionBehavior", behavior)
     }

@@ -28,7 +28,7 @@ const PRIMARY_IN_EAR: [u8; 8] = [0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0x00, 0x01]
 const SECONDARY_IN_EAR: [u8; 8] = [0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0x01, 0x00];
 
 /// Every command a client can send but connect, disconnect and forget, which `devices.rs` covers.
-fn every_command() -> [Command; 14] {
+fn every_command() -> [Command; 16] {
     [
         Command::SetNoise(NoiseTarget::Mode(NoiseMode::Off)),
         Command::SetNoise(NoiseTarget::Mode(NoiseMode::Anc)),
@@ -42,6 +42,8 @@ fn every_command() -> [Command; 14] {
         Command::SetConversationalAwareness(false),
         Command::SetOneBudAnc(true),
         Command::SetOneBudAnc(false),
+        Command::SetOffListeningMode(true),
+        Command::SetOffListeningMode(false),
         Command::SetAdaptiveLevel(level(30)),
         Command::Reopen,
     ]
@@ -123,11 +125,13 @@ fn adaptive_on_a_model_without_it_and_noise_on_a_model_without_noise_control_are
         noise(NoiseMode::Anc),
         noise(NoiseMode::Transparency),
         Command::SetNoise(NoiseTarget::Cycle),
+        Command::SetOffListeningMode(true),
+        Command::SetOffListeningMode(false),
     ] {
         sim.feed(Input::Command(command));
         assert_eq!(sim.last().len(), 1, "{command:?}");
     }
-    assert_eq!(sim.outcomes(), [NOT_SUPPORTED; 5]);
+    assert_eq!(sim.outcomes(), [NOT_SUPPORTED; 7]);
     assert_eq!(sim.state.counters.noise_control_changes, 0);
     sim.check_all_tickets_resolved_once();
 }
@@ -208,8 +212,8 @@ fn switch_value(enabled: bool) -> u8 {
     if enabled { 0x01 } else { 0x02 }
 }
 
-/// Each of the four held settings, with an invalid value past its valid range.
-fn held_rows() -> [HeldRow; 4] {
+/// Each held setting, with an invalid value past its valid range.
+fn held_rows() -> [HeldRow; 5] {
     [
         HeldRow {
             write: noise(NoiseMode::Anc),
@@ -234,6 +238,14 @@ fn held_rows() -> [HeldRow; 4] {
             valid: 0x02,
             invalid: 0x03,
             shown: |state| switch_value(state.one_bud_anc_mode),
+        },
+        HeldRow {
+            write: Command::SetOffListeningMode(true),
+            id: ControlId::ALLOW_OFF_OPTION,
+            written: 0x01,
+            valid: 0x02,
+            invalid: 0x03,
+            shown: |state| switch_value(state.supports_noise_off()),
         },
         HeldRow {
             write: Command::SetAdaptiveLevel(level(30)),
@@ -428,6 +440,49 @@ fn conversational_awareness_and_one_bud_are_written_on_every_ask() {
 }
 
 #[test]
+fn off_listening_mode_writes_both_values_without_a_bud_in_ear() {
+    let mut sim = up_pro3(NoiseMode::Anc);
+    sim.feed(Input::Packet(OUT_OF_EAR.to_vec()));
+    assert!(!sim.state.supports_noise_off());
+    for (ticket, enabled, frame) in [
+        (
+            0,
+            true,
+            "Send([04, 00, 04, 00, 09, 00, 34, 01, 00, 00, 00])",
+        ),
+        (
+            1,
+            false,
+            "Send([04, 00, 04, 00, 09, 00, 34, 02, 00, 00, 00])",
+        ),
+    ] {
+        sim.feed(Input::Command(Command::SetOffListeningMode(enabled)));
+        written_and_sent(&sim, frame, ticket);
+        assert_eq!(sim.state.noise_off, Some(enabled));
+        assert_eq!(sim.state.supports_noise_off(), enabled);
+    }
+    sim.feed(Input::Packet(NoiseMode::Off.command().encode()));
+    assert_eq!(sim.state.noise_mode, NoiseMode::Off);
+    assert_eq!(sim.state.noise_off, Some(false));
+    assert_eq!(sim.state.counters.noise_control_changes, 0);
+    sim.check_all_tickets_resolved_once();
+}
+
+#[test]
+fn a_held_off_report_infers_the_option_when_admitted() {
+    let mut sim = up_pro3(NoiseMode::Anc);
+    sim.feed(Input::Command(noise(NoiseMode::Anc)));
+    sim.feed(Input::Packet(NoiseMode::Off.command().encode()));
+    sim.run_until(ms(REPORT_HOLD_MS - 1));
+    assert_eq!(sim.state.noise_mode, NoiseMode::Anc);
+    assert_eq!(sim.state.noise_off, None);
+    sim.run_until(ms(REPORT_HOLD_MS));
+    assert_eq!(sim.state.noise_mode, NoiseMode::Off);
+    assert_eq!(sim.state.noise_off, Some(true));
+    sim.check_all_tickets_resolved_once();
+}
+
+#[test]
 fn adaptive_level_is_stored_and_sent_in_the_step_after_its_write() {
     let mut sim = up_pro3(NoiseMode::Adaptive);
     sim.feed(Input::Command(Command::SetAdaptiveLevel(level(30))));
@@ -571,6 +626,7 @@ fn commands_that_are_not_pod_settings_answer_in_up_as_without_a_link() {
             Command::SetNoise(_)
                 | Command::SetConversationalAwareness(_)
                 | Command::SetOneBudAnc(_)
+                | Command::SetOffListeningMode(_)
                 | Command::SetAdaptiveLevel(_)
         );
         if setting {
@@ -601,6 +657,8 @@ fn counters_rise_with_each_write_and_never_with_a_refusal() {
         noise(NoiseMode::Adaptive),
         Command::SetConversationalAwareness(false),
         Command::SetOneBudAnc(false),
+        Command::SetOffListeningMode(true),
+        Command::SetOffListeningMode(false),
         Command::SetAdaptiveLevel(level(30)),
     ] {
         sim.feed(Input::Command(written));

@@ -12,8 +12,8 @@ enum Family {
     /// The legacy family and the words it takes, as `noise` and `anc` for the verb `noise:anc`.
     Words(&'static str, &'static [&'static str]),
     Switch(&'static str),
-    /// A switch the daemon keeps itself, with no legacy verb.
-    DaemonSwitch(fn(bool) -> Command),
+    /// A switch with no legacy verb.
+    DirectSwitch(fn(bool) -> Command),
     /// The words of `MicPref`, which the daemon keeps itself, with no legacy verb.
     Microphone,
     Level,
@@ -26,6 +26,8 @@ pub const EAR_DETECTION: &str = "ear_detection";
 pub const CONVERSATIONAL_AWARENESS: &str = "conversational_awareness";
 
 pub const ONE_BUD_ANC: &str = "one_bud_anc";
+
+pub const OFF_LISTENING_MODE: &str = "off_listening_mode";
 
 pub const ADAPTIVE_LEVEL: &str = "adaptive_level";
 
@@ -53,15 +55,19 @@ const MICROPHONE_WORDS: [&str; 3] = [
     MicPref::Off.word(),
 ];
 
-const KEYS: [(&str, Family); 7] = [
+const KEYS: [(&str, Family); 8] = [
     (NOISE, Family::Words("noise", &NOISE_WORDS)),
     (EAR_DETECTION, Family::Words("ear", &EAR_WORDS)),
     (CONVERSATIONAL_AWARENESS, Family::Switch("ca")),
     (ONE_BUD_ANC, Family::Switch("onebud")),
+    (
+        OFF_LISTENING_MODE,
+        Family::DirectSwitch(Command::SetOffListeningMode),
+    ),
     (ADAPTIVE_LEVEL, Family::Level),
     (
         NOTIFICATIONS,
-        Family::DaemonSwitch(Command::SetNotifications),
+        Family::DirectSwitch(Command::SetNotifications),
     ),
     (MICROPHONE, Family::Microphone),
 ];
@@ -85,7 +91,7 @@ pub fn setting(key: &str, value: &str) -> Result<Command, CommandError> {
             .and_then(|legacy_word| legacy::family_command(prefix, legacy_word))
             .ok_or(CommandError::BadValue),
         // `bool::from_str` takes exactly the words of `SWITCH_VALUES`.
-        Family::DaemonSwitch(command) => value
+        Family::DirectSwitch(command) => value
             .parse::<bool>()
             .ok()
             .map(command)
@@ -102,7 +108,7 @@ pub fn setting(key: &str, value: &str) -> Result<Command, CommandError> {
 pub fn values(key: &str) -> Option<&'static [&'static str]> {
     match family(key)? {
         Family::Words(_, words) => Some(words),
-        Family::Switch(_) | Family::DaemonSwitch(_) => Some(&SWITCH_VALUES),
+        Family::Switch(_) | Family::DirectSwitch(_) => Some(&SWITCH_VALUES),
         Family::Microphone => Some(&MICROPHONE_WORDS),
         Family::Level => None,
     }
@@ -125,6 +131,7 @@ pub fn action(name: &str) -> Result<Command, CommandError> {
             | Command::SetEarDetection(_)
             | Command::SetConversationalAwareness(_)
             | Command::SetOneBudAnc(_)
+            | Command::SetOffListeningMode(_)
             | Command::SetAdaptiveLevel(_)
             | Command::SetNotifications(_)
             | Command::SetMicrophone(_)

@@ -8,11 +8,11 @@
 <p align="center"><b>AirPods on Linux, made by Superwhisper.</b></p>
 
 <p align="center">
-  <a href="#install">Install</a> &nbsp;·&nbsp;
-  <a href="#what-you-get">What you get</a> &nbsp;·&nbsp;
-  <a href="#the-microphone">Microphone</a> &nbsp;·&nbsp;
-  <a href="#how-fast-it-is">Speed</a> &nbsp;·&nbsp;
-  <a href="#your-desktop">Desktops</a> &nbsp;·&nbsp;
+  <a href="#install">Install</a> &nbsp;&#183;&nbsp;
+  <a href="#what-you-get">What you get</a> &nbsp;&#183;&nbsp;
+  <a href="#the-microphone">Microphone</a> &nbsp;&#183;&nbsp;
+  <a href="#how-fast-it-is">Speed</a> &nbsp;&#183;&nbsp;
+  <a href="#your-desktop">Desktops</a> &nbsp;&#183;&nbsp;
   <a href="#your-distro">Distros</a>
 </p>
 
@@ -49,6 +49,8 @@ service still starts but without its filesystem sandboxing.
 - **Every listening mode.** Off, Transparency, Adaptive and Noise Cancellation,
   with the Adaptive noise slider.
 - **Conversation Awareness and One-Bud ANC.** One switch each.
+- **Off listening mode.** Choose whether Off is available among the listening
+  modes. Press `l` in the Omarchy panel to toggle it.
 - **Ear detection.** Take a bud out and Pods pauses your MPRIS media players.
   Put it back and it resumes the ones it paused. Choose whether one bud, both
   buds or nothing pauses them.
@@ -140,7 +142,7 @@ sets up the one you run.
 <table>
 <tr>
 <td width="33%" valign="top" align="center"><img src="docs/screenshots/omarchy-max.png" alt="The Pods panel on Omarchy for AirPods Max 2: one headphones battery at 88% and charging, four listening modes with Noise Cancellation selected, Conversation Awareness off, and ear detection set to pause when removed" width="100%"><br><b>AirPods Max 2 on Omarchy</b><br><br><img src="docs/screenshots/omarchy-low-battery.png" alt="The Pods panel on Omarchy for AirPods (3rd generation): the left bud at 95% and in the ear, the right bud at 18% with a red meter, the case at 72%, and ear detection set to pause when one bud is out" width="100%"><br><b>A bud running low</b></td>
-<td width="33%" valign="top" align="center"><img src="docs/screenshots/gnome-quick-settings.png" alt="GNOME Quick Settings with an AirPods tile reading Adaptive · 18%, and its menu open: battery meters, the listening modes, the Adaptive noise slider, Conversation Awareness, One-Bud ANC and ear detection" width="100%"><br><b>GNOME Quick Settings</b></td>
+<td width="33%" valign="top" align="center"><img src="docs/screenshots/gnome-quick-settings.png" alt="GNOME Quick Settings with an AirPods tile reading Adaptive &#183; 18%, and its menu open: battery meters, the listening modes, the Adaptive noise slider, Conversation Awareness, One-Bud ANC and ear detection" width="100%"><br><b>GNOME Quick Settings</b></td>
 <td width="33%" valign="top" align="center"><img src="docs/screenshots/waybar-tray.png" alt="The Pods tray menu opened from Waybar: AirPods Pro 2 (USB-C), left 65%, right 82% and charging, case 91%, radio items for the listening modes, the Adaptive noise submenu, check boxes for Conversation Awareness and One-Bud ANC, and the ear detection submenu" width="100%"><br><b>Waybar tray</b></td>
 </tr>
 </table>
@@ -357,6 +359,7 @@ when it is off.
 pods status
 pods watch
 pods set noise anc
+pods set off_listening_mode true
 pods-ctl status
 busctl --user introspect com.superwhisper.Pods /com/superwhisper/Pods com.superwhisper.Pods1
 ```

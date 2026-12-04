@@ -42,6 +42,7 @@ nothing, and a command that changes nothing sends none.
 | `NoiseMode` | `s` | `off`, `anc`, `transparency` or `adaptive`. |
 | `EarDetection` | `s` | When removing a bud pauses playback: `one` (one bud out), `both` (both out) or `off` (never). |
 | `ConversationalAwareness` | `b` | Whether Conversation Awareness is on. |
+| `OffListeningMode` | `b` | Whether the AirPods offer Off as a listening mode (`supports_noise_off`). |
 | `OneBudAnc` | `b` | Whether noise control stays on with one bud in. |
 | `AdaptiveLevel` | `y` | The adaptive noise level, 0 to 100. |
 | `Batteries` | `a{s(bby)}` | Always the keys `left`, `right`, `case` and `headset`, each `(available, charging, level)`. A part with no reading is `(false, false, 0)`. |
@@ -88,6 +89,7 @@ refuses the same way.
 | `SetEarDetection` | `s` | `ear_detection` | `off`, `one`, `both` |
 | `SetConversationalAwareness` | `b` | `conversational_awareness` | |
 | `SetOneBudAnc` | `b` | `one_bud_anc` | |
+| `SetOffListeningMode` | `b` | `off_listening_mode` | |
 | `SetAdaptiveLevel` | `y` | `adaptive_level` | 0 to 100 |
 | `SetNotifications` | `b` | `notifications` | |
 | `SetMicrophone` | `s` | `microphone` | `auto`, `always`, `off` |

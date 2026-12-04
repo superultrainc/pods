@@ -14,6 +14,7 @@ const ICON_LEVEL_STEP: u8 = 10;
 const DEFAULT_NAME: &str = "AirPods";
 /// The words `docs/ui-labels.md` lists, which `tests/ui_labels.test.js` holds to the other surfaces.
 pub(super) const CONVERSATION_AWARENESS: &str = "Conversation Awareness";
+pub(super) const OFF_LISTENING_MODE: &str = "Off listening mode";
 pub(super) const ONE_BUD_ANC: &str = "One-Bud ANC";
 pub(super) const EAR_DETECTION: &str = "Ear detection";
 pub(super) const ADAPTIVE_NOISE: &str = "Adaptive noise";
@@ -160,7 +161,7 @@ fn readings(state: &State) -> [(Part, &'static str, Option<Charge>); 4] {
     ]
 }
 
-/// The compact form the tooltip keeps, for example `L 65% · R 82%+ · Case 91%`.
+/// The compact form the tooltip keeps, for example `L 65% \u{00b7} R 82%+ \u{00b7} Case 91%`.
 pub(super) fn battery_summary(state: &State) -> String {
     readings(state)
         .into_iter()
@@ -176,7 +177,7 @@ pub(super) fn battery_summary(state: &State) -> String {
             })
         })
         .collect::<Vec<_>>()
-        .join(" · ")
+        .join(" \u{00b7} ")
 }
 
 pub(super) fn battery_rows(state: &State) -> Vec<BatteryRow> {

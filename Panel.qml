@@ -120,10 +120,11 @@ Panel {
   readonly property string heroPhraseText: activePhrases[phraseIndex % activePhrases.length]
 
   readonly property bool adaptiveVisible: pods.hasAirPods && pods.supportsAdaptive && pods.noiseMode === Model.NOISE_ADAPTIVE
-  // Three separate capabilities, because a Max 2 has Conversation Awareness and no second bud.
   readonly property bool modesVisible: pods.hasAirPods && modes.length > 0
   readonly property bool caVisible: pods.hasAirPods && pods.supportsConversationalAwareness
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
+  readonly property bool offModeVisible: pods.hasAirPods && pods.supportsNoiseControl
+  readonly property bool switchesVisible: caVisible || oneBudVisible || offModeVisible
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)
 
@@ -153,6 +154,7 @@ Panel {
     }
     if (caVisible) rows.push("ca")
     if (oneBudVisible) rows.push("onebud")
+    if (offModeVisible) rows.push("offmode")
     if (earVisible) {
       rows.push("ear")
       if (earExpanded) for (let j = 0; j < earChoices.length; j++) rows.push("ear:" + j)
@@ -187,6 +189,7 @@ Panel {
     if (name.indexOf("mode:") === 0) pods.setNoiseMode(parseInt(name.substring(5), 10))
     else if (name === "ca") pods.setConversationalAwareness(!pods.conversationalAwareness)
     else if (name === "onebud") pods.setOneBudANC(!pods.oneBudANC)
+    else if (name === "offmode") pods.setOffListeningMode(!pods.supportsNoiseOff)
     else if (name === "ear") earExpanded = !earExpanded
     else if (name.indexOf("ear:") === 0) chooseEar(parseInt(name.substring(4), 10))
   }
@@ -365,6 +368,7 @@ Panel {
       else if (key === "a") pods.setNoiseMode(Model.NOISE_ADAPTIVE)
       else if (key === "c" && pods.supportsConversationalAwareness) pods.setConversationalAwareness(!pods.conversationalAwareness)
       else if (key === "b" && pods.supportsOneBudANC) pods.setOneBudANC(!pods.oneBudANC)
+      else if (key === "l" && pods.supportsNoiseControl) pods.setOffListeningMode(!pods.supportsNoiseOff)
       else if (key === "e" && root.earVisible) pods.cycleEarDetection()
     }
 
@@ -478,7 +482,7 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.earVisible)
+          visible: pods.hasBattery && (root.modesVisible || root.switchesVisible || root.earVisible)
         }
 
         Column {
@@ -521,11 +525,11 @@ Panel {
         }
 
         SectionRule {
-          visible: (root.caVisible || root.oneBudVisible) && root.modesVisible
+          visible: root.switchesVisible && root.modesVisible
         }
 
         Column {
-          visible: root.caVisible || root.oneBudVisible
+          visible: root.switchesVisible
           width: parent.width
           spacing: Style.spacing.md
 
@@ -556,10 +560,23 @@ Panel {
             checked: pods.oneBudANC
             onToggled: pods.setOneBudANC(!pods.oneBudANC)
           }
+
+          ToggleRow {
+            hasCursor: root.rowHasCursor(rowName)
+            onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+            onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+            visible: root.offModeVisible
+            width: parent.width
+            rowName: "offmode"
+            label: Model.LABEL_OFF_LISTENING_MODE
+            caption: Model.CAPTION_OFF_LISTENING_MODE
+            checked: pods.supportsNoiseOff
+            onToggled: pods.setOffListeningMode(!pods.supportsNoiseOff)
+          }
         }
 
         SectionRule {
-          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible)
+          visible: root.earVisible && (root.modesVisible || root.switchesVisible)
         }
 
         Column {

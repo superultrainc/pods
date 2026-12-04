@@ -8,7 +8,7 @@ use pods_core::state::MicCode;
 
 use super::{API_DOCUMENT, INTROSPECTED};
 
-// Sample input: `| `SetOneBudAnc` | `b` | `one_bud_anc` | |`, four cells, the last empty.
+// Sample input: `| `SetOffListeningMode` | `b` | `off_listening_mode` | |`, four cells, the last empty.
 fn table(heading: &str) -> Vec<Vec<String>> {
     let (_, section) = API_DOCUMENT
         .split_once(&format!("\n{heading}\n"))

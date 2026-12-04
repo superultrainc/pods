@@ -28,6 +28,8 @@ export const SWITCHES = [
         'conversational_awareness', 'supports_conversational_awareness', 'SetConversationalAwareness'],
     ['One-Bud ANC', 'Keep noise cancellation on with one pod in',
         'one_bud_anc_mode', 'supports_one_bud_anc', 'SetOneBudAnc'],
+    ['Off listening mode', 'Allow turning noise control off',
+        'supports_noise_off', 'supports_noise_control', 'SetOffListeningMode'],
 ];
 // Each choice lists the ear_detection_behavior values it stands for.
 export const EAR_MODES = [
@@ -121,7 +123,7 @@ export function oneSentence(text) {
     const value = String(text || '').split('\n')[0].replace(/\s+/g, ' ').trim();
     if (value.length === 0)
         return REFUSED_TEXT;
-    return value.length > MAX_ERROR_CHARS ? `${value.substring(0, ELIDED_ERROR_CHARS)}…` : value;
+    return value.length > MAX_ERROR_CHARS ? `${value.substring(0, ELIDED_ERROR_CHARS)}\u2026` : value;
 }
 
 export function modeName(state) {
@@ -135,10 +137,10 @@ export function subtitleFor(state) {
     return state.supports_noise_control && mode ? mode : CONNECTED_TEXT;
 }
 
-// Sample output: "Adaptive · 65%", "Not connected · 97%" or "Connected".
+// Sample output: "Adaptive \u00b7 65%", "Not connected \u00b7 97%" or "Connected".
 export function quickSubtitle(state) {
     const level = lowestText(state);
-    return level ? `${subtitleFor(state)} · ${level}` : subtitleFor(state);
+    return level ? `${subtitleFor(state)} \u00b7 ${level}` : subtitleFor(state);
 }
 
 function offered(state, value) {
