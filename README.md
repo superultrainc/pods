@@ -173,8 +173,8 @@ omarchy bar set superwhisper.pods showBatteryPercent true --json
 
 Works on GNOME Shell 46 through 51. You get a menu in the top bar and an
 AirPods tile in Quick Settings. Press the tile to switch between Off and your
-last listening mode. On a model without Off, such as AirPods Pro 3, pressing
-it opens the menu instead. The tile's arrow opens the full controls.
+last listening mode; on a model without noise control, pressing it opens the
+menu instead. The tile's arrow opens the full controls.
 
 The installer links the `pods@superwhisper.com` extension and tries to enable
 it. Log out and back in once so GNOME Shell finds it. If it is still off, open
@@ -350,6 +350,17 @@ while the AirPods are away, and how auto connect knows you put a bud in. It
 needs a Bluetooth adapter that can monitor advertisements, and AirPods that
 have connected once while Pods was running. The installer prints a reminder
 when it is off.
+
+### Stem track controls (`mpris-proxy`)
+
+Single-press play and pause work through BlueZ's media key input, while double-
+and triple-press track skipping need an AVRCP player registered with BlueZ.
+BlueZ already ships `mpris-proxy` (`bluez` on Debian, Ubuntu, Fedora and
+openSUSE; `bluez-utils` on Arch):
+
+```sh
+systemctl --user enable --now mpris-proxy
+```
 
 ## CLI and D-Bus
 
