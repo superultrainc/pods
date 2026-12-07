@@ -36,9 +36,12 @@ STUB
 
     "$install" --binary "$fixture/pods-good" > result.log 2>&1
     [[ $(readlink -- "$app/current") == "$version" && ! -L $app/previous ]]
+    run_start=$(wc -l < "$TEST_COMMANDS")
     "$good/install.sh" > result.log 2>&1
     [[ $(readlink -- "$app/current") == "$upgrade" && $(readlink -- "$app/previous") == "$version" ]]
     if grep -F 'cannot overwrite directory' result.log; then exit 1; fi
+    run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+    grep -Fxq -- "uutils mv rejected $app/current" <<< "$run_commands"
 
     printf '%s\n' 'Testing health-check rollback with uutils mv behavior'
     run_start=$(wc -l < "$TEST_COMMANDS")
@@ -50,10 +53,14 @@ STUB
     grep -Fxq -- "$third" <<< "$run_commands"
     grep -Fxq -- "uutils mv rejected $app/previous" <<< "$run_commands"
 
+    run_start=$(wc -l < "$TEST_COMMANDS")
     "$third_good/install.sh" > result.log 2>&1
     [[ $(readlink -- "$app/current") == "$third" && $(readlink -- "$app/previous") == "$upgrade" ]]
     [[ ! -e $app/$version && -d $app/$upgrade && -d $app/$third ]]
     if grep -F 'cannot overwrite directory' result.log; then exit 1; fi
+    run_commands=$(tail -n "+$((run_start + 1))" "$TEST_COMMANDS")
+    grep -Fxq -- "uutils mv rejected $app/current" <<< "$run_commands"
+    grep -Fxq -- "uutils mv rejected $app/previous" <<< "$run_commands"
 
     printf '%s\n' 'Testing link-swap cleanup when both mv and ln fail'
     expect_error "mv: cannot overwrite directory '$app/current' with non-directory" \
