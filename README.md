@@ -356,11 +356,14 @@ when it is off.
 Single-press play and pause work through BlueZ's media key input, while double-
 and triple-press track skipping need an AVRCP player registered with BlueZ.
 BlueZ already ships `mpris-proxy` (`bluez` on Debian, Ubuntu, Fedora and
-openSUSE; `bluez-utils` on Arch):
+openSUSE; `bluez-utils` on Arch), and BlueZ 5.79 or later adds its user unit:
 
 ```sh
 systemctl --user enable --now mpris-proxy
 ```
+
+On an older BlueZ, such as Ubuntu 24.04's, that unit is missing. Start
+`mpris-proxy` from your desktop's autostart instead.
 
 ## CLI and D-Bus
 
