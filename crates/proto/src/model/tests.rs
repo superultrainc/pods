@@ -48,8 +48,6 @@ fn parse_model_number_matches_apple_support_list() {
         ("A3454", Model::AirPodsMax2),
         ("A2565", Model::AirPods3),
         ("A3047", Model::AirPodsPro2USBC),
-        ("A2618", Model::AirPodsPro2Lightning),
-        ("A2619", Model::AirPodsPro2Lightning),
         ("A2698", Model::AirPodsPro2Lightning),
         ("A2699", Model::AirPodsPro2Lightning),
         ("A2931", Model::AirPodsPro2Lightning),
@@ -232,6 +230,18 @@ fn only_unknown_has_no_model_number() {
             rows > 0,
             model != Model::Unknown,
             "{model:?} has {rows} rows"
+        );
+    }
+}
+
+#[test]
+fn parse_model_number_maps_unpublished_hardware_numbers() {
+    // Pro 2 Lightning buds report these over AAP; Apple's support list does not carry them.
+    for number in ["A2618", "A2619"] {
+        assert_eq!(
+            Model::from_number(number),
+            Model::AirPodsPro2Lightning,
+            "{number:?}"
         );
     }
 }
