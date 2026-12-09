@@ -48,6 +48,10 @@ fn parse_model_number_matches_apple_support_list() {
         ("A3454", Model::AirPodsMax2),
         ("A2565", Model::AirPods3),
         ("A3047", Model::AirPodsPro2USBC),
+        ("A2618", Model::AirPodsPro2Lightning),
+        ("A2619", Model::AirPodsPro2Lightning),
+        ("A2698", Model::AirPodsPro2Lightning),
+        ("A2699", Model::AirPodsPro2Lightning),
         ("A2931", Model::AirPodsPro2Lightning),
         ("A3053", Model::AirPods4),
         ("A3056", Model::AirPods4ANC),
@@ -230,6 +234,20 @@ fn only_unknown_has_no_model_number() {
             "{model:?} has {rows} rows"
         );
     }
+}
+
+#[test]
+fn model_numbers_are_strictly_sorted_and_canonicalize_aliases() {
+    for (&(left, _), &(right, _)) in MODEL_NUMBERS.iter().zip(MODEL_NUMBERS.iter().skip(1)) {
+        assert!(
+            left < right,
+            "MODEL_NUMBERS out of order: {left:?} >= {right:?}"
+        );
+    }
+    for number in ["A2618", "A2619", "A2698", "A2699", "A2931"] {
+        assert_eq!(canonical_model_number(number), "A2618", "{number}");
+    }
+    assert_eq!(canonical_model_number("A0000"), "A0000");
 }
 
 #[test]
