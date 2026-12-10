@@ -222,3 +222,29 @@ fn off_and_the_exit_owe_the_stop_with_no_linger_and_only_through_the_gate() {
         }
     }
 }
+
+#[test]
+fn a_known_playing_sink_gets_the_stop_after_the_playback_wait_and_an_unknown_one_holds_it() {
+    let state = linked(Column::Auto);
+    let wait = Duration::from_millis(PLAYBACK_WAIT_MS);
+    let due = SENT.saturating_add(wait);
+    for (fact, sent, to) in [
+        (sink_in(true, SinkState::Running), STOP, Kind::Stopping),
+        (Fact::Audio(AudioFact::Down), NOTHING, Kind::Waiting),
+    ] {
+        let mut mic = mic(phase(Kind::Waiting));
+        assert_eq!(
+            requests(&mic.step(&state, &fact, SENT)),
+            NOTHING,
+            "{fact:?}"
+        );
+        let early = mic.step(&state, &Fact::Tick, due.saturating_sub(SOON));
+        assert_eq!(requests(&early), NOTHING, "{fact:?}");
+        let effects = mic.step(&state, &Fact::Tick, due);
+        assert_eq!(requests(&effects), sent, "{fact:?}");
+        assert_eq!(kind(mic.phase), to, "{fact:?}");
+        if sent == STOP {
+            assert_eq!(lines(&effects), [STOP_OVERDUE_LINE]);
+        }
+    }
+}

@@ -168,6 +168,8 @@ enum Spent {
 struct Audio {
     /// The followed sink is known to be suspended or absent; unknown counts as running.
     quiet: bool,
+    /// The followed sink's state was read since the audio server was last lost.
+    known: bool,
     hint: bool,
 }
 
@@ -357,11 +359,13 @@ impl Mic {
             | AudioFact::VolumeSkipped(_) => {}
             AudioFact::Down => {
                 self.set_quiet(false);
+                self.audio.known = false;
                 self.audio.hint = false;
             }
             AudioFact::Hint(hint) => self.audio.hint = server != AudioServer::Idle && hint,
             AudioFact::Sink(sink) => {
                 self.set_quiet(sink.is_none_or(|sink| sink.state == SinkState::Suspended));
+                self.audio.known = true;
             }
             AudioFact::Restored(answered) => {
                 if let Phase::Restoring { id, stopped, .. } = self.phase
@@ -680,9 +684,10 @@ impl Mic {
         uplink.into_iter().chain(self.node.deadline()).min()
     }
 
-    /// The exit cannot restore playback after its STOP, and a sleep sends its own.
+    /// The exit cannot restore playback after its STOP, a sleep sends its own, and a sink of unknown state still holds it.
     fn overdue_at(&self, hold: Hold) -> Option<Duration> {
-        hold.overdue_at().filter(|_| !self.exiting && !self.asleep)
+        hold.overdue_at()
+            .filter(|_| !self.exiting && !self.asleep && self.audio.known)
     }
 
     fn overdue(&self, hold: Hold, now: Duration) -> bool {

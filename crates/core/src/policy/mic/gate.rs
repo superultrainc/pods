@@ -9,7 +9,7 @@ pub const UPLINK_LINGER_MS: u64 = 60_000;
 /// A bud adjusted is not a bud removed.
 pub const BUD_GRACE_MS: u64 = 4000;
 /// A sink that never pauses (a game, a stream left open) must not hold the uplink forever.
-pub const PLAYBACK_WAIT_MS: u64 = 10_000;
+pub const PLAYBACK_WAIT_MS: u64 = 30_000;
 
 pub const STOP_WAITS_LINE: &str = "mic: stop waits for playback";
 pub const STOP_OWED_PLAYING_LINE: &str = "mic: stop owed, the sink is playing";
