@@ -16,7 +16,8 @@ mod tests {
 
     use crate::support::audio::protocol::SinkState;
     use pods_core::policy::mic::{
-        BUD_GRACE_MS, STOP_NOT_WORN_LINE, STOP_QUIET_LINE, STOP_WAITS_LINE, UPLINK_LINGER_MS,
+        BUD_GRACE_MS, PLAYBACK_WAIT_MS, STOP_NOT_WORN_LINE, STOP_OVERDUE_LINE, STOP_QUIET_LINE,
+        STOP_WAITS_LINE, UPLINK_LINGER_MS,
     };
     use pods_pw::source::PW_OPEN_MS;
     use pods_pwrig::{SOCKET, Server};
@@ -33,6 +34,7 @@ mod tests {
 
     const LINGER: Duration = Duration::from_millis(UPLINK_LINGER_MS);
     const GRACE: Duration = Duration::from_millis(BUD_GRACE_MS);
+    const PLAYBACK_WAIT: Duration = Duration::from_millis(PLAYBACK_WAIT_MS);
     const PAST_LINGER: Duration = LINGER.saturating_add(REAL_TIME_SLACK);
     const ACCEPT_SLACK: Duration = Duration::from_millis(50);
     const OPEN_WITHIN: Duration = Duration::from_millis(PW_OPEN_MS);
@@ -83,6 +85,36 @@ mod tests {
         assert_no_sink_call(&rig, &audio);
         rig.finish();
         audio.assert_only_reads();
+    }
+
+    #[test]
+    #[ignore = "the full linger and playback wait at real time; the slow job runs it"]
+    fn a_sink_that_never_goes_quiet_gets_the_stop_and_a_restore_after_the_wait() {
+        let (mut rig, device, audio, _pipewire, client) = armed(SinkState::Running);
+        let left = Instant::now();
+        audio.remove_client(client);
+        wait_within(
+            "the linger to end with a STOP waiting for playback",
+            LINGER.saturating_add(HANG_LIMIT),
+            || {
+                rig.daemon()
+                    .log()
+                    .lines()
+                    .any(|line| line == STOP_WAITS_LINE)
+                    .then_some(())
+            },
+        );
+        // The wait began between the linger's end and the line being seen.
+        let waiting = (left + LINGER, Instant::now());
+        read_up_to_now(&rig, &device);
+        assert_eq!(stops(&device), []);
+        let stop = the_stop_after(&device, PLAYBACK_WAIT);
+        assert_after("the STOP over playback", waiting, stop, PLAYBACK_WAIT);
+        rig.wait_logged(STOP_OVERDUE_LINE);
+        let (suspended, resumed) = wait_restore(&audio, &device);
+        assert!(stop < suspended && suspended < resumed);
+        wait_mic(&rig, "ready");
+        rig.finish();
     }
 
     #[test]

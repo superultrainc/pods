@@ -185,8 +185,10 @@ A reply carries the request's `id` and `ok`.
   the link holds, other than by `off` or a stop of the daemon, lingers: it runs
   on for a minute, or a few seconds once the last bud is out. Its STOP then
   waits, with `mic` still `live`, while a bud is worn and the AirPods' sink is
-  not known to be suspended or gone, and goes out once the sink is, or once the
-  last bud has been out those few seconds. `off` and a stop of the daemon skip
+  not known to be suspended or gone, and goes out once the sink is, once the
+  last bud has been out those few seconds, or after 10 s of waiting with
+  the daemon awake and not stopping. A STOP sent after that wait owes a
+  restore, since the sink is still playing. `off` and a stop of the daemon skip
   the linger: their STOP goes out at once when no bud is worn or the sink is
   suspended or gone, and waits the same way otherwise. Once a STOP is waiting,
   a suspended or absent sink releases it even during the last bud's grace.

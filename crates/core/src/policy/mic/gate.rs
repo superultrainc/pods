@@ -8,6 +8,8 @@ use super::Word;
 pub const UPLINK_LINGER_MS: u64 = 60_000;
 /// A bud adjusted is not a bud removed.
 pub const BUD_GRACE_MS: u64 = 4000;
+/// A sink that never pauses (a game, a stream left open) must not hold the uplink forever.
+pub const PLAYBACK_WAIT_MS: u64 = 10_000;
 
 pub const STOP_WAITS_LINE: &str = "mic: stop waits for playback";
 pub const STOP_OWED_PLAYING_LINE: &str = "mic: stop owed, the sink is playing";
@@ -23,8 +25,9 @@ pub(super) enum Hold {
         since: Duration,
         unworn: Option<Duration>,
     },
-    /// The STOP is due and the gate is shut; no bud worn from `unworn`.
+    /// The STOP is due from `since` and the gate is shut; no bud worn from `unworn`.
     Waiting {
+        since: Duration,
         unworn: Option<Duration>,
     },
 }
@@ -43,7 +46,7 @@ impl Hold {
             return Next::Hold(Self::Wanted);
         }
         let hold = match self {
-            Self::Late => return gate(worn, quiet),
+            Self::Late => return gate(worn, quiet, now),
             Self::Wanted => Self::Lingering {
                 since: now,
                 unworn: (!worn).then_some(now),
@@ -53,14 +56,17 @@ impl Hold {
                 unworn: left(worn, unworn, now),
             },
             Self::Waiting { .. } if quiet => return Next::Stop(Word::Quiet),
-            Self::Waiting { unworn } => Self::Waiting {
+            Self::Waiting { since, unworn } => Self::Waiting {
+                since,
                 unworn: left(worn, unworn, now),
             },
         };
-        if hold.deadline().is_some_and(|deadline| now < deadline) {
+        // A worn bud's waiting STOP keeps the instant it became due.
+        let still_waiting = matches!(hold, Self::Waiting { unworn: None, .. });
+        if still_waiting || hold.deadline().is_some_and(|deadline| now < deadline) {
             Next::Hold(hold)
         } else {
-            gate(worn, quiet)
+            gate(worn, quiet, now)
         }
     }
 
@@ -68,7 +74,7 @@ impl Hold {
     pub(super) fn owed(self, worn: bool, quiet: bool, now: Duration) -> Next {
         match self {
             Self::Waiting { .. } => self.follow(false, worn, quiet, now),
-            Self::Wanted | Self::Late | Self::Lingering { .. } => gate(worn, quiet),
+            Self::Wanted | Self::Late | Self::Lingering { .. } => gate(worn, quiet, now),
         }
     }
 
@@ -80,14 +86,30 @@ impl Hold {
                 let linger = since.saturating_add(Duration::from_millis(UPLINK_LINGER_MS));
                 Some(unworn.map_or(linger, |left| grace(left).min(linger)))
             }
-            Self::Waiting { unworn } => unworn.map(grace),
+            Self::Waiting { unworn, .. } => unworn.map(grace),
+        }
+    }
+
+    /// When a waiting STOP goes out over playback.
+    pub(super) fn overdue_at(self) -> Option<Duration> {
+        match self {
+            Self::Waiting { since, .. } => {
+                Some(since.saturating_add(Duration::from_millis(PLAYBACK_WAIT_MS)))
+            }
+            Self::Wanted | Self::Late | Self::Lingering { .. } => None,
         }
     }
 }
 
 /// A due STOP goes out with no bud worn or with the sink quiet, and waits otherwise.
-fn gate(worn: bool, quiet: bool) -> Next {
-    open(worn, quiet).map_or(Next::Hold(Hold::Waiting { unworn: None }), Next::Stop)
+fn gate(worn: bool, quiet: bool, now: Duration) -> Next {
+    open(worn, quiet).map_or(
+        Next::Hold(Hold::Waiting {
+            since: now,
+            unworn: None,
+        }),
+        Next::Stop,
+    )
 }
 
 /// The word a due STOP goes out under; none while a worn bud's sink is not quiet.
@@ -114,7 +136,10 @@ mod tests {
     fn a_quiet_sink_releases_a_waiting_stop_during_the_bud_grace() {
         let left = Duration::from_secs(1);
         let now = left.saturating_add(Duration::from_millis(BUD_GRACE_MS / 2));
-        let hold = Hold::Waiting { unworn: Some(left) };
+        let hold = Hold::Waiting {
+            since: left,
+            unworn: Some(left),
+        };
         assert_eq!(hold.owed(false, false, now), Next::Hold(hold));
         assert_eq!(hold.owed(false, true, now), Next::Stop(Word::Quiet));
         assert_eq!(

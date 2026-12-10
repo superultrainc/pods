@@ -43,6 +43,13 @@ static CELLS: [(Kind, Event, [Outcome; 5]); 165] = {
         (STOP, StoppingQuiet),
         (STOP, StoppingQuiet),
     ];
+    const OVERDUE_WAIT: [Outcome; 5] = [
+        (NOTHING, Running),
+        (NOTHING, Running),
+        (STOP, Stopping),
+        (STOP, Stopping),
+        (NOTHING, Waiting),
+    ];
     const RESTART: [Outcome; 5] = [
         (START, Starting),
         (START, Starting),
@@ -205,7 +212,7 @@ static CELLS: [(Kind, Event, [Outcome; 5]); 165] = {
         (Lingering, Wake, RUN),
         (Waiting, RunningMarker, WAIT),
         (Waiting, StoppedMarker, RESTORING_UNASKED),
-        (Waiting, Deadline, WAIT),
+        (Waiting, Deadline, OVERDUE_WAIT),
         (Waiting, Down, same(Restoring)),
         (Waiting, Lost, RESET),
         (Waiting, Changed, WAIT),

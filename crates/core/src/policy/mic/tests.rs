@@ -165,7 +165,13 @@ fn phase(kind: Kind) -> Phase {
             },
             watch(),
         ),
-        Kind::Waiting => Phase::Running(Hold::Waiting { unworn: None }, watch()),
+        Kind::Waiting => Phase::Running(
+            Hold::Waiting {
+                since: SENT,
+                unworn: None,
+            },
+            watch(),
+        ),
         Kind::Stopping => Phase::Stopping {
             since: SENT,
             restore: true,

@@ -20,7 +20,9 @@ use super::{Effect, Fact, SleepEdge};
 use crate::link::Signal;
 use crate::prefs::MicPref;
 use crate::state::{AudioServer, MicCode, MicDictation, State};
-pub use gate::{BUD_GRACE_MS, STOP_OWED_PLAYING_LINE, STOP_WAITS_LINE, UPLINK_LINGER_MS};
+pub use gate::{
+    BUD_GRACE_MS, PLAYBACK_WAIT_MS, STOP_OWED_PLAYING_LINE, STOP_WAITS_LINE, UPLINK_LINGER_MS,
+};
 use gate::{Hold, Next};
 use node::Node;
 pub use node::{MicFact, MicRequest, OpenId, SOURCE_BROKEN_LINE, SOURCE_UP_LINE, withdrawn_line};
@@ -46,6 +48,7 @@ pub const STOPPED_BY_THE_PODS_LINE: &str = "mic: stopped by the pods";
 pub const STOP_QUIET_LINE: &str = "mic: stop sent (quiet)";
 pub const STOP_NOT_WORN_LINE: &str = "mic: stop sent (not_worn)";
 pub const STOP_SLEEP_LINE: &str = "mic: stop sent (sleep)";
+pub const STOP_OVERDUE_LINE: &str = "mic: stop sent (overdue)";
 /// The start of the line dating the running marker after a START, which ends `<ms> ms`.
 pub const RUNNING_AFTER_PREFIX: &str = "mic: uplink running after ";
 /// The start of the line dating the first audio after a START, which ends `<ms> ms`.
@@ -136,6 +139,7 @@ enum Word {
     NotWorn,
     Sleep,
     Dictation,
+    Overdue,
 }
 
 impl Word {
@@ -144,6 +148,7 @@ impl Word {
             Self::Quiet => STOP_QUIET_LINE,
             Self::NotWorn => STOP_NOT_WORN_LINE,
             Self::Sleep => STOP_SLEEP_LINE,
+            Self::Overdue => STOP_OVERDUE_LINE,
             Self::Dictation => "mic: stop sent (dictation)",
         }
     }
@@ -476,6 +481,13 @@ impl Mic {
         } else {
             hold.follow(self.uplink_wanted(state), in_ear, self.audio.quiet, now)
         };
+        let next = if let Next::Hold(waiting) = next
+            && self.overdue(waiting, now)
+        {
+            Next::Stop(Word::Overdue)
+        } else {
+            next
+        };
         self.phase = match next {
             // No STOP overtakes an unanswered START sent by the stall check.
             Next::Stop(_) if watch.retrying() => {
@@ -484,14 +496,16 @@ impl Mic {
                 }
                 Phase::Running(hold, watch.owe())
             }
-            Next::Hold(Hold::Waiting { unworn: None }) if !matches!(hold, Hold::Waiting { .. }) => {
+            Next::Hold(waiting @ Hold::Waiting { unworn: None, .. })
+                if !matches!(hold, Hold::Waiting { .. }) =>
+            {
                 let owed = off || self.exiting;
                 effects.push(log(if owed {
                     STOP_OWED_PLAYING_LINE
                 } else {
                     STOP_WAITS_LINE
                 }));
-                Phase::Running(Hold::Waiting { unworn: None }, watch)
+                Phase::Running(waiting, watch)
             }
             Next::Hold(hold) => Phase::Running(hold, watch),
             // The suspend comes before any answer could, so nothing waits for one.
@@ -510,7 +524,7 @@ impl Mic {
             restore: match word {
                 Word::Quiet => false,
                 Word::Dictation => !self.audio.quiet,
-                Word::NotWorn | Word::Sleep => true,
+                Word::NotWorn | Word::Sleep | Word::Overdue => true,
             },
             spent: None,
         }
@@ -655,12 +669,24 @@ impl Mic {
                 Some(since.saturating_add(Duration::from_millis(RESTORE_WAIT_MS)))
             }
             Phase::Running(..) if self.node.blocked() => None,
-            Phase::Running(hold, watch) => {
-                hold.deadline().into_iter().chain(watch.deadline()).min()
-            }
+            Phase::Running(hold, watch) => hold
+                .deadline()
+                .into_iter()
+                .chain(watch.deadline())
+                .chain(self.overdue_at(hold))
+                .min(),
             Phase::Stopped(_) => None,
         };
         uplink.into_iter().chain(self.node.deadline()).min()
+    }
+
+    /// The exit cannot restore playback after its STOP, and a sleep sends its own.
+    fn overdue_at(&self, hold: Hold) -> Option<Duration> {
+        hold.overdue_at().filter(|_| !self.exiting && !self.asleep)
+    }
+
+    fn overdue(&self, hold: Hold, now: Duration) -> bool {
+        self.overdue_at(hold).is_some_and(|at| now >= at)
     }
 
     fn wants(&self, state: &State) -> bool {
