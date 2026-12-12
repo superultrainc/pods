@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.7] - 2026-12-12
+
+- Security: require BlueZ devices to be paired (and bonded on BlueZ 5.65+,
+  while remaining compatible with BlueZ <= 5.64 where `Bonded` is absent)
+  before admitting them as AirPods candidates, verify `Paired` and `Bonded`
+  before every `Device1.Connect` call, and set `BT_SECURITY_MEDIUM` on every
+  outbound AACP and DoAP L2CAP socket so unpaired nearby Bluetooth devices
+  cannot impersonate AirPods, overwrite saved keys, or hijack the default
+  microphone (#121).
+
+### Thanks
+
+Thanks to the security researcher who privately reported and reproduced
+the unpaired Bluetooth device vulnerability (#121).
+
 ## [1.0.6] - 2026-12-09
 
 - Map the AirPods Pro 2 (Lightning) AAP/UARP hardware model numbers `A2618`
