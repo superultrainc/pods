@@ -22,10 +22,24 @@ const BDADDR_BREDR: u8 = 0x00;
 const PADDING: u8 = 0x00;
 /// The legacy L2CAP socket option level in include/net/bluetooth/bluetooth.h.
 const SOL_L2CAP: libc::c_int = 6;
+/// The Bluetooth socket option level in include/net/bluetooth/bluetooth.h.
+const SOL_BLUETOOTH: libc::c_int = 274;
+/// The link security socket option in include/net/bluetooth/bluetooth.h.
+const BT_SECURITY: libc::c_int = 4;
+/// Encrypted link security (`BT_SECURITY_MEDIUM` in include/net/bluetooth/bluetooth.h).
+pub const BT_SECURITY_MEDIUM: u8 = 2;
+/// The size of `struct bt_security` in include/net/bluetooth/bluetooth.h.
+const BT_SECURITY_LEN: libc::socklen_t = 2;
 /// The BR/EDR channel options in include/net/bluetooth/l2cap.h.
 const L2CAP_OPTIONS: libc::c_int = 0x01;
 /// The size of `struct l2cap_options` in that header, including its padding.
 const L2CAP_OPTIONS_LEN: libc::socklen_t = 12;
+
+#[repr(C)]
+struct BtSecurity {
+    level: u8,
+    key_size: u8,
+}
 
 #[repr(C)]
 #[derive(Default)]
@@ -73,6 +87,8 @@ pub enum ChannelError {
     Connect(Errno),
     #[error("could not set the L2CAP socket timeout: {0}")]
     Timeout(Errno),
+    #[error("could not set the L2CAP security level: {0}")]
+    Security(Errno),
     #[error(
         "{call}(L2CAP_OPTIONS) failed{request}: {errno}",
         request = .imtu.map_or_default(|imtu| format!(" for incoming MTU {imtu}"))
@@ -177,9 +193,33 @@ fn connect_on(
     if imtu.is_some() {
         l2cap_options(&fd, imtu)?;
     }
+    set_security(&fd, BT_SECURITY_MEDIUM)?;
     // No test sees which PSM this dials; only a connect to a second PSM on hardware proves it.
     rustix::net::connect(&fd, &SockaddrL2::new(peer, psm)).map_err(ChannelError::Connect)?;
     Ok(Channel { fd })
+}
+
+fn set_security(fd: &OwnedFd, level: u8) -> Result<(), ChannelError> {
+    let security = BtSecurity { level, key_size: 0 };
+    #[expect(
+        unsafe_code,
+        reason = "rustix 1.1.6 has no BT_SECURITY socket option binding"
+    )]
+    // SAFETY: the descriptor stays open and security is an initialized 2-byte C struct, checked by the layout test; setsockopt reads those 2 bytes.
+    let result = unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            SOL_BLUETOOTH,
+            BT_SECURITY,
+            (&raw const security).cast(),
+            BT_SECURITY_LEN,
+        )
+    };
+    if result < 0 {
+        let errno = Errno::from_io_error(&std::io::Error::last_os_error()).unwrap_or(Errno::IO);
+        return Err(ChannelError::Security(errno));
+    }
+    Ok(())
 }
 
 fn l2cap_options(fd: &OwnedFd, imtu: Option<u16>) -> Result<L2capOptions, ChannelError> {
@@ -408,6 +448,45 @@ mod tests {
                 offset_of!(L2capOptions, txwin_size),
             ],
             [0, 2, 4, 6, 7, 8, 10],
+        );
+    }
+
+    #[test]
+    fn bt_security_is_the_kernel_layout() {
+        use std::mem::{align_of, offset_of, size_of};
+
+        // include/net/bluetooth/bluetooth.h: u8 level, u8 key_size.
+        assert_eq!(size_of::<BtSecurity>(), 2);
+        assert_eq!(align_of::<BtSecurity>(), 1);
+        assert_eq!(
+            usize::try_from(BT_SECURITY_LEN),
+            Ok(size_of::<BtSecurity>())
+        );
+        assert_eq!(
+            [
+                offset_of!(BtSecurity, level),
+                offset_of!(BtSecurity, key_size),
+            ],
+            [0, 1],
+        );
+        let security = BtSecurity {
+            level: BT_SECURITY_MEDIUM,
+            key_size: 0,
+        };
+        assert_eq!([security.level, security.key_size], [2, 0]);
+    }
+
+    #[test]
+    fn a_failed_security_setsockopt_ends_the_connect() {
+        let (near, _far) = channel_pair();
+        let peer = BdAddr::from([0x02, 0, 0, 0, 0, 1]);
+        let error = connect_on(near.fd, peer, CONTROL_PSM, SEND_TIMEOUT, None).unwrap_err();
+        assert!(matches!(error, ChannelError::Security(_)), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("could not set the L2CAP security level"),
+            "{error}"
         );
     }
 
@@ -728,6 +807,10 @@ mod tests {
             (
                 ChannelError::Timeout(errno),
                 "could not set the L2CAP socket timeout",
+            ),
+            (
+                ChannelError::Security(errno),
+                "could not set the L2CAP security level",
             ),
             (
                 ChannelError::Option {

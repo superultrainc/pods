@@ -17,8 +17,8 @@ mod tests {
 
     use pods_proto::addr::BdAddr;
     use pods_proto::packets::{ATT_PSM, CONTROL_PSM};
-    use pods_sys::l2cap::{Channel, Received};
-    use pods_trap::{Answer, Outcome, Route, STOP_WAIT, Trap, TrapError, spawn};
+    use pods_sys::l2cap::{BT_SECURITY_MEDIUM, Channel, Received};
+    use pods_trap::{Answer, Outcome, Route, STOP_WAIT, Trap, TrapError, Violation, spawn};
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use rustix::io::Errno;
     use rustix::net::{AddressFamily, RecvFlags, SocketAddrUnix, SocketFlags, SocketType};
@@ -178,6 +178,7 @@ mod tests {
         let dials = trap.dials();
         assert_eq!(dials.len(), 1);
         assert_eq!(dials[0].imtu, Some(REQUESTED_IMTU));
+        assert_eq!(dials[0].security, Some(BT_SECURITY_MEDIUM));
         let dial = dials[0].to_string();
         assert!(
             dial.contains(&format!("with incoming MTU {REQUESTED_IMTU}")),
@@ -200,6 +201,7 @@ mod tests {
         let dials = trap.finish().unwrap();
         assert_eq!(dials.len(), 1);
         assert_eq!(dials[0].imtu, None);
+        assert_eq!(dials[0].security, Some(BT_SECURITY_MEDIUM));
     }
 
     #[test]
@@ -472,6 +474,77 @@ mod tests {
             format!("error option {}", Errno::INVAL.raw_os_error())
         );
         assert_eq!(trap.finish(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_refused_security_write_fails_before_connect() {
+        let (mut child, trap) = start(&["late", DEVICE, &psm_arg(CONTROL_PSM)], Vec::new());
+        trap.refuse_security_writes();
+        child.0.stdin.as_mut().unwrap().write_all(b"go\n").unwrap();
+        assert_eq!(
+            next_line(&mut child, "the refused BT_SECURITY write"),
+            format!(
+                "error security could not set the L2CAP security level: {}",
+                Errno::ACCESS
+            )
+        );
+        assert_eq!(trap.finish(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn setting_security_after_connect_returns_einval() {
+        let (answer, channels) = into_channel(Duration::ZERO);
+        let (child, trap) = start(
+            &["security-after-connect", DEVICE, &psm_arg(CONTROL_PSM)],
+            vec![route(DEVICE, CONTROL_PSM, answer)],
+        );
+        let _far = channels.recv_timeout(WAIT).unwrap();
+        assert_eq!(
+            first_line(child),
+            format!("error option {}", Errno::INVAL.raw_os_error())
+        );
+        let dials = trap.finish().unwrap();
+        assert_eq!(dials.len(), 1);
+        assert_eq!(dials[0].security, Some(BT_SECURITY_MEDIUM));
+        assert_eq!(dials[0].outcome, Outcome::Accepted);
+    }
+
+    #[test]
+    fn setting_short_security_returns_einval() {
+        let (child, trap) = start(&["short-security"], Vec::new());
+        assert_eq!(
+            first_line(child),
+            format!("error option {}", Errno::INVAL.raw_os_error())
+        );
+        assert_eq!(trap.finish(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn another_bluetooth_option_is_a_violation() {
+        let (child, trap) = start(&["other-bt-option"], Vec::new());
+        let line = first_line(child);
+        let error = trap
+            .finish()
+            .expect_err("the trap must record the unknown SOL_BLUETOOTH option");
+        let TrapError::Violations { violations, .. } = &error else {
+            panic!("expected Violations, got {error:?}");
+        };
+        assert!(
+            matches!(
+                violations.as_slice(),
+                [Violation::UnsupportedOption {
+                    call: "setsockopt",
+                    level: 274,
+                    option: 7,
+                }]
+            ),
+            "{violations:?}"
+        );
+        assert!(error.to_string().contains("SOL_BLUETOOTH"), "{error}");
+        assert_eq!(
+            line,
+            format!("error option {}", Errno::NOPROTOOPT.raw_os_error()),
+        );
     }
 
     #[test]

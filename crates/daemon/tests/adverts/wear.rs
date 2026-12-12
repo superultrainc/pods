@@ -181,12 +181,61 @@ fn a_wear_edge_does_not_connect_an_unpaired_device() {
         status["right"]["available"] == true && status["right"]["in_ear"] == false
     });
     advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
+    rig.wait_logged("link: worn, no connect: the link is busy or BlueZ does not know the device");
+    pause(QUIET);
+    assert!(wear_call(&rig).is_none());
+    assert_eq!(logged(&mut rig, "link: connect when worn"), 0);
+    rig.finish();
+}
+
+#[test]
+fn a_wear_edge_blocks_connect_when_pairing_drops_before_call() {
+    let mut rig = keyed();
+    let device = wear_pods(&mut rig);
+    rig.start();
+    wait_intake(&rig, "listening");
+    let out = ours(BOTH_OUT_HEADER, PAYLOAD);
+    let advertiser = rig.bluez().advertise(&out.address, &out.data);
+    rig.wait_status("both buds out of ear", |status| {
+        status["right"]["available"] == true && status["right"]["in_ear"] == false
+    });
+    rig.bluez()
+        .set_silent(&device.path, "Paired", &OwnedVariant::from(false));
+    advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
     rig.wait_logged("bluez: Connect failed: BlueZ did not confirm pairing");
     pause(QUIET);
     assert_eq!(
         logged(
             &mut rig,
             "bluez: Connect failed: BlueZ did not confirm pairing"
+        ),
+        1
+    );
+    assert!(wear_call(&rig).is_none());
+    assert_eq!(logged(&mut rig, "link: connect when worn"), 0);
+    rig.finish();
+}
+
+#[test]
+fn a_wear_edge_blocks_connect_when_bonding_drops_before_call() {
+    let mut rig = keyed();
+    let device = wear_pods(&mut rig);
+    rig.start();
+    wait_intake(&rig, "listening");
+    let out = ours(BOTH_OUT_HEADER, PAYLOAD);
+    let advertiser = rig.bluez().advertise(&out.address, &out.data);
+    rig.wait_status("both buds out of ear", |status| {
+        status["right"]["available"] == true && status["right"]["in_ear"] == false
+    });
+    rig.bluez()
+        .set_silent(&device.path, "Bonded", &OwnedVariant::from(false));
+    advertiser.update(&ours(disconnected_worn_header(), PAYLOAD).data);
+    rig.wait_logged("bluez: Connect failed: BlueZ did not confirm bonding");
+    pause(QUIET);
+    assert_eq!(
+        logged(
+            &mut rig,
+            "bluez: Connect failed: BlueZ did not confirm bonding"
         ),
         1
     );

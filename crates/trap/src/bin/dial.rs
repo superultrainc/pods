@@ -29,12 +29,19 @@ const REPLY_LEN: usize = 4096;
 const BTPROTO_HCI: u32 = 1;
 /// The legacy L2CAP socket option level in include/net/bluetooth/bluetooth.h.
 const SOL_L2CAP: libc::c_int = 6;
+/// The Bluetooth socket option level in include/net/bluetooth/bluetooth.h.
+const SOL_BLUETOOTH: libc::c_int = 274;
 const L2CAP_OPTIONS: libc::c_int = 0x01;
 /// An L2CAP option in include/net/bluetooth/l2cap.h that the trap does not serve.
 const L2CAP_CONNINFO: libc::c_int = 0x02;
+/// The link security option in include/net/bluetooth/bluetooth.h.
+const BT_SECURITY: libc::c_int = 4;
+/// A `SOL_BLUETOOTH` option (`BT_DEFER_SETUP`) that the trap does not serve.
+const BT_DEFER_SETUP: libc::c_int = 7;
 /// Kernel defaults: outgoing and incoming MTU 672, flush timeout ffff, Basic mode, FCS 1, max transmit 3, padding, window 63.
 const DEFAULT_L2CAP_OPTIONS: [u8; 12] = [0xa0, 0x02, 0xa0, 0x02, 0xff, 0xff, 0, 1, 3, 0, 63, 0];
 const SHORT_OPTIONS_LEN: usize = 4;
+const MEDIUM_SECURITY: [u8; 2] = [l2cap::BT_SECURITY_MEDIUM, 0];
 
 fn main() -> ExitCode {
     #[expect(
@@ -58,9 +65,12 @@ fn main() -> ExitCode {
         Mode::Socket => say(&socket()),
         Mode::Raw => say(&raw()),
         Mode::OtherOption => say(&other_option()),
+        Mode::OtherBtOption => say(&other_bt_option()),
         Mode::ReusedTcpSocket => say(&reused_tcp_socket()),
         Mode::OptionAfterConnect { device, psm } => say(&option_after_connect(device, psm)),
+        Mode::SecurityAfterConnect { device, psm } => say(&security_after_connect(device, psm)),
         Mode::ShortOption => say(&short_option()),
+        Mode::ShortSecurity => say(&short_security()),
         Mode::Unix { name } => say(&unix(&name)),
         Mode::Idle => say(&idle()),
     }
@@ -85,12 +95,18 @@ enum Mode {
     Socket,
     Raw,
     OtherOption,
+    OtherBtOption,
     ReusedTcpSocket,
     OptionAfterConnect {
         device: BdAddr,
         psm: u16,
     },
+    SecurityAfterConnect {
+        device: BdAddr,
+        psm: u16,
+    },
     ShortOption,
+    ShortSecurity,
     Unix {
         name: String,
     },
@@ -127,12 +143,18 @@ impl Mode {
             ["socket"] => Self::Socket,
             ["raw"] => Self::Raw,
             ["other-option"] => Self::OtherOption,
+            ["other-bt-option"] => Self::OtherBtOption,
             ["reused-tcp-socket"] => Self::ReusedTcpSocket,
             ["option-after-connect", device, psm] => Self::OptionAfterConnect {
                 device: device.parse().ok()?,
                 psm: parse_psm(psm)?,
             },
+            ["security-after-connect", device, psm] => Self::SecurityAfterConnect {
+                device: device.parse().ok()?,
+                psm: parse_psm(psm)?,
+            },
             ["short-option"] => Self::ShortOption,
+            ["short-security"] => Self::ShortSecurity,
             ["unix", name] => Self::Unix {
                 name: name.to_owned(),
             },
@@ -193,6 +215,7 @@ fn dial(device: BdAddr, psm: u16, imtu: Option<u16>) -> String {
         Ok(channel) => channel,
         Err(ChannelError::Socket(errno)) => return errno_line("socket", errno),
         Err(ChannelError::Timeout(errno)) => return errno_line("timeout", errno),
+        Err(error @ ChannelError::Security(_)) => return format!("error security {error}"),
         Err(error @ ChannelError::Option { .. }) => return format!("error option {error}"),
         Err(ChannelError::Connect(errno)) => return errno_line("connect", errno),
         Err(other) => return format!("error connect {other}"),
@@ -261,7 +284,14 @@ fn bluetooth_socket() -> Result<OwnedFd, Errno> {
 
 fn other_option() -> String {
     match bluetooth_socket() {
-        Ok(socket) => set_l2cap_option(&socket, L2CAP_CONNINFO, &[0]),
+        Ok(socket) => set_socket_option(&socket, SOL_L2CAP, L2CAP_CONNINFO, &[0]),
+        Err(errno) => errno_line("socket", errno),
+    }
+}
+
+fn other_bt_option() -> String {
+    match bluetooth_socket() {
+        Ok(socket) => set_socket_option(&socket, SOL_BLUETOOTH, BT_DEFER_SETUP, &[0]),
         Err(errno) => errno_line("socket", errno),
     }
 }
@@ -294,7 +324,16 @@ fn reused_tcp_socket() -> String {
 
 fn option_after_connect(device: BdAddr, psm: u16) -> String {
     match l2cap::connect(device, psm, DIAL_TIMEOUT) {
-        Ok(channel) => set_l2cap_option(&channel, L2CAP_OPTIONS, &DEFAULT_L2CAP_OPTIONS),
+        Ok(channel) => {
+            set_socket_option(&channel, SOL_L2CAP, L2CAP_OPTIONS, &DEFAULT_L2CAP_OPTIONS)
+        }
+        Err(error) => format!("error connect {error}"),
+    }
+}
+
+fn security_after_connect(device: BdAddr, psm: u16) -> String {
+    match l2cap::connect(device, psm, DIAL_TIMEOUT) {
+        Ok(channel) => set_socket_option(&channel, SOL_BLUETOOTH, BT_SECURITY, &MEDIUM_SECURITY),
         Err(error) => format!("error connect {error}"),
     }
 }
@@ -303,12 +342,29 @@ fn short_option() -> String {
     let options = DEFAULT_L2CAP_OPTIONS;
     let (short, _) = options.split_at(SHORT_OPTIONS_LEN);
     match bluetooth_socket() {
-        Ok(socket) => set_l2cap_option(&socket, L2CAP_OPTIONS, short),
+        Ok(socket) => set_socket_option(&socket, SOL_L2CAP, L2CAP_OPTIONS, short),
         Err(errno) => errno_line("socket", errno),
     }
 }
 
-fn set_l2cap_option(socket: &impl AsRawFd, option: libc::c_int, value: &[u8]) -> String {
+fn short_security() -> String {
+    match bluetooth_socket() {
+        Ok(socket) => set_socket_option(
+            &socket,
+            SOL_BLUETOOTH,
+            BT_SECURITY,
+            &[l2cap::BT_SECURITY_MEDIUM],
+        ),
+        Err(errno) => errno_line("socket", errno),
+    }
+}
+
+fn set_socket_option(
+    socket: &impl AsRawFd,
+    level: libc::c_int,
+    option: libc::c_int,
+    value: &[u8],
+) -> String {
     let Ok(len) = libc::socklen_t::try_from(value.len()) else {
         return errno_line("option length", Errno::INVAL);
     };
@@ -320,7 +376,7 @@ fn set_l2cap_option(socket: &impl AsRawFd, option: libc::c_int, value: &[u8]) ->
     let result = unsafe {
         libc::setsockopt(
             socket.as_raw_fd(),
-            SOL_L2CAP,
+            level,
             option,
             value.as_ptr().cast(),
             len,

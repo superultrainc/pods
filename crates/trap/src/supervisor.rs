@@ -14,6 +14,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, ioctl_fionbio};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 
+use crate::filter::{SOL_BLUETOOTH, SOL_L2CAP};
 use crate::notify::{self, Call, Reply};
 use crate::record::{Answer, Dial, Outcome, Route, Violation};
 use crate::verdict::{self, Address, ConnectVerdict, SocketVerdict};
@@ -28,6 +29,11 @@ const CRC16_FCS: u8 = 1;
 const DEFAULT_MAX_TX: u8 = 3;
 const DEFAULT_TX_WINDOW: u16 = 63;
 const OPTIONS_PADDING: u8 = 0;
+/// From include/net/bluetooth/bluetooth.h.
+const BT_SECURITY: u32 = 4;
+const BT_SECURITY_LEN: usize = 2;
+const DEFAULT_SECURITY_LEVEL: u8 = 1;
+const MAX_SECURITY_LEVEL: u8 = 4;
 
 #[derive(Debug, Default)]
 pub(crate) struct State {
@@ -35,6 +41,7 @@ pub(crate) struct State {
     pub(crate) dials: Vec<Dial>,
     pub(crate) sockets: usize,
     pub(crate) refuse_l2cap_option_writes: bool,
+    pub(crate) refuse_security_writes: bool,
     pub(crate) violations: Vec<Violation>,
     /// Set when the thread ended early, naming the system call that failed.
     pub(crate) failure: Option<String>,
@@ -85,6 +92,7 @@ struct TrappedSocket {
     near_identity: (u64, u64),
     far: Option<OwnedFd>,
     imtu: Option<u16>,
+    security: Option<u8>,
 }
 
 /// Runs until `stop` is written or every task of the child is gone.
@@ -188,6 +196,7 @@ impl Supervisor {
                                 near_identity,
                                 far: Some(far),
                                 imtu: None,
+                                security: None,
                             },
                         );
                     }
@@ -200,8 +209,9 @@ impl Supervisor {
     }
 
     fn socket_option(&mut self, call: Call, name: &'static str) -> Result<Flow, String> {
-        let [fd, _, option, ..] = call.args;
+        let [fd, level, option, ..] = call.args;
         let fd = verdict::low_half(fd);
+        let level = verdict::low_half(level);
         let option = verdict::low_half(option);
         let socket = match self.owned.get_mut(&fd) {
             Some(socket) => match socket_identity(call.tid, fd) {
@@ -219,35 +229,69 @@ impl Supervisor {
         };
         let reply = match socket {
             None => Reply::Continue,
-            Some(_) if option != L2CAP_OPTIONS => {
-                let violation = Violation::UnsupportedOption { call: name, option };
-                self.shared.update(|state| state.violations.push(violation));
-                Reply::Error(Errno::NOPROTOOPT)
-            }
-            Some(_)
-                if call.number == libc::SYS_setsockopt
-                    && self.shared.lock().refuse_l2cap_option_writes =>
-            {
-                Reply::Error(Errno::ACCESS)
-            }
-            Some(socket) => match answer_option(self.listener.as_fd(), call, socket) {
-                Ok(reply) => reply,
-                Err(_) if !notify::still_valid(self.listener.as_fd(), call.id) => {
-                    return Ok(Flow::Go);
+            Some(socket) => match (level, option) {
+                (SOL_L2CAP, L2CAP_OPTIONS) => {
+                    if call.number == libc::SYS_setsockopt
+                        && self.shared.lock().refuse_l2cap_option_writes
+                    {
+                        Reply::Error(Errno::ACCESS)
+                    } else {
+                        let answer = answer_option(self.listener.as_fd(), call, socket);
+                        let Some(reply) = self.option_reply(call, name, "L2CAP_OPTIONS", answer)?
+                        else {
+                            return Ok(Flow::Go);
+                        };
+                        reply
+                    }
                 }
-                Err(error)
-                    if error.raw_os_error() == Some(libc::EIO)
-                        || error.kind() == io::ErrorKind::UnexpectedEof =>
-                {
-                    Reply::Error(Errno::FAULT)
+                (SOL_BLUETOOTH, BT_SECURITY) => {
+                    if call.number == libc::SYS_setsockopt
+                        && self.shared.lock().refuse_security_writes
+                    {
+                        Reply::Error(Errno::ACCESS)
+                    } else {
+                        let answer = answer_security(self.listener.as_fd(), call, socket);
+                        let Some(reply) = self.option_reply(call, name, "BT_SECURITY", answer)?
+                        else {
+                            return Ok(Flow::Go);
+                        };
+                        reply
+                    }
                 }
-                Err(error) => {
-                    return Err(format!("answering {name}(L2CAP_OPTIONS) failed: {error}"));
+                (SOL_L2CAP | SOL_BLUETOOTH, _) => {
+                    let violation = Violation::UnsupportedOption {
+                        call: name,
+                        level,
+                        option,
+                    };
+                    self.shared.update(|state| state.violations.push(violation));
+                    Reply::Error(Errno::NOPROTOOPT)
                 }
+                _ => Reply::Continue,
             },
         };
         self.reply(call.id, reply)?;
         Ok(Flow::Go)
+    }
+
+    fn option_reply(
+        &self,
+        call: Call,
+        name: &'static str,
+        option_name: &'static str,
+        answer: io::Result<Reply>,
+    ) -> Result<Option<Reply>, String> {
+        match answer {
+            Ok(reply) => Ok(Some(reply)),
+            Err(_) if !notify::still_valid(self.listener.as_fd(), call.id) => Ok(None),
+            Err(error)
+                if error.raw_os_error() == Some(libc::EIO)
+                    || error.kind() == io::ErrorKind::UnexpectedEof =>
+            {
+                Ok(Some(Reply::Error(Errno::FAULT)))
+            }
+            Err(error) => Err(format!("answering {name}({option_name}) failed: {error}")),
+        }
     }
 
     fn connect(&mut self, call: Call) -> Result<Flow, String> {
@@ -281,6 +325,7 @@ impl Supervisor {
         let socket = self.owned.get(&fd);
         let pending_socket = socket.is_some_and(|socket| socket.far.is_some());
         let imtu = socket.and_then(|socket| socket.imtu);
+        let security = socket.and_then(|socket| socket.security);
         let (violation, errno) = match verdict::connect(&address, pending_socket, route.as_ref()) {
             ConnectVerdict::Continue => {
                 self.reply(call.id, Reply::Continue)?;
@@ -296,6 +341,7 @@ impl Supervisor {
                     device,
                     psm,
                     imtu,
+                    security,
                     outcome: Outcome::Pending,
                 };
                 return self.dial(call.id, fd, dial, answer);
@@ -310,6 +356,7 @@ impl Supervisor {
                     device,
                     psm,
                     imtu,
+                    security,
                     outcome: Outcome::Unrouted,
                 };
                 self.shared.update(|state| state.dials.push(dial));
@@ -454,6 +501,40 @@ fn answer_option(
     Ok(Reply::Value(0))
 }
 
+fn answer_security(
+    listener: BorrowedFd<'_>,
+    call: Call,
+    socket: &mut TrappedSocket,
+) -> io::Result<Reply> {
+    let [_, _, _, value_at, len, ..] = call.args;
+    let memory = File::options()
+        .read(true)
+        .write(true)
+        .open(format!("/proc/{}/mem", call.tid))?;
+    // The open file pins this memory even if the task exits after this check.
+    if !notify::still_valid(listener, call.id) {
+        return Ok(Reply::Value(0));
+    }
+    if call.number == libc::SYS_getsockopt {
+        let security = [socket.security.unwrap_or(DEFAULT_SECURITY_LEVEL), 0];
+        write_option_bytes(&memory, value_at, len, &security)?;
+    } else {
+        let supplied_len = usize::try_from(verdict::low_half(len)).map_err(io::Error::other)?;
+        if socket.far.is_none() || supplied_len < BT_SECURITY_LEN {
+            return Ok(Reply::Error(Errno::INVAL));
+        }
+        let mut bytes = [0; BT_SECURITY_LEN];
+        memory.read_exact_at(&mut bytes, value_at)?;
+        // Sample input: 02 00 is BT_SECURITY_MEDIUM with key_size 0.
+        let [level, _key_size] = bytes;
+        if level > MAX_SECURITY_LEVEL {
+            return Ok(Reply::Error(Errno::INVAL));
+        }
+        socket.security = Some(level);
+    }
+    Ok(Reply::Value(0))
+}
+
 fn write_options(memory: &File, value_at: u64, len_at: u64, imtu: u16) -> io::Result<()> {
     let [omtu_low, omtu_high] = DEFAULT_MTU.to_le_bytes();
     let [imtu_low, imtu_high] = imtu.to_le_bytes();
@@ -473,12 +554,21 @@ fn write_options(memory: &File, value_at: u64, len_at: u64, imtu: u16) -> io::Re
         window_low,
         window_high,
     ];
+    write_option_bytes(memory, value_at, len_at, &options)
+}
+
+fn write_option_bytes(
+    memory: &File,
+    value_at: u64,
+    len_at: u64,
+    option_bytes: &[u8],
+) -> io::Result<()> {
     let mut supplied_len = [0; size_of::<u32>()];
     memory.read_exact_at(&mut supplied_len, len_at)?;
     // Sample input: 0c 00 00 00 is the caller's socklen_t capacity in bytes.
     let len = usize::try_from(u32::from_le_bytes(supplied_len)).map_err(io::Error::other)?;
-    let count = len.min(options.len());
-    let bytes = options.get(..count).ok_or(Errno::INVAL)?;
+    let count = len.min(option_bytes.len());
+    let bytes = option_bytes.get(..count).ok_or(Errno::INVAL)?;
     let actual_len = u32::try_from(count).map_err(io::Error::other)?;
     memory.write_all_at(bytes, value_at)?;
     memory.write_all_at(&actual_len.to_le_bytes(), len_at)
