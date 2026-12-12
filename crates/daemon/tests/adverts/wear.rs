@@ -14,7 +14,7 @@ use super::support::bluez::monitor::{Advertiser, registration};
 use super::support::bluez::{Call, DeviceMethod};
 use super::support::rig::{Device, Rig, connected, total};
 use super::support::sleep::logged;
-use super::support::{HANG_LIMIT, pause, wait_for, wait_within};
+use super::support::{HANG_LIMIT, Proto1, do_request, outcome, pause, wait_for, wait_within};
 use super::tests::{
     CASE_AT, LOW_CASE_HEADER, LOW_CASE_PAYLOAD, QUIET, filled, picked, wait_intake,
 };
@@ -185,6 +185,10 @@ fn a_wear_edge_does_not_connect_an_unpaired_device() {
     pause(QUIET);
     assert!(wear_call(&rig).is_none());
     assert_eq!(logged(&mut rig, "link: connect when worn"), 0);
+    // A busy link shares the log line above; only an unknown device answers `no_device`.
+    let mut client = Proto1::connect(rig.session());
+    assert_eq!(outcome(&client.ask(&do_request(1, "connect"))), "no_device");
+    assert!(wear_call(&rig).is_none());
     rig.finish();
 }
 

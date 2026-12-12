@@ -29,7 +29,7 @@ const REPLY_LEN: usize = 4096;
 const BTPROTO_HCI: u32 = 1;
 /// The legacy L2CAP socket option level in include/net/bluetooth/bluetooth.h.
 const SOL_L2CAP: libc::c_int = 6;
-/// The Bluetooth socket option level in include/net/bluetooth/bluetooth.h.
+/// The Bluetooth socket option level in include/linux/socket.h.
 const SOL_BLUETOOTH: libc::c_int = 274;
 const L2CAP_OPTIONS: libc::c_int = 0x01;
 /// An L2CAP option in include/net/bluetooth/l2cap.h that the trap does not serve.
@@ -71,6 +71,8 @@ fn main() -> ExitCode {
         Mode::SecurityAfterConnect { device, psm } => say(&security_after_connect(device, psm)),
         Mode::ShortOption => say(&short_option()),
         Mode::ShortSecurity => say(&short_security()),
+        Mode::SecurityLevel { level } => say(&security_level(level)),
+        Mode::ReadSecurity => say(&read_security()),
         Mode::Unix { name } => say(&unix(&name)),
         Mode::Idle => say(&idle()),
     }
@@ -107,6 +109,10 @@ enum Mode {
     },
     ShortOption,
     ShortSecurity,
+    SecurityLevel {
+        level: u8,
+    },
+    ReadSecurity,
     Unix {
         name: String,
     },
@@ -155,6 +161,10 @@ impl Mode {
             },
             ["short-option"] => Self::ShortOption,
             ["short-security"] => Self::ShortSecurity,
+            ["security-level", level] => Self::SecurityLevel {
+                level: level.parse().ok()?,
+            },
+            ["read-security"] => Self::ReadSecurity,
             ["unix", name] => Self::Unix {
                 name: name.to_owned(),
             },
@@ -357,6 +367,43 @@ fn short_security() -> String {
         ),
         Err(errno) => errno_line("socket", errno),
     }
+}
+
+fn security_level(level: u8) -> String {
+    match bluetooth_socket() {
+        Ok(socket) => set_socket_option(&socket, SOL_BLUETOOTH, BT_SECURITY, &[level, 0]),
+        Err(errno) => errno_line("socket", errno),
+    }
+}
+
+fn read_security() -> String {
+    let socket = match bluetooth_socket() {
+        Ok(socket) => socket,
+        Err(errno) => return errno_line("socket", errno),
+    };
+    let mut value = MEDIUM_SECURITY;
+    let Ok(mut len) = libc::socklen_t::try_from(value.len()) else {
+        return errno_line("option length", Errno::INVAL);
+    };
+    #[expect(
+        unsafe_code,
+        reason = "the stand-in asks for an option rustix does not expose"
+    )]
+    // SAFETY: the socket is open and the kernel writes at most len bytes into value and len.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            SOL_BLUETOOTH,
+            BT_SECURITY,
+            value.as_mut_ptr().cast(),
+            &raw mut len,
+        )
+    };
+    if result == 0 {
+        return "ok".to_owned();
+    }
+    let errno = Errno::from_io_error(&io::Error::last_os_error()).unwrap_or(Errno::IO);
+    errno_line("option", errno)
 }
 
 fn set_socket_option(

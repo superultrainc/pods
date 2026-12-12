@@ -286,7 +286,7 @@ impl fmt::Display for Violation {
             } => match level {
                 crate::filter::SOL_BLUETOOTH => write!(
                     f,
-                    "{call}(SOL_BLUETOOTH, option {option:#04x}): only BT_SECURITY is served, answered {}",
+                    "{call}(SOL_BLUETOOTH, option {option:#04x}): only BT_SECURITY writes are served, answered {}",
                     Name(Errno::NOPROTOOPT)
                 ),
                 _ => write!(

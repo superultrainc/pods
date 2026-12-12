@@ -740,6 +740,19 @@ mod tests {
     }
 
     #[test]
+    fn a_bonded_device_with_the_uuid_links() {
+        let mut rig = Rig::new();
+        let device = rig.add_pods(Profile::default());
+        rig.bluez()
+            .set(&device.path, "Bonded", OwnedVariant::from(true));
+        rig.start();
+        rig.link_up(&device);
+        rig.wait_filled();
+        assert!(connected(&rig.status()));
+        rig.finish();
+    }
+
+    #[test]
     fn a_connected_paired_device_that_becomes_unpaired_drops_the_link() {
         let mut rig = Rig::new();
         let device = rig.add_pods(Profile::default());

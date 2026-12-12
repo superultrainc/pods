@@ -38,7 +38,7 @@ const NR_SETSOCKOPT: u32 = SOCKET_CALLS.2;
 const NR_GETSOCKOPT: u32 = SOCKET_CALLS.3;
 /// The legacy L2CAP socket option level in include/net/bluetooth/bluetooth.h.
 pub(crate) const SOL_L2CAP: u32 = 6;
-/// The Bluetooth socket option level in include/net/bluetooth/bluetooth.h.
+/// The Bluetooth socket option level in include/linux/socket.h.
 pub(crate) const SOL_BLUETOOTH: u32 = 274;
 /// The size of `struct sockaddr_l2` in `include/net/bluetooth/l2cap.h`.
 const SOCKADDR_L2_LEN: u32 = 14;

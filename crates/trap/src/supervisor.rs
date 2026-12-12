@@ -32,7 +32,8 @@ const OPTIONS_PADDING: u8 = 0;
 /// From include/net/bluetooth/bluetooth.h.
 const BT_SECURITY: u32 = 4;
 const BT_SECURITY_LEN: usize = 2;
-const DEFAULT_SECURITY_LEVEL: u8 = 1;
+/// `BT_SECURITY_LOW` and `BT_SECURITY_FIPS`, the bounds `net/bluetooth/l2cap_sock.c` accepts.
+const MIN_SECURITY_LEVEL: u8 = 1;
 const MAX_SECURITY_LEVEL: u8 = 4;
 
 #[derive(Debug, Default)]
@@ -244,10 +245,8 @@ impl Supervisor {
                         reply
                     }
                 }
-                (SOL_BLUETOOTH, BT_SECURITY) => {
-                    if call.number == libc::SYS_setsockopt
-                        && self.shared.lock().refuse_security_writes
-                    {
+                (SOL_BLUETOOTH, BT_SECURITY) if call.number == libc::SYS_setsockopt => {
+                    if self.shared.lock().refuse_security_writes {
                         Reply::Error(Errno::ACCESS)
                     } else {
                         let answer = answer_security(self.listener.as_fd(), call, socket);
@@ -507,31 +506,24 @@ fn answer_security(
     socket: &mut TrappedSocket,
 ) -> io::Result<Reply> {
     let [_, _, _, value_at, len, ..] = call.args;
-    let memory = File::options()
-        .read(true)
-        .write(true)
-        .open(format!("/proc/{}/mem", call.tid))?;
+    let memory = File::open(format!("/proc/{}/mem", call.tid))?;
     // The open file pins this memory even if the task exits after this check.
     if !notify::still_valid(listener, call.id) {
         return Ok(Reply::Value(0));
     }
-    if call.number == libc::SYS_getsockopt {
-        let security = [socket.security.unwrap_or(DEFAULT_SECURITY_LEVEL), 0];
-        write_option_bytes(&memory, value_at, len, &security)?;
-    } else {
-        let supplied_len = usize::try_from(verdict::low_half(len)).map_err(io::Error::other)?;
-        if socket.far.is_none() || supplied_len < BT_SECURITY_LEN {
-            return Ok(Reply::Error(Errno::INVAL));
-        }
-        let mut bytes = [0; BT_SECURITY_LEN];
-        memory.read_exact_at(&mut bytes, value_at)?;
-        // Sample input: 02 00 is BT_SECURITY_MEDIUM with key_size 0.
-        let [level, _key_size] = bytes;
-        if level > MAX_SECURITY_LEVEL {
-            return Ok(Reply::Error(Errno::INVAL));
-        }
-        socket.security = Some(level);
+    // The kernel also takes a write on a connected socket, so unlike L2CAP_OPTIONS no `far` check.
+    let supplied_len = usize::try_from(verdict::low_half(len)).map_err(io::Error::other)?;
+    if supplied_len < BT_SECURITY_LEN {
+        return Ok(Reply::Error(Errno::INVAL));
     }
+    let mut bytes = [0; BT_SECURITY_LEN];
+    memory.read_exact_at(&mut bytes, value_at)?;
+    // Sample input: 02 00 is BT_SECURITY_MEDIUM with key_size 0.
+    let [level, _key_size] = bytes;
+    if !(MIN_SECURITY_LEVEL..=MAX_SECURITY_LEVEL).contains(&level) {
+        return Ok(Reply::Error(Errno::INVAL));
+    }
+    socket.security = Some(level);
     Ok(Reply::Value(0))
 }
 
@@ -554,21 +546,12 @@ fn write_options(memory: &File, value_at: u64, len_at: u64, imtu: u16) -> io::Re
         window_low,
         window_high,
     ];
-    write_option_bytes(memory, value_at, len_at, &options)
-}
-
-fn write_option_bytes(
-    memory: &File,
-    value_at: u64,
-    len_at: u64,
-    option_bytes: &[u8],
-) -> io::Result<()> {
     let mut supplied_len = [0; size_of::<u32>()];
     memory.read_exact_at(&mut supplied_len, len_at)?;
     // Sample input: 0c 00 00 00 is the caller's socklen_t capacity in bytes.
     let len = usize::try_from(u32::from_le_bytes(supplied_len)).map_err(io::Error::other)?;
-    let count = len.min(option_bytes.len());
-    let bytes = option_bytes.get(..count).ok_or(Errno::INVAL)?;
+    let count = len.min(options.len());
+    let bytes = options.get(..count).ok_or(Errno::INVAL)?;
     let actual_len = u32::try_from(count).map_err(io::Error::other)?;
     memory.write_all_at(bytes, value_at)?;
     memory.write_all_at(&actual_len.to_le_bytes(), len_at)

@@ -405,3 +405,56 @@ fn connect_checks_bonded_and_tolerates_missing_property_errors() {
         });
     }
 }
+
+#[test]
+fn an_explicit_connect_refuses_unpaired_or_non_boolean_paired_before_any_other_call() {
+    let cases = [
+        (
+            zbus::OwnedVariant::from(false),
+            "BlueZ did not confirm pairing",
+        ),
+        (
+            zbus::OwnedVariant::from(7_u32),
+            "BlueZ Paired reply was not a boolean",
+        ),
+    ];
+
+    let runtime = RuntimeBuilder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for (paired, expected_error) in cases {
+        runtime.block_on(async {
+            let (connection, peer) = peers().await;
+            let mut incoming = MessageStream::from(&peer);
+            let (others, mut other_calls) = mpsc::unbounded_channel();
+            let server = tokio::spawn(async move {
+                while let Some(Ok(message)) =
+                    poll_fn(|context| Pin::new(&mut incoming).poll_next(context)).await
+                {
+                    let header = message.header();
+                    let member = header.member().map(MemberName::as_str);
+                    let property = message
+                        .body()
+                        .deserialize::<(String, String)>()
+                        .map(|(_, property)| property)
+                        .ok();
+                    if member == Some("Get") && property.as_deref() == Some("Paired") {
+                        peer.reply(&header, &paired).await.unwrap();
+                    } else {
+                        others.send((member.map(str::to_owned), property)).unwrap();
+                    }
+                }
+            });
+            let result =
+                calls::run(connection, PODS.to_owned(), DeviceAction::Connect, false).await;
+            assert_eq!(result.unwrap_err().to_string(), expected_error);
+            sleep(QUIET).await;
+            server.abort();
+            assert!(
+                other_calls.try_recv().is_err(),
+                "a call went past the Paired check"
+            );
+        });
+    }
+}

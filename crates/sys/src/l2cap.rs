@@ -22,7 +22,7 @@ const BDADDR_BREDR: u8 = 0x00;
 const PADDING: u8 = 0x00;
 /// The legacy L2CAP socket option level in include/net/bluetooth/bluetooth.h.
 const SOL_L2CAP: libc::c_int = 6;
-/// The Bluetooth socket option level in include/net/bluetooth/bluetooth.h.
+/// The Bluetooth socket option level in include/linux/socket.h.
 const SOL_BLUETOOTH: libc::c_int = 274;
 /// The link security socket option in include/net/bluetooth/bluetooth.h.
 const BT_SECURITY: libc::c_int = 4;
