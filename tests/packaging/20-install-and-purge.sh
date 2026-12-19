@@ -293,3 +293,9 @@ rm -f -- "$XDG_RUNTIME_DIR/podsd.service.state-dir"
 [[ -d $XDG_STATE_HOME/pods && ! -L $XDG_STATE_HOME/pods && $(stat -c %a -- "$XDG_STATE_HOME/pods") == 700 ]]
 "$uninstall" --purge > result.log 2>&1
 [[ ! -e $XDG_STATE_HOME/pods && ! -e $XDG_CONFIG_HOME/pods ]]
+
+printf '%s\n' 'Testing that a failed install keeps a state directory it did not create'
+mkdir -m 0700 -- "$XDG_STATE_HOME/pods"
+expect_error 'failed health check' "$failed/install.sh"
+[[ -d $XDG_STATE_HOME/pods && ! -L $XDG_STATE_HOME/pods && $(stat -c %a -- "$XDG_STATE_HOME/pods") == 700 ]]
+remove_fixture_tree "$XDG_STATE_HOME/pods"
