@@ -131,6 +131,7 @@ show_state before
 run_setup
 show_state after
 [[ $(readlink -- "$plugin_link") == "$packaged_plugin" ]]
+[[ -d $XDG_STATE_HOME/pods && ! -L $XDG_STATE_HOME/pods && $(stat -c %a -- "$XDG_STATE_HOME/pods") == 700 ]]
 [[ ! -e $pending && -f $setup_done && -f $units/podsd.service.enabled && -f $units/podsd.service.active ]]
 [[ $(calls 'systemctl --user enable podsd.service') == 1 && $(calls 'systemctl --user restart podsd.service') == 1 ]]
 [[ $(calls 'omarchy-shell -q shell rescanPlugins') == 1 ]]
