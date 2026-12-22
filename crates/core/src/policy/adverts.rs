@@ -227,6 +227,13 @@ impl Adverts {
         self.worn_drop = None;
     }
 
+    pub(super) fn cancel_recovery_for(&mut self, device: BdAddr) {
+        if self.worn_drop.is_some_and(|drop| drop.device == device) {
+            self.worn_drop = None;
+            self.worn_drop_attempts = 0;
+        }
+    }
+
     pub(super) const fn manual_disconnect_held(&self) -> bool {
         self.manual_hold
     }

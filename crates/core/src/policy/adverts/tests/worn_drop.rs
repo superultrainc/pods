@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use pods_proto::addr::BdAddr;
+
 use super::super::WORN_DROP_BACKOFF_MS;
 use super::{device, link_down, listening, out_of_ear, see_advert, up, worn_with_connection};
 use crate::policy::{Fact, Policy};
@@ -162,6 +164,38 @@ fn unchanged_adverts_drive_recovery_from_the_clock_until_spent_or_interrupted() 
     assert_eq!(policy.deadline(), None);
     assert_eq!(
         policy.worn_drop_due(&state, Duration::from_millis(FIRST_WAIT_MS)),
+        None
+    );
+}
+
+#[test]
+fn removing_the_device_cancels_the_recovery_and_gives_back_the_attempts() {
+    let (mut policy, mut state) = listening();
+    drop_at(&mut policy, 0);
+    assert!(dials(&mut policy, &mut state, DISCONNECTED, FIRST_WAIT_MS));
+
+    let other = BdAddr::from([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x02]);
+    policy.cancel_recovery_for(other);
+    let second_deadline = Duration::from_millis(FIRST_WAIT_MS + WORN_DROP_BACKOFF_MS[1]);
+    assert_eq!(policy.deadline(), Some(second_deadline));
+
+    policy.cancel_recovery_for(device());
+    assert_eq!(policy.deadline(), None);
+    assert_eq!(policy.worn_drop_due(&state, second_deadline), None);
+
+    // Attempts reset on removal, so a later drop starts back at the first wait.
+    let again = FIRST_WAIT_MS + WORN_DROP_BACKOFF_MS[1];
+    drop_at(&mut policy, again);
+    assert!(!dials(&mut policy, &mut state, DISCONNECTED, again + 500));
+    assert_eq!(
+        policy.deadline(),
+        Some(Duration::from_millis(again + FIRST_WAIT_MS))
+    );
+
+    policy.cancel_recovery();
+    assert_eq!(policy.deadline(), None);
+    assert_eq!(
+        policy.worn_drop_due(&state, Duration::from_millis(again + FIRST_WAIT_MS)),
         None
     );
 }

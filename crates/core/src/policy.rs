@@ -146,6 +146,14 @@ impl Policy {
         self.adverts.manual_disconnect();
     }
 
+    pub fn cancel_recovery(&mut self) {
+        self.adverts.cancel_recovery();
+    }
+
+    pub fn cancel_recovery_for(&mut self, device: BdAddr) {
+        self.adverts.cancel_recovery_for(device);
+    }
+
     /// Whether adverts still hold wear-triggered reconnects after a manual disconnect.
     #[must_use]
     pub const fn manual_disconnect_held(&self) -> bool {

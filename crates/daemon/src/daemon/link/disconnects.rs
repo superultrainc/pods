@@ -48,9 +48,18 @@ impl Driver {
             if self.unrequested_hold.is_some_and(|(d, _)| d == device) {
                 self.unrequested_hold = None;
             }
+        } else if let Event::DeviceGone(device) = event {
+            if self.disconnect_reason.is_some_and(|(d, _, _)| d == device) {
+                self.disconnect_reason = None;
+            }
+            if self.unrequested_hold.is_some_and(|(d, _)| d == device) {
+                self.unrequested_hold = None;
+            }
+            self.policy.cancel_recovery_for(device);
         } else if matches!(event, Event::BluezLost) {
             self.disconnect_reason = None;
             self.unrequested_hold = None;
+            self.policy.cancel_recovery();
         }
         // Refused or not: a disconnect asked for after a drop must still stop the reconnect.
         if matches!(
