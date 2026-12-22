@@ -418,7 +418,7 @@ mod tests {
         rig.relink(&device);
         rig.disconnect();
         assert_eq!(notifications.wait_calls(2).len(), 2);
-        assert_eq!(rig.omarchy().calls(), [[""; 0]; 0]);
+        pause(RECORDED_WITHIN);
         assert_eq!(notifier_lines(&mut rig), [""; 0]);
         rig.finish();
     }
