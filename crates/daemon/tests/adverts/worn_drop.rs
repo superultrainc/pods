@@ -166,3 +166,31 @@ fn a_worn_drop_connected_to_another_host_does_not_reconnect() {
     );
     rig.finish();
 }
+
+#[test]
+fn a_refused_disconnect_after_a_worn_drop_stops_the_reconnect() {
+    let (rig, device) = linked_worn();
+    rig.bluez().emit_disconnected(
+        &device.path,
+        REASON_REMOTE,
+        "Connection terminated by remote host",
+    );
+    rig.bluez()
+        .set(&device.path, "Connected", OwnedVariant::from(false));
+    wait_intake(&rig, "listening");
+
+    let output = rig.client(&["do", "disconnect"]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "The AirPods are not connected.\n"
+    );
+    let initial = ours(worn_header(0x00, 0x07), PAYLOAD);
+    let advertiser = rig.bluez().advertise(&initial.address, &initial.data);
+    refresh_through_backoff(&rig, &advertiser);
+    pause(QUIET);
+    assert!(
+        connect_calls(&rig).is_empty(),
+        "reconnected after the user asked to disconnect"
+    );
+    rig.finish();
+}
