@@ -174,7 +174,6 @@ impl Watcher<'_> {
     ) -> ControlFlow<()> {
         let mut streams = Vec::new();
         let calls_rule = format!("type='method_call',path_namespace='{APP_PATH}'");
-        // `DISCONNECTED_RULE` precedes `PROPERTIES_RULE` so a BlueZ 5.83+ reason usually lands before `Connected=false`.
         let rules = [
             OWNER_RULE,
             OBJECTS_RULE,

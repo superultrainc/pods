@@ -2,6 +2,7 @@
 
 mod audio_ask;
 mod case;
+mod disconnects;
 mod keepalive;
 mod reader;
 mod reports;
@@ -18,8 +19,8 @@ use std::time::Duration;
 use pods_core::case_memory::CaseMemory;
 use pods_core::command::{Command, Outcome};
 use pods_core::link::{
-    Action, Call, DeviceAction, End, Event, Machine, Phase, STATE_POPULATED_LINE, SavedKeys,
-    Signal, Ticket, phase_change_line,
+    Action, Call, End, Event, Machine, Phase, STATE_POPULATED_LINE, SavedKeys, Signal, Ticket,
+    phase_change_line,
 };
 use pods_core::policy::audio::{AudioFact, AudioRequest, server_after};
 use pods_core::policy::notices::Notice;
@@ -42,6 +43,7 @@ use zeroize::Zeroizing;
 
 use super::hub::Hub;
 use super::{MAX_CONNECTIONS, audio, case_file, dictation, keys, log, media, mic, notify, sleep};
+pub(super) use disconnects::DisconnectReason;
 pub(super) use reader::Open;
 
 /// From aacp.rs in librepods-org/librepods pull request 655; a connect waits this long at most.
@@ -65,16 +67,6 @@ const EXIT_BEFORE_RESTORE_LINE: &str = "mic: exit before restore";
 const EXIT_UPLINK_RUNNING_LINE: &str = "mic: exit with the uplink running, the sink is playing";
 const DECODER_RESET_LINE: &str = "mic: decoder reset";
 const RECORDER_LINKED_LINE: &str = "mic: recorder linked";
-/// Window pairing BlueZ 5.83+ `Device1.Disconnected` with its adjacent `PropertiesChanged(Connected=false)`.
-const DISCONNECT_REASON_WINDOW_MS: u64 = 2000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DisconnectReason {
-    /// Remote, timeout, or unspecified drop from BlueZ 5.83+ `Device1.Disconnected`.
-    Drop,
-    /// Local host disconnect, authentication failure, or unrecognized reason.
-    Hold,
-}
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum DeviceEvent {
@@ -466,75 +458,6 @@ impl Driver {
         }
         self.exit = Some(exit);
         None
-    }
-
-    fn take_disconnect_reason(&mut self, device: BdAddr, reason: DisconnectReason) {
-        let now = self.started.elapsed();
-        let window = Duration::from_millis(DISCONNECT_REASON_WINDOW_MS);
-        self.disconnect_reason = Some((device, reason, now));
-        if let Some((held_device, at)) = self.unrequested_hold
-            && held_device == device
-            && now.saturating_sub(at) <= window
-        {
-            self.unrequested_hold = None;
-            if reason == DisconnectReason::Drop
-                && !self.machine.user_disconnect_pending()
-                && self.policy.manual_disconnect_held()
-            {
-                self.policy.worn_drop(device, now);
-            }
-        }
-    }
-
-    fn apply_disconnect_policy(
-        &mut self,
-        event: Event<'_>,
-        external_disconnect: bool,
-        actions: &[Action],
-        now: Duration,
-    ) {
-        if let Event::DeviceUp(device) = event {
-            if self.disconnect_reason.is_some_and(|(d, _, _)| d == device) {
-                self.disconnect_reason = None;
-            }
-            if self.unrequested_hold.is_some_and(|(d, _)| d == device) {
-                self.unrequested_hold = None;
-            }
-        } else if matches!(event, Event::BluezLost) {
-            self.disconnect_reason = None;
-            self.unrequested_hold = None;
-        }
-        let disconnect_call = actions.iter().any(|action| {
-            matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
-        });
-        if disconnect_call {
-            self.unrequested_hold = None;
-            self.policy.manual_disconnect();
-            return;
-        }
-        if let Event::DeviceDown(device) = event
-            && external_disconnect
-        {
-            let window = Duration::from_millis(DISCONNECT_REASON_WINDOW_MS);
-            let reason = self
-                .disconnect_reason
-                .take_if(|(d, _, at)| *d == device && now.saturating_sub(*at) <= window)
-                .map(|(_, reason, _)| reason);
-            match reason {
-                Some(DisconnectReason::Drop) => {
-                    self.unrequested_hold = None;
-                    self.policy.worn_drop(device, now);
-                }
-                Some(DisconnectReason::Hold) => {
-                    self.unrequested_hold = None;
-                    self.policy.manual_disconnect();
-                }
-                None => {
-                    self.unrequested_hold = Some((device, now));
-                    self.policy.manual_disconnect();
-                }
-            }
-        }
     }
 
     /// The link machine, then the server reading and the policy on its signals, a changed state and the clock, then one publish, then the effects.
