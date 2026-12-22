@@ -52,7 +52,6 @@ impl MonitorFact {
 struct WornDrop {
     device: BdAddr,
     since: Duration,
-    attempts: u8,
 }
 
 /// The monitor is wanted while keys are held and the link is not up.
@@ -66,8 +65,8 @@ pub(super) struct Adverts {
     manual_hold: bool,
     out_since: Option<Duration>,
     worn_drop: Option<WornDrop>,
-    /// Set once `WORN_DROP_BACKOFF_MS` is spent without a link returning to `Up`.
-    worn_drop_exhausted: bool,
+    /// Dials spent from `WORN_DROP_BACKOFF_MS`, kept over a cancelled recovery until `Up` or both buds are out.
+    worn_drop_attempts: usize,
     /// The case percent the last advert decrypted, until the driver takes it.
     case_reading: Option<Charge>,
     /// Why the last wear edge dialed nothing, until the policy logs it.
@@ -117,18 +116,13 @@ impl Adverts {
         let worn = state.ear.any_in_ear();
         let edge = self.was_worn.replace(worn) == Some(false) && worn;
         self.clear_hold(worn, in_case, now);
-        if !worn || connection != ConnectionState::Disconnected || self.manual_hold {
+        if !worn {
             self.worn_drop = None;
-            self.worn_drop_exhausted = false;
+            self.worn_drop_attempts = 0;
+        } else if connection != ConnectionState::Disconnected {
+            self.worn_drop = None;
         }
-        let recover = self.worn_drop.is_some_and(|drop| {
-            drop.device == device
-                && WORN_DROP_BACKOFF_MS
-                    .get(usize::from(drop.attempts))
-                    .is_some_and(|&wait_ms| {
-                        now.saturating_sub(drop.since) >= Duration::from_millis(wait_ms)
-                    })
-        });
+        let recover = self.worn_drop_due(device, now);
         let cooled = self.last_connect.is_none_or(|last| {
             now.saturating_sub(last) >= Duration::from_millis(CONNECT_COOLDOWN_MS)
         });
@@ -155,38 +149,37 @@ impl Adverts {
     pub(super) fn connect_attempted(&mut self, now: Duration) {
         self.last_connect = Some(now);
         if let Some(drop) = &mut self.worn_drop {
-            drop.attempts = drop.attempts.saturating_add(1);
             drop.since = now;
-            if usize::from(drop.attempts) >= WORN_DROP_BACKOFF_MS.len() {
-                self.worn_drop = None;
-                self.worn_drop_exhausted = true;
+            self.worn_drop_attempts = self.worn_drop_attempts.saturating_add(1);
+        }
+    }
+
+    /// Whether the wait of the next attempt ended; the wait then starts over, so a busy link is asked once per wait.
+    fn worn_drop_due(&mut self, device: BdAddr, now: Duration) -> bool {
+        let Some(&wait_ms) = WORN_DROP_BACKOFF_MS.get(self.worn_drop_attempts) else {
+            return false;
+        };
+        match &mut self.worn_drop {
+            Some(drop)
+                if drop.device == device
+                    && now.saturating_sub(drop.since) >= Duration::from_millis(wait_ms) =>
+            {
+                drop.since = now;
+                true
             }
+            Some(_) | None => false,
         }
     }
 
     pub(super) fn worn_drop(&mut self, device: BdAddr, now: Duration) {
         self.manual_hold = false;
-        self.out_since = None;
         self.interrupt_wear_observation();
-        if self.worn_drop_exhausted {
-            return;
-        }
-        match &mut self.worn_drop {
-            Some(existing) if existing.device == device => existing.since = now,
-            slot => {
-                *slot = Some(WornDrop {
-                    device,
-                    since: now,
-                    attempts: 0,
-                });
-            }
-        }
+        self.worn_drop = Some(WornDrop { device, since: now });
     }
 
     pub(super) fn manual_disconnect(&mut self) {
         self.manual_hold = true;
         self.worn_drop = None;
-        self.worn_drop_exhausted = false;
         self.interrupt_wear_observation();
     }
 
@@ -226,7 +219,7 @@ impl Adverts {
                 self.link_up = true;
                 self.manual_hold = false;
                 self.worn_drop = None;
-                self.worn_drop_exhausted = false;
+                self.worn_drop_attempts = 0;
                 self.interrupt_wear_observation();
             }
             Signal::Down => self.link_up = false,
