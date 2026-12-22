@@ -8,6 +8,7 @@ use pods_samples::advert::HEADER_LEN;
 use zbus::OwnedVariant;
 
 use super::support::advert::{HEADER, PAYLOAD, keyed, ours};
+use super::support::bluez::monitor::Advertiser;
 use super::support::bluez::{Call, DeviceMethod};
 use super::support::rig::{Device, Rig};
 use super::support::{pause, wait_for};
@@ -17,6 +18,9 @@ const CONNECTION_AT: usize = 10;
 const OTHER_HOST: u8 = 0x04;
 const REASON_REMOTE: &str = "org.bluez.Reason.Remote";
 const REASON_LOCAL: &str = "org.bluez.Reason.Local";
+const HALF_BACKOFF: Duration = Duration::from_millis(WORN_DROP_BACKOFF_MS[0] / 2);
+/// Past the end of the backoff, whose clock starts just before the test's.
+const BACKOFF_MARGIN: Duration = Duration::from_millis(250);
 
 fn worn_header(connection: u8, case_nibble: u8) -> [u8; HEADER_LEN] {
     let mut header = HEADER;
@@ -31,6 +35,16 @@ fn connect_calls(rig: &Rig) -> Vec<Call> {
         .into_iter()
         .filter(|call| call.method == DeviceMethod::Connect)
         .collect()
+}
+
+/// Refreshes the worn advert halfway through the backoff, which must dial nothing, then past its end.
+fn refresh_through_backoff(rig: &Rig, advertiser: &Advertiser) {
+    pause(HALF_BACKOFF);
+    advertiser.update(&ours(worn_header(0x00, 0x05), PAYLOAD).data);
+    pause(QUIET);
+    assert!(connect_calls(rig).is_empty(), "dialed before the backoff");
+    pause(HALF_BACKOFF.saturating_add(BACKOFF_MARGIN));
+    advertiser.update(&ours(worn_header(0x00, 0x06), PAYLOAD).data);
 }
 
 fn linked_worn() -> (Rig, Device) {
@@ -62,13 +76,7 @@ fn a_worn_remote_drop_reconnects_after_backoff_without_a_wear_edge() {
     rig.wait_status("steady worn advert during backoff", |status| {
         status["right"]["in_ear"] == true
     });
-    assert!(connect_calls(&rig).is_empty(), "dialed before backoff");
-
-    pause(
-        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
-    );
-    let refreshed = ours(worn_header(0x00, 0x06), PAYLOAD);
-    advertiser.update(&refreshed.data);
+    refresh_through_backoff(&rig, &advertiser);
     let calls = wait_for("BlueZ Connect after worn drop backoff", || {
         let calls = connect_calls(&rig);
         (!calls.is_empty()).then_some(calls)
@@ -93,11 +101,7 @@ fn a_worn_remote_drop_handles_disconnected_signal_after_connected_false() {
 
     let initial = ours(worn_header(0x00, 0x07), PAYLOAD);
     let advertiser = rig.bluez().advertise(&initial.address, &initial.data);
-    pause(
-        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
-    );
-    let refreshed = ours(worn_header(0x00, 0x06), PAYLOAD);
-    advertiser.update(&refreshed.data);
+    refresh_through_backoff(&rig, &advertiser);
     let calls = wait_for("BlueZ Connect after late Disconnected signal", || {
         let calls = connect_calls(&rig);
         (!calls.is_empty()).then_some(calls)
@@ -118,15 +122,17 @@ fn a_worn_local_disconnect_still_holds_reconnect() {
     );
     rig.bluez()
         .set(&device.path, "Connected", OwnedVariant::from(false));
+    // A drop reason lifts only a hold still without a reason, so a dial here means `Local` was not taken.
+    rig.bluez().emit_disconnected(
+        &device.path,
+        REASON_REMOTE,
+        "Connection terminated by remote host",
+    );
     wait_intake(&rig, "listening");
 
     let initial = ours(worn_header(0x00, 0x07), PAYLOAD);
     let advertiser = rig.bluez().advertise(&initial.address, &initial.data);
-    pause(
-        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
-    );
-    let refreshed = ours(worn_header(0x00, 0x06), PAYLOAD);
-    advertiser.update(&refreshed.data);
+    refresh_through_backoff(&rig, &advertiser);
     pause(QUIET);
     assert!(
         connect_calls(&rig).is_empty(),
@@ -152,11 +158,7 @@ fn a_worn_drop_connected_to_another_host_does_not_reconnect() {
     rig.wait_status("advert showing another host", |status| {
         status["right"]["in_ear"] == true
     });
-    pause(
-        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
-    );
-    let disconnected = ours(worn_header(0x00, 0x06), PAYLOAD);
-    advertiser.update(&disconnected.data);
+    refresh_through_backoff(&rig, &advertiser);
     pause(QUIET);
     assert!(
         connect_calls(&rig).is_empty(),
