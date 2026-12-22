@@ -119,7 +119,7 @@ fn dialed(requests: &mut mpsc::Receiver<Request>) -> bool {
 
 #[test]
 fn only_a_drop_reason_of_the_same_disconnect_lifts_the_hold() {
-    let rows: [(&str, &[Step], bool); 14] = [
+    let rows: [(&str, &[Step], bool); 16] = [
         ("no reason", &[Down], true),
         ("drop first", &[Reason(Drop), Down], false),
         ("drop late", &[Down, Reason(Drop)], false),
@@ -146,6 +146,16 @@ fn only_a_drop_reason_of_the_same_disconnect_lifts_the_hold() {
         ),
         ("drop after BlueZ left", &[Down, Lost, Reason(Drop)], true),
         ("pods disconnect", &[Disconnect, Down, Reason(Drop)], true),
+        (
+            "pods disconnect before a late drop",
+            &[Down, Disconnect, Reason(Drop)],
+            true,
+        ),
+        (
+            "pods disconnect during a recovery",
+            &[Reason(Drop), Down, Disconnect],
+            true,
+        ),
     ];
     for (row, steps, held) in rows {
         let (mut driver, _requests) = listening_driver();

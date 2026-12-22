@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use pods_core::link::{Action, DeviceAction, Event};
+use pods_core::command::Command;
+use pods_core::link::Event;
 use pods_proto::addr::BdAddr;
 
 use super::Driver;
@@ -38,7 +39,6 @@ impl Driver {
         &mut self,
         event: Event<'_>,
         external_disconnect: bool,
-        actions: &[Action],
         now: Duration,
     ) {
         if let Event::DeviceUp(device) = event {
@@ -52,10 +52,14 @@ impl Driver {
             self.disconnect_reason = None;
             self.unrequested_hold = None;
         }
-        let disconnect_call = actions.iter().any(|action| {
-            matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
-        });
-        if disconnect_call {
+        // Refused or not: a disconnect asked for after a drop must still stop the reconnect.
+        if matches!(
+            event,
+            Event::Command {
+                command: Command::Disconnect,
+                ..
+            }
+        ) {
             self.unrequested_hold = None;
             self.policy.manual_disconnect();
             return;

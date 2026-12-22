@@ -471,7 +471,7 @@ impl Driver {
         let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
         reports::log_asked_again(before, &actions, &next);
-        self.apply_disconnect_policy(event, external_disconnect, &actions, now);
+        self.apply_disconnect_policy(event, external_disconnect, now);
         self.log_progress(before, &next);
         let mut facts = Vec::new();
         for action in &actions {
