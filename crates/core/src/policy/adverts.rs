@@ -15,6 +15,8 @@ use crate::state::{AdvertIntake, LidState, State};
 
 const CONNECT_COOLDOWN_MS: u64 = 30_000;
 const MANUAL_HOLD_CLEAR_MS: u64 = 10_000;
+/// Backoff before reconnecting AirPods that dropped unexpectedly while worn; the first wait clears `ABSENT_GRACE` and BlueZ's own retries.
+pub const WORN_DROP_BACKOFF_MS: [u64; 3] = [8_000, 16_000, 30_000];
 
 /// The log line of a wear edge that dials nothing, followed by its reason: `link: worn, no connect: cooldown`.
 pub const WORN_NO_CONNECT_LINE: &str = "link: worn, no connect";
@@ -46,6 +48,13 @@ impl MonitorFact {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WornDrop {
+    device: BdAddr,
+    since: Duration,
+    attempts: u8,
+}
+
 /// The monitor is wanted while keys are held and the link is not up.
 #[derive(Debug, Default)]
 pub(super) struct Adverts {
@@ -56,6 +65,9 @@ pub(super) struct Adverts {
     last_connect: Option<Duration>,
     manual_hold: bool,
     out_since: Option<Duration>,
+    worn_drop: Option<WornDrop>,
+    /// Set once `WORN_DROP_BACKOFF_MS` is spent without a link returning to `Up`.
+    worn_drop_exhausted: bool,
     /// The case percent the last advert decrypted, until the driver takes it.
     case_reading: Option<Charge>,
     /// Why the last wear edge dialed nothing, until the policy logs it.
@@ -105,6 +117,18 @@ impl Adverts {
         let worn = state.ear.any_in_ear();
         let edge = self.was_worn.replace(worn) == Some(false) && worn;
         self.clear_hold(worn, in_case, now);
+        if !worn || connection != ConnectionState::Disconnected || self.manual_hold {
+            self.worn_drop = None;
+            self.worn_drop_exhausted = false;
+        }
+        let recover = self.worn_drop.is_some_and(|drop| {
+            drop.device == device
+                && WORN_DROP_BACKOFF_MS
+                    .get(usize::from(drop.attempts))
+                    .is_some_and(|&wait_ms| {
+                        now.saturating_sub(drop.since) >= Duration::from_millis(wait_ms)
+                    })
+        });
         let cooled = self.last_connect.is_none_or(|last| {
             now.saturating_sub(last) >= Duration::from_millis(CONNECT_COOLDOWN_MS)
         });
@@ -120,7 +144,7 @@ impl Adverts {
         if edge {
             self.skipped = skipped;
         }
-        (edge && skipped.is_none()).then_some(device)
+        ((edge && skipped.is_none()) || recover).then_some(device)
     }
 
     /// Why the last wear edge dialed nothing, once.
@@ -130,10 +154,39 @@ impl Adverts {
 
     pub(super) fn connect_attempted(&mut self, now: Duration) {
         self.last_connect = Some(now);
+        if let Some(drop) = &mut self.worn_drop {
+            drop.attempts = drop.attempts.saturating_add(1);
+            drop.since = now;
+            if usize::from(drop.attempts) >= WORN_DROP_BACKOFF_MS.len() {
+                self.worn_drop = None;
+                self.worn_drop_exhausted = true;
+            }
+        }
+    }
+
+    pub(super) fn worn_drop(&mut self, device: BdAddr, now: Duration) {
+        self.manual_hold = false;
+        self.out_since = None;
+        self.interrupt_wear_observation();
+        if self.worn_drop_exhausted {
+            return;
+        }
+        match &mut self.worn_drop {
+            Some(existing) if existing.device == device => existing.since = now,
+            slot => {
+                *slot = Some(WornDrop {
+                    device,
+                    since: now,
+                    attempts: 0,
+                });
+            }
+        }
     }
 
     pub(super) fn manual_disconnect(&mut self) {
         self.manual_hold = true;
+        self.worn_drop = None;
+        self.worn_drop_exhausted = false;
         self.interrupt_wear_observation();
     }
 
@@ -172,6 +225,8 @@ impl Adverts {
             Signal::Up { .. } => {
                 self.link_up = true;
                 self.manual_hold = false;
+                self.worn_drop = None;
+                self.worn_drop_exhausted = false;
                 self.interrupt_wear_observation();
             }
             Signal::Down => self.link_up = false,

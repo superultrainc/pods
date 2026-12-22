@@ -65,6 +65,16 @@ const EXIT_BEFORE_RESTORE_LINE: &str = "mic: exit before restore";
 const EXIT_UPLINK_RUNNING_LINE: &str = "mic: exit with the uplink running, the sink is playing";
 const DECODER_RESET_LINE: &str = "mic: decoder reset";
 const RECORDER_LINKED_LINE: &str = "mic: recorder linked";
+/// Window pairing BlueZ 5.83+ `Device1.Disconnected` with its adjacent `PropertiesChanged(Connected=false)`.
+const DISCONNECT_REASON_WINDOW_MS: u64 = 2000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DisconnectReason {
+    /// Remote, timeout, or unspecified drop from BlueZ 5.83+ `Device1.Disconnected`.
+    Drop,
+    /// Local host disconnect, authentication failure, or unrecognized reason.
+    Hold,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum DeviceEvent {
@@ -73,6 +83,7 @@ pub(super) enum DeviceEvent {
     Gone(BdAddr),
     Lost,
     CallFailed(Call),
+    DisconnectReason(BdAddr, DisconnectReason),
 }
 
 #[derive(Debug)]
@@ -235,6 +246,10 @@ struct Driver {
     mic_span_start: Option<MicCounts>,
     /// The Unix second the kept case is dated and aged by.
     unix_now: fn() -> u64,
+    /// Recent BlueZ 5.83+ `Device1.Disconnected` classification awaiting its `DeviceDown`.
+    disconnect_reason: Option<(BdAddr, DisconnectReason, Duration)>,
+    /// Tentative hold set on `DeviceDown` while worn when no `Disconnected` signal arrived yet.
+    unrequested_hold: Option<(BdAddr, Duration)>,
 }
 
 /// A shutdown held until the uplink's exit is done or `by` passes, on the clock of `started`.
@@ -273,6 +288,8 @@ impl Driver {
             resets: 0,
             mic_span_start: None,
             unix_now: case_file::unix_now,
+            disconnect_reason: None,
+            unrequested_hold: None,
         }
     }
 
@@ -312,7 +329,14 @@ impl Driver {
 
     fn take(&mut self, input: Input) {
         match input {
-            Input::Device(device) => self.step(device.event()),
+            Input::Device(DeviceEvent::DisconnectReason(device, reason)) => {
+                self.take_disconnect_reason(device, reason);
+            }
+            Input::Device(device) => {
+                if let Some(event) = device.event() {
+                    self.step(event);
+                }
+            }
             Input::Opened(device, channel) => match Open::watch(channel) {
                 Ok(open) => {
                     self.channel = Some(open);
@@ -444,24 +468,87 @@ impl Driver {
         None
     }
 
+    fn take_disconnect_reason(&mut self, device: BdAddr, reason: DisconnectReason) {
+        let now = self.started.elapsed();
+        let window = Duration::from_millis(DISCONNECT_REASON_WINDOW_MS);
+        self.disconnect_reason = Some((device, reason, now));
+        if let Some((held_device, at)) = self.unrequested_hold
+            && held_device == device
+            && now.saturating_sub(at) <= window
+        {
+            self.unrequested_hold = None;
+            if reason == DisconnectReason::Drop
+                && !self.machine.user_disconnect_pending()
+                && self.policy.manual_disconnect_held()
+            {
+                self.policy.worn_drop(device, now);
+            }
+        }
+    }
+
+    fn apply_disconnect_policy(
+        &mut self,
+        event: Event<'_>,
+        external_disconnect: bool,
+        actions: &[Action],
+        now: Duration,
+    ) {
+        if let Event::DeviceUp(device) = event {
+            if self.disconnect_reason.is_some_and(|(d, _, _)| d == device) {
+                self.disconnect_reason = None;
+            }
+            if self.unrequested_hold.is_some_and(|(d, _)| d == device) {
+                self.unrequested_hold = None;
+            }
+        } else if matches!(event, Event::BluezLost) {
+            self.disconnect_reason = None;
+            self.unrequested_hold = None;
+        }
+        let disconnect_call = actions.iter().any(|action| {
+            matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
+        });
+        if disconnect_call {
+            self.unrequested_hold = None;
+            self.policy.manual_disconnect();
+            return;
+        }
+        if let Event::DeviceDown(device) = event
+            && external_disconnect
+        {
+            let window = Duration::from_millis(DISCONNECT_REASON_WINDOW_MS);
+            let reason = self
+                .disconnect_reason
+                .take_if(|(d, _, at)| *d == device && now.saturating_sub(*at) <= window)
+                .map(|(_, reason, _)| reason);
+            match reason {
+                Some(DisconnectReason::Drop) => {
+                    self.unrequested_hold = None;
+                    self.policy.worn_drop(device, now);
+                }
+                Some(DisconnectReason::Hold) => {
+                    self.unrequested_hold = None;
+                    self.policy.manual_disconnect();
+                }
+                None => {
+                    self.unrequested_hold = Some((device, now));
+                    self.policy.manual_disconnect();
+                }
+            }
+        }
+    }
+
     /// The link machine, then the server reading and the policy on its signals, a changed state and the clock, then one publish, then the effects.
     fn step(&mut self, event: Event<'_>) {
         let before = self.machine.phase();
         let last = self.hub.state();
-        // BlueZ gives no reason, so an unrequested drop holds reconnects if the buds were worn at link loss.
+        // Without a BlueZ 5.83+ non-local `Disconnected` reason, an unrequested drop while worn holds reconnects.
         let external_disconnect = matches!(event, Event::DeviceDown(device)
             if self.machine.unrequested_down_while_worn(device, &last));
         let mut next = last.clone();
         let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
         reports::log_asked_again(before, &actions, &next);
-        if external_disconnect
-            || actions.iter().any(|action| {
-                matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
-            })
-        {
-            self.policy.manual_disconnect();
-        }
+        self.apply_disconnect_policy(event, external_disconnect, &actions, now);
         self.log_progress(before, &next);
         let mut facts = Vec::new();
         for action in &actions {
@@ -742,13 +829,14 @@ async fn next_of(
 }
 
 impl DeviceEvent {
-    fn event(self) -> Event<'static> {
+    fn event(self) -> Option<Event<'static>> {
         match self {
-            Self::Up(device) => Event::DeviceUp(device),
-            Self::Down(device) => Event::DeviceDown(device),
-            Self::Gone(device) => Event::DeviceGone(device),
-            Self::Lost => Event::BluezLost,
-            Self::CallFailed(call) => Event::CallFailed(call),
+            Self::Up(device) => Some(Event::DeviceUp(device)),
+            Self::Down(device) => Some(Event::DeviceDown(device)),
+            Self::Gone(device) => Some(Event::DeviceGone(device)),
+            Self::Lost => Some(Event::BluezLost),
+            Self::CallFailed(call) => Some(Event::CallFailed(call)),
+            Self::DisconnectReason(..) => None,
         }
     }
 }

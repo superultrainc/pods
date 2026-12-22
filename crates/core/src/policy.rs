@@ -20,7 +20,7 @@ use pods_proto::uplink::UplinkState;
 use crate::link::{SavedKeys, Signal};
 use crate::state::{AdvertIntake, State};
 use adverts::Adverts;
-pub use adverts::{MonitorFact, Sighting, WORN_NO_CONNECT_LINE};
+pub use adverts::{MonitorFact, Sighting, WORN_DROP_BACKOFF_MS, WORN_NO_CONNECT_LINE};
 use audio::{AudioFact, AudioRequest, Card};
 use battery::Latches;
 use dictation::Dictation;
@@ -131,6 +131,10 @@ impl Policy {
         now: Duration,
     ) -> Option<BdAddr> {
         self.adverts.read(state, sighting, active_device, now)
+    }
+
+    pub fn worn_drop(&mut self, device: BdAddr, now: Duration) {
+        self.adverts.worn_drop(device, now);
     }
 
     pub fn manual_disconnect(&mut self) {

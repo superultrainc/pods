@@ -718,3 +718,81 @@ fn the_intake_reads_the_monitor_while_wanted_and_paused_from_the_link_up() {
     keyed.apply(&mut listening, &Fact::Link(up()));
     assert_eq!(listening.advert_intake, AdvertIntake::Paused);
 }
+
+#[test]
+fn a_worn_drop_reconnects_with_backoff_and_stops_after_three_attempts() {
+    let (mut policy, mut state) = listening();
+    let disconnected = worn_with_connection(0x00);
+    policy.worn_drop(device(), Duration::ZERO);
+    let mut now = 0u64;
+    for wait in super::WORN_DROP_BACKOFF_MS {
+        assert!(!see_advert(
+            &mut policy,
+            &mut state,
+            disconnected,
+            now.saturating_add(wait).saturating_sub(1),
+        ));
+        now = now.saturating_add(wait);
+        assert!(see_advert(&mut policy, &mut state, disconnected, now));
+    }
+    // Exhausted: stays quiet even after another drop before Signal::Up.
+    policy.worn_drop(device(), Duration::from_millis(now));
+    assert!(!see_advert(
+        &mut policy,
+        &mut state,
+        disconnected,
+        now.saturating_add(60_000),
+    ));
+    // A healthy link resets the cycle.
+    let relink = now.saturating_add(60_000);
+    let redrop = relink.saturating_add(1_000);
+    drop(policy.step(&state, Fact::Link(up()), Duration::from_millis(relink)));
+    drop(policy.step(
+        &state,
+        Fact::Link(link_down()),
+        Duration::from_millis(redrop),
+    ));
+    policy.worn_drop(device(), Duration::from_millis(redrop));
+    assert!(see_advert(
+        &mut policy,
+        &mut state,
+        disconnected,
+        redrop.saturating_add(super::WORN_DROP_BACKOFF_MS[0]),
+    ));
+}
+
+#[test]
+fn a_worn_drop_is_cancelled_when_unworn_connected_elsewhere_or_manually_disconnected() {
+    let disconnected = worn_with_connection(0x00);
+    let wait = super::WORN_DROP_BACKOFF_MS[0];
+    // Bud removed cancels worn-drop recovery.
+    let (mut policy, mut state) = listening();
+    policy.worn_drop(device(), Duration::ZERO);
+    assert!(!see_advert(
+        &mut policy,
+        &mut state,
+        out_of_ear(false),
+        1_000
+    ));
+    assert!(policy.adverts.worn_drop.is_none());
+    // Connected to another host cancels worn-drop recovery.
+    let (mut policy, mut state) = listening();
+    policy.worn_drop(device(), Duration::ZERO);
+    assert!(!see_advert(
+        &mut policy,
+        &mut state,
+        worn_with_connection(0x04),
+        wait,
+    ));
+    assert!(!see_advert(
+        &mut policy,
+        &mut state,
+        disconnected,
+        wait.saturating_add(1_000),
+    ));
+    // Manual disconnect cancels worn-drop recovery.
+    let (mut policy, mut state) = listening();
+    policy.worn_drop(device(), Duration::ZERO);
+    policy.manual_disconnect();
+    assert!(!see_advert(&mut policy, &mut state, disconnected, wait));
+}

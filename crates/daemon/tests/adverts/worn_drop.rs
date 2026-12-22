@@ -1,0 +1,166 @@
+//! Unexpected drops while worn reconnect with backoff when BlueZ 5.83+ reports a non-local reason.
+
+use std::time::Duration;
+
+use pods_core::policy::WORN_DROP_BACKOFF_MS;
+use pods_fake::Profile;
+use pods_samples::advert::HEADER_LEN;
+use zbus::OwnedVariant;
+
+use super::support::advert::{HEADER, PAYLOAD, keyed, ours};
+use super::support::bluez::{Call, DeviceMethod};
+use super::support::rig::{Device, Rig};
+use super::support::{pause, wait_for};
+use super::tests::{CASE_AT, QUIET, wait_intake};
+
+const CONNECTION_AT: usize = 10;
+const OTHER_HOST: u8 = 0x04;
+const REASON_REMOTE: &str = "org.bluez.Reason.Remote";
+const REASON_LOCAL: &str = "org.bluez.Reason.Local";
+
+fn worn_header(connection: u8, case_nibble: u8) -> [u8; HEADER_LEN] {
+    let mut header = HEADER;
+    header[CONNECTION_AT] = connection;
+    header[CASE_AT] = case_nibble;
+    header
+}
+
+fn connect_calls(rig: &Rig) -> Vec<Call> {
+    rig.bluez()
+        .calls()
+        .into_iter()
+        .filter(|call| call.method == DeviceMethod::Connect)
+        .collect()
+}
+
+fn linked_worn() -> (Rig, Device) {
+    let mut rig = keyed();
+    let device = rig.add_pods(Profile {
+        keys: Some((pods_samples::IDENTITY_KEY, pods_samples::PAYLOAD_KEY)),
+        ..Profile::default()
+    });
+    rig.start();
+    rig.link_up(&device);
+    rig.wait_filled();
+    (rig, device)
+}
+
+#[test]
+fn a_worn_remote_drop_reconnects_after_backoff_without_a_wear_edge() {
+    let (rig, device) = linked_worn();
+    rig.bluez().emit_disconnected(
+        &device.path,
+        REASON_REMOTE,
+        "Connection terminated by remote host",
+    );
+    rig.bluez()
+        .set(&device.path, "Connected", OwnedVariant::from(false));
+    wait_intake(&rig, "listening");
+
+    let initial = ours(worn_header(0x00, 0x07), PAYLOAD);
+    let advertiser = rig.bluez().advertise(&initial.address, &initial.data);
+    rig.wait_status("steady worn advert during backoff", |status| {
+        status["right"]["in_ear"] == true
+    });
+    assert!(connect_calls(&rig).is_empty(), "dialed before backoff");
+
+    pause(
+        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
+    );
+    let refreshed = ours(worn_header(0x00, 0x06), PAYLOAD);
+    advertiser.update(&refreshed.data);
+    let calls = wait_for("BlueZ Connect after worn drop backoff", || {
+        let calls = connect_calls(&rig);
+        (!calls.is_empty()).then_some(calls)
+    });
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].object, device.path.0);
+    rig.wait_filled();
+    rig.finish();
+}
+
+#[test]
+fn a_worn_remote_drop_handles_disconnected_signal_after_connected_false() {
+    let (rig, device) = linked_worn();
+    rig.bluez()
+        .set(&device.path, "Connected", OwnedVariant::from(false));
+    rig.bluez().emit_disconnected(
+        &device.path,
+        REASON_REMOTE,
+        "Connection terminated by remote host",
+    );
+    wait_intake(&rig, "listening");
+
+    let initial = ours(worn_header(0x00, 0x07), PAYLOAD);
+    let advertiser = rig.bluez().advertise(&initial.address, &initial.data);
+    pause(
+        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
+    );
+    let refreshed = ours(worn_header(0x00, 0x06), PAYLOAD);
+    advertiser.update(&refreshed.data);
+    let calls = wait_for("BlueZ Connect after late Disconnected signal", || {
+        let calls = connect_calls(&rig);
+        (!calls.is_empty()).then_some(calls)
+    });
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].object, device.path.0);
+    rig.wait_filled();
+    rig.finish();
+}
+
+#[test]
+fn a_worn_local_disconnect_still_holds_reconnect() {
+    let (rig, device) = linked_worn();
+    rig.bluez().emit_disconnected(
+        &device.path,
+        REASON_LOCAL,
+        "Connection terminated by local host",
+    );
+    rig.bluez()
+        .set(&device.path, "Connected", OwnedVariant::from(false));
+    wait_intake(&rig, "listening");
+
+    let initial = ours(worn_header(0x00, 0x07), PAYLOAD);
+    let advertiser = rig.bluez().advertise(&initial.address, &initial.data);
+    pause(
+        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
+    );
+    let refreshed = ours(worn_header(0x00, 0x06), PAYLOAD);
+    advertiser.update(&refreshed.data);
+    pause(QUIET);
+    assert!(
+        connect_calls(&rig).is_empty(),
+        "reconnected after local disconnect"
+    );
+    rig.finish();
+}
+
+#[test]
+fn a_worn_drop_connected_to_another_host_does_not_reconnect() {
+    let (rig, device) = linked_worn();
+    rig.bluez().emit_disconnected(
+        &device.path,
+        REASON_REMOTE,
+        "Connection terminated by remote host",
+    );
+    rig.bluez()
+        .set(&device.path, "Connected", OwnedVariant::from(false));
+    wait_intake(&rig, "listening");
+
+    let other_host = ours(worn_header(OTHER_HOST, 0x07), PAYLOAD);
+    let advertiser = rig.bluez().advertise(&other_host.address, &other_host.data);
+    rig.wait_status("advert showing another host", |status| {
+        status["right"]["in_ear"] == true
+    });
+    pause(
+        Duration::from_millis(WORN_DROP_BACKOFF_MS[0]).saturating_add(Duration::from_millis(250)),
+    );
+    let disconnected = ours(worn_header(0x00, 0x06), PAYLOAD);
+    advertiser.update(&disconnected.data);
+    pause(QUIET);
+    assert!(
+        connect_calls(&rig).is_empty(),
+        "reconnected after another host took the AirPods"
+    );
+    rig.finish();
+}
