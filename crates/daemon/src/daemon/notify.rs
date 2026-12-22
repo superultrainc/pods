@@ -157,7 +157,7 @@ async fn run(
                 }
             },
             Launch::NotFound => {
-                if send_dbus(notice, &mut session_bus, &mut stop, &mut said)
+                if send_dbus(notice, &prefs, &mut session_bus, &mut stop, &mut said)
                     .await
                     .is_break()
                 {
@@ -225,6 +225,7 @@ fn start(notice: Notice, said: &mut Said) -> Launch {
 /// Sends `notice` through `org.freedesktop.Notifications` inside `NOTIFY_WAIT_MS`, or logs once why it could not.
 async fn send_dbus(
     notice: Notice,
+    prefs: &watch::Receiver<Prefs>,
     session_bus: &mut watch::Receiver<SessionBus>,
     stop: &mut oneshot::Receiver<()>,
     said: &mut Said,
@@ -234,15 +235,23 @@ async fn send_dbus(
     let connection = match wait_bus(session_bus, budget, stop).await {
         Bounded::Done(Some(connection)) => connection,
         Bounded::Done(None) => {
-            said.once(NOT_FOUND, None);
+            if prefs.borrow().notifications {
+                said.once(NOT_FOUND, None);
+            }
             return ControlFlow::Continue(());
         }
         Bounded::Hung => {
-            said.once(BUS_NOT_READY, None);
+            if prefs.borrow().notifications {
+                said.once(BUS_NOT_READY, None);
+            }
             return ControlFlow::Continue(());
         }
         Bounded::Stopped => return ControlFlow::Break(()),
     };
+    // Re-checked after `wait_bus`, so turning notifications off during startup drops the queued notice.
+    if !prefs.borrow().notifications {
+        return ControlFlow::Continue(());
+    }
     let remaining = budget.saturating_sub(started.elapsed());
     let actions: &[&str] = &[];
     let hints: HashMap<&str, Variant<'_>> = HashMap::new();

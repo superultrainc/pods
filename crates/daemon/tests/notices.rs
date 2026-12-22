@@ -13,8 +13,10 @@ mod tests {
     use std::collections::HashMap;
     use std::fs::{self, Permissions};
     use std::future::pending;
+    use std::io;
+    use std::net::Shutdown;
     use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
     use std::sync::{Arc, Condvar, Mutex};
     use std::thread::{self, JoinHandle};
@@ -29,11 +31,13 @@ mod tests {
     use zbus::connection::Builder as BusBuilder;
     use zbus::{OwnedVariant, fdo, interface};
 
+    use super::support::bus::{BUS_NAME, Listener};
     use super::support::children::{children, reaped_children_faults, the_only_child};
     use super::support::omarchy::{
         DISCONNECT_NOTICE, Mood, NOTIFY_WAIT, PROGRAM, RECORDED_WITHIN, REFUSAL, loss_is_announced,
     };
     use super::support::rig::{ABSENT_GRACE, Device, REAL_TIME_SLACK, Rig, assert_gap};
+    use super::support::settings::set;
     use super::support::{HANG_LIMIT, pause, wait_for};
 
     /// The daemon's wait for the notifier to stop.
@@ -486,6 +490,68 @@ mod tests {
         rig.wait_logged(BUS_NOT_READY);
         assert_eq!(notifier_lines(&mut rig), [BUS_NOT_READY]);
         rig.finish();
+    }
+
+    #[test]
+    fn disabling_notifications_during_bus_wait_drops_the_dbus_notice() {
+        let mut rig = Rig::new();
+        let notifications = FakeNotifications::start(rig.session_bus(), Reply::Shown);
+        let delayed = rig.session().dir.path().join("delayed.sock");
+        let target = rig
+            .session_bus()
+            .strip_prefix("unix:path=")
+            .unwrap()
+            .to_owned();
+        let listener = UnixListener::bind(&delayed).unwrap();
+        let (connected_tx, connected_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let relay = thread::spawn(move || {
+            let (mut client, _) = listener.accept().unwrap();
+            connected_tx.send(()).unwrap();
+            if release_rx.recv().is_err() {
+                return;
+            }
+            let mut server = UnixStream::connect(&target).unwrap();
+            let mut client_write = client.try_clone().unwrap();
+            let mut server_read = server.try_clone().unwrap();
+            let back = thread::spawn(move || {
+                drop(io::copy(&mut server_read, &mut client_write));
+                client_write.shutdown(Shutdown::Write).ok();
+            });
+            drop(io::copy(&mut client, &mut server));
+            server.shutdown(Shutdown::Write).ok();
+            back.join().unwrap();
+        });
+        rig.prepare(move |command| {
+            command.env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={}", delayed.display()),
+            );
+        });
+        let device = rig.add_pods(Profile::default());
+        rig.start();
+        connected_rx.recv_timeout(HANG_LIMIT).unwrap();
+        rig.link_up(&device);
+        rig.wait_filled();
+        rig.omarchy().become_(Mood::Absent);
+        rig.disconnect();
+        pause(Duration::from_millis(150));
+        set(rig.session(), "notifications", "false");
+        release_tx.send(()).unwrap();
+        let bus = Listener::subscribe(rig.session_bus(), "type='signal',member='NameOwnerChanged'");
+        wait_for("the daemon to claim its session bus name", || {
+            bus.ask_bus::<bool>("NameHasOwner", &(BUS_NAME,))
+                .then_some(())
+        });
+        pause(RECORDED_WITHIN);
+        assert!(
+            notifications.calls().is_empty(),
+            "{:?}",
+            notifications.calls()
+        );
+        assert_eq!(notifier_lines(&mut rig), [""; 0]);
+        rig.finish();
+        relay.join().unwrap();
     }
 
     #[test]
