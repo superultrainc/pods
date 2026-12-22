@@ -58,6 +58,7 @@ const FAILED: &str = "notify: omarchy failed";
 const HUNG: &str = "notify: omarchy hung and was killed";
 const DBUS_FAILED: &str = "notify: D-Bus notification failed";
 const DBUS_HUNG: &str = "notify: D-Bus notification timed out";
+const BUS_NOT_READY: &str = "notify: omarchy not found and the session bus is not ready";
 
 /// The session bus state handed from `session_bus` to the notifier for its freedesktop fallback.
 #[derive(Clone)]
@@ -237,7 +238,7 @@ async fn send_dbus(
             return ControlFlow::Continue(());
         }
         Bounded::Hung => {
-            said.once(DBUS_HUNG, None);
+            said.once(BUS_NOT_READY, None);
             return ControlFlow::Continue(());
         }
         Bounded::Stopped => return ControlFlow::Break(()),
