@@ -12,7 +12,9 @@ mod support;
 mod tests {
     use std::collections::HashMap;
     use std::fs::{self, Permissions};
+    use std::future::pending;
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
     use std::path::Path;
     use std::sync::{Arc, Condvar, Mutex};
     use std::thread::{self, JoinHandle};
@@ -48,6 +50,8 @@ mod tests {
     const EXITED_ONE: &str = "notify: omarchy failed: exit status: 1";
     const DBUS_FAILED: &str =
         "notify: D-Bus notification failed: org.freedesktop.DBus.Error.Failed";
+    const DBUS_HUNG: &str = "notify: D-Bus notification timed out";
+    const BUS_NOT_READY: &str = "notify: omarchy not found and the session bus is not ready";
     const QUEUE_FULL: &str = "notify: queue full";
     const NOTIFY_PREFIX: &str = "notify:";
     const DBUS_NAME: &str = "org.freedesktop.Notifications";
@@ -65,10 +69,27 @@ mod tests {
         expire_timeout: i32,
     }
 
+    #[derive(Clone, Copy)]
+    enum Reply {
+        Shown,
+        Refused,
+        Never,
+    }
+
     struct NotificationsState {
         calls: Mutex<Vec<ReceivedNotice>>,
         changed: Condvar,
-        fail: bool,
+        reply: Reply,
+    }
+
+    impl NotificationsState {
+        /// Keeps `notice` and returns its id, the count so far.
+        fn record(&self, notice: ReceivedNotice) -> u32 {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(notice);
+            self.changed.notify_all();
+            u32::try_from(calls.len()).unwrap()
+        }
     }
 
     struct NotificationsService {
@@ -81,7 +102,7 @@ mod tests {
             clippy::too_many_arguments,
             reason = "org.freedesktop.Notifications.Notify takes eight positional arguments"
         )]
-        fn notify(
+        async fn notify(
             &self,
             app_name: String,
             replaces_id: u32,
@@ -92,14 +113,8 @@ mod tests {
             hints: HashMap<String, OwnedVariant>,
             expire_timeout: i32,
         ) -> fdo::Result<u32> {
-            let mut calls = self
-                .state
-                .calls
-                .lock()
-                .map_err(|error| fdo::Error::Failed(error.to_string()))?;
-            let id = u32::try_from(calls.len().saturating_add(1)).unwrap_or(u32::MAX);
             let hints_empty = hints.into_iter().next().is_none();
-            calls.push(ReceivedNotice {
+            let id = self.state.record(ReceivedNotice {
                 app_name,
                 replaces_id,
                 app_icon,
@@ -109,11 +124,11 @@ mod tests {
                 hints_empty,
                 expire_timeout,
             });
-            self.state.changed.notify_all();
-            if self.state.fail {
-                return Err(fdo::Error::Failed("notifier refused".to_owned()));
+            match self.state.reply {
+                Reply::Shown => Ok(id),
+                Reply::Refused => Err(fdo::Error::Failed("notifier refused".to_owned())),
+                Reply::Never => pending().await,
             }
-            Ok(id)
         }
     }
 
@@ -124,11 +139,11 @@ mod tests {
     }
 
     impl FakeNotifications {
-        fn start(bus_address: &str, fail: bool) -> Self {
+        fn start(bus_address: &str, reply: Reply) -> Self {
             let state = Arc::new(NotificationsState {
                 calls: Mutex::new(Vec::new()),
                 changed: Condvar::new(),
-                fail,
+                reply,
             });
             let (ready_tx, ready_rx) = std::sync::mpsc::channel();
             let (stop_tx, stop_rx) = oneshot::channel();
@@ -398,7 +413,7 @@ mod tests {
     #[test]
     fn a_missing_omarchy_falls_back_to_freedesktop_notifications() {
         let (mut rig, device) = Rig::with_linked_pods();
-        let notifications = FakeNotifications::start(rig.session_bus(), false);
+        let notifications = FakeNotifications::start(rig.session_bus(), Reply::Shown);
         rig.omarchy().become_(Mood::Absent);
         rig.disconnect();
         let calls = notifications.wait_calls(1);
@@ -426,7 +441,7 @@ mod tests {
     #[test]
     fn a_failing_freedesktop_notifier_logs_once() {
         let (mut rig, device) = Rig::with_linked_pods();
-        let notifications = FakeNotifications::start(rig.session_bus(), true);
+        let notifications = FakeNotifications::start(rig.session_bus(), Reply::Refused);
         rig.omarchy().become_(Mood::Absent);
         rig.disconnect();
         rig.wait_logged(DBUS_FAILED);
@@ -439,9 +454,44 @@ mod tests {
     }
 
     #[test]
+    fn a_freedesktop_notifier_that_never_replies_is_logged_as_timed_out() {
+        let (mut rig, _device) = Rig::with_linked_pods();
+        let notifications = FakeNotifications::start(rig.session_bus(), Reply::Never);
+        rig.omarchy().become_(Mood::Absent);
+        rig.disconnect();
+        notifications.wait_calls(1);
+        rig.wait_logged(DBUS_HUNG);
+        assert_eq!(notifier_lines(&mut rig), [DBUS_HUNG]);
+        rig.finish();
+    }
+
+    #[test]
+    fn a_session_bus_that_never_answers_is_logged_as_not_ready() {
+        let mut rig = Rig::new();
+        let socket = rig.session().dir.path().join("mute.sock");
+        // Takes the daemon's connection and never answers it.
+        let _mute = UnixListener::bind(&socket).unwrap();
+        rig.prepare(move |command| {
+            command.env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={}", socket.display()),
+            );
+        });
+        let device = rig.add_pods(Profile::default());
+        rig.start();
+        rig.link_up(&device);
+        rig.wait_filled();
+        rig.omarchy().become_(Mood::Absent);
+        rig.disconnect();
+        rig.wait_logged(BUS_NOT_READY);
+        assert_eq!(notifier_lines(&mut rig), [BUS_NOT_READY]);
+        rig.finish();
+    }
+
+    #[test]
     fn a_present_omarchy_is_preferred_over_freedesktop_notifications() {
         let (mut rig, _device) = Rig::with_linked_pods();
-        let notifications = FakeNotifications::start(rig.session_bus(), false);
+        let notifications = FakeNotifications::start(rig.session_bus(), Reply::Shown);
         rig.disconnect();
         let calls = rig.omarchy().wait_calls(1, HANG_LIMIT);
         assert_eq!(calls, [DISCONNECT_NOTICE]);
