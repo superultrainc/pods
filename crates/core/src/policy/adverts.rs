@@ -54,6 +54,8 @@ struct WornDrop {
     since: Duration,
     /// A post-drop advert confirmed worn and disconnected, so the clock can retry if bytes stay unchanged.
     confirmed: bool,
+    /// BlueZ has the device again, so the link machine's own ladder runs instead of the clock.
+    suspended: bool,
 }
 
 /// The monitor is wanted while keys are held and the link is not up.
@@ -69,6 +71,8 @@ pub(super) struct Adverts {
     worn_drop: Option<WornDrop>,
     /// Dials spent from `WORN_DROP_BACKOFF_MS`, kept over a cancelled recovery until `Up` or both buds are out.
     worn_drop_attempts: usize,
+    /// The device a held advert showed worn and disconnected, so a late reason starts its recovery confirmed.
+    pending_worn_confirm: Option<BdAddr>,
     /// The case percent the last advert decrypted, until the driver takes it.
     case_reading: Option<Charge>,
     /// Why the last wear edge dialed nothing, until the policy logs it.
@@ -119,13 +123,22 @@ impl Adverts {
         let edge = self.was_worn.replace(worn) == Some(false) && worn;
         self.clear_hold(worn, in_case, now);
         if !worn {
-            self.worn_drop = None;
+            self.cancel_recovery();
             self.worn_drop_attempts = 0;
         } else if connection != ConnectionState::Disconnected {
-            self.worn_drop = None;
-        } else if !self.manual_hold
-            && let Some(drop) = &mut self.worn_drop
+            match &mut self.worn_drop {
+                // It may be this host's own connection; a real drop changes the bytes, so a new advert confirms it.
+                Some(drop) if drop.suspended => {
+                    drop.confirmed = false;
+                    self.pending_worn_confirm = None;
+                }
+                Some(_) | None => self.cancel_recovery(),
+            }
+        } else if self.manual_hold {
+            self.pending_worn_confirm = Some(device);
+        } else if let Some(drop) = &mut self.worn_drop
             && drop.device == device
+            && !drop.suspended
         {
             drop.confirmed = true;
         }
@@ -169,6 +182,7 @@ impl Adverts {
         match &mut self.worn_drop {
             Some(drop)
                 if drop.device == device
+                    && !drop.suspended
                     && now.saturating_sub(drop.since) >= Duration::from_millis(wait_ms) =>
             {
                 drop.since = now;
@@ -183,14 +197,16 @@ impl Adverts {
         if self.link_up || self.manual_hold {
             return None;
         }
-        let drop = self.worn_drop.filter(|drop| drop.confirmed)?;
+        let drop = self
+            .worn_drop
+            .filter(|drop| drop.confirmed && !drop.suspended)?;
         let &wait_ms = WORN_DROP_BACKOFF_MS.get(self.worn_drop_attempts)?;
         Some(drop.since.saturating_add(Duration::from_millis(wait_ms)))
     }
 
     /// Clock-driven worn-drop retry when bytes stayed unchanged after a confirmed worn, disconnected advert.
     pub(super) fn due(&mut self, state: &State, now: Duration) -> Option<BdAddr> {
-        if self.link_up || self.manual_hold {
+        if self.link_up || self.manual_hold || self.worn_drop.is_some_and(|drop| drop.suspended) {
             return None;
         }
         if state.connected || state.advert_intake != AdvertIntake::Listening {
@@ -208,29 +224,82 @@ impl Adverts {
     }
 
     pub(super) fn worn_drop(&mut self, device: BdAddr, now: Duration) {
+        let confirmed = self.pending_worn_confirm == Some(device);
         self.manual_hold = false;
         self.interrupt_wear_observation();
         self.worn_drop = Some(WornDrop {
             device,
             since: now,
-            confirmed: false,
+            confirmed,
+            suspended: false,
         });
     }
 
     pub(super) fn manual_disconnect(&mut self) {
-        self.manual_hold = true;
         self.worn_drop = None;
-        self.interrupt_wear_observation();
+        self.hold_for_disconnect();
+    }
+
+    /// Holds until a late reason arrives, with the suspended recovery that reason may resume kept as it is.
+    pub(super) fn hold_for_disconnect(&mut self) {
+        self.manual_hold = true;
+        self.was_worn = None;
+        self.out_since = None;
+        self.pending_worn_confirm = None;
+    }
+
+    /// BlueZ connected `device`: its own recovery waits for the next drop, and another device's ends.
+    pub(super) fn suspend_recovery(&mut self, device: BdAddr) {
+        self.pending_worn_confirm = None;
+        self.worn_drop = self
+            .worn_drop
+            .filter(|drop| drop.device == device)
+            .map(|drop| WornDrop {
+                suspended: true,
+                ..drop
+            });
+    }
+
+    pub(super) fn has_suspended_recovery(&self, device: BdAddr) -> bool {
+        self.worn_drop
+            .is_some_and(|drop| drop.device == device && drop.suspended)
+    }
+
+    /// Ends the hold and starts the wait of the next attempt over; only a late reason promotes a held advert.
+    pub(super) fn resume_recovery(
+        &mut self,
+        device: BdAddr,
+        now: Duration,
+        from_late_reason: bool,
+    ) {
+        if let Some(drop) = &mut self.worn_drop
+            && drop.device == device
+            && drop.suspended
+        {
+            if from_late_reason {
+                drop.confirmed |= self.pending_worn_confirm == Some(device);
+            }
+            drop.suspended = false;
+            drop.since = now;
+            self.manual_hold = false;
+            self.was_worn = None;
+            self.out_since = None;
+            self.pending_worn_confirm = None;
+        }
     }
 
     pub(super) fn cancel_recovery(&mut self) {
         self.worn_drop = None;
+        self.pending_worn_confirm = None;
     }
 
     pub(super) fn cancel_recovery_for(&mut self, device: BdAddr) {
         if self.worn_drop.is_some_and(|drop| drop.device == device) {
             self.worn_drop = None;
             self.worn_drop_attempts = 0;
+        }
+        if self.pending_worn_confirm == Some(device) {
+            self.pending_worn_confirm = None;
         }
     }
 
@@ -241,6 +310,7 @@ impl Adverts {
     pub(super) fn interrupt_wear_observation(&mut self) {
         self.was_worn = None;
         self.out_since = None;
+        self.pending_worn_confirm = None;
         if let Some(drop) = &mut self.worn_drop {
             drop.confirmed = false;
         }

@@ -146,6 +146,23 @@ impl Policy {
         self.adverts.manual_disconnect();
     }
 
+    pub fn hold_for_disconnect(&mut self) {
+        self.adverts.hold_for_disconnect();
+    }
+
+    pub fn suspend_recovery(&mut self, device: BdAddr) {
+        self.adverts.suspend_recovery(device);
+    }
+
+    #[must_use]
+    pub fn has_suspended_recovery(&self, device: BdAddr) -> bool {
+        self.adverts.has_suspended_recovery(device)
+    }
+
+    pub fn resume_recovery(&mut self, device: BdAddr, now: Duration, from_late_reason: bool) {
+        self.adverts.resume_recovery(device, now, from_late_reason);
+    }
+
     pub fn cancel_recovery(&mut self) {
         self.adverts.cancel_recovery();
     }
