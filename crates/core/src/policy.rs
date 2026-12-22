@@ -137,6 +137,11 @@ impl Policy {
         self.adverts.worn_drop(device, now);
     }
 
+    #[must_use]
+    pub fn worn_drop_due(&mut self, state: &State, now: Duration) -> Option<BdAddr> {
+        self.adverts.due(state, now)
+    }
+
     pub fn manual_disconnect(&mut self) {
         self.adverts.manual_disconnect();
     }
@@ -255,7 +260,11 @@ impl Policy {
                     .take_skipped()
                     .map(|reason| Effect::Log(format!("{WORN_NO_CONNECT_LINE}: {reason}"))),
             ),
-            Fact::Monitor(_) | Fact::Mic(_) | Fact::Dictation(_) | Fact::Exit => Vec::new(),
+            Fact::Exit => {
+                self.adverts.cancel_recovery();
+                Vec::new()
+            }
+            Fact::Monitor(_) | Fact::Mic(_) | Fact::Dictation(_) => Vec::new(),
         };
         effects.extend(monitor);
         effects.extend(ducking);
@@ -347,6 +356,7 @@ impl Policy {
             .chain(self.edge.deadline())
             .chain(self.ducking.deadline())
             .chain(self.card.deadline())
+            .chain(self.adverts.deadline())
             .min()
     }
 

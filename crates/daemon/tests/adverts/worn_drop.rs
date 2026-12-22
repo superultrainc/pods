@@ -194,3 +194,33 @@ fn a_refused_disconnect_after_a_worn_drop_stops_the_reconnect() {
     );
     rig.finish();
 }
+
+#[test]
+fn a_worn_remote_drop_reconnects_when_advert_bytes_never_change() {
+    let (rig, device) = linked_worn();
+    rig.bluez().emit_disconnected(
+        &device.path,
+        REASON_REMOTE,
+        "Connection terminated by remote host",
+    );
+    rig.bluez()
+        .set(&device.path, "Connected", OwnedVariant::from(false));
+    wait_intake(&rig, "listening");
+
+    let steady = ours(worn_header(0x00, 0x07), PAYLOAD);
+    let _advertiser = rig.bluez().advertise(&steady.address, &steady.data);
+    rig.wait_status("initial worn advert during backoff", |status| {
+        status["right"]["in_ear"] == true
+    });
+    assert!(connect_calls(&rig).is_empty(), "dialed before backoff");
+
+    // Identical bytes repeated with no change; the clock must wake and dial once the backoff elapses.
+    let calls = wait_for("BlueZ Connect from clock with unchanged advert", || {
+        let calls = connect_calls(&rig);
+        (!calls.is_empty()).then_some(calls)
+    });
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].object, device.path.0);
+    rig.wait_filled();
+    rig.finish();
+}

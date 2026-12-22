@@ -52,6 +52,8 @@ impl MonitorFact {
 struct WornDrop {
     device: BdAddr,
     since: Duration,
+    /// A post-drop advert confirmed worn and disconnected, so the clock can retry if bytes stay unchanged.
+    confirmed: bool,
 }
 
 /// The monitor is wanted while keys are held and the link is not up.
@@ -121,6 +123,11 @@ impl Adverts {
             self.worn_drop_attempts = 0;
         } else if connection != ConnectionState::Disconnected {
             self.worn_drop = None;
+        } else if !self.manual_hold
+            && let Some(drop) = &mut self.worn_drop
+            && drop.device == device
+        {
+            drop.confirmed = true;
         }
         let recover = self.worn_drop_due(device, now);
         let cooled = self.last_connect.is_none_or(|last| {
@@ -171,16 +178,53 @@ impl Adverts {
         }
     }
 
+    /// Next worn-drop retry deadline once a post-drop advert confirmed worn and disconnected.
+    pub(super) fn deadline(&self) -> Option<Duration> {
+        if self.link_up || self.manual_hold {
+            return None;
+        }
+        let drop = self.worn_drop.filter(|drop| drop.confirmed)?;
+        let &wait_ms = WORN_DROP_BACKOFF_MS.get(self.worn_drop_attempts)?;
+        Some(drop.since.saturating_add(Duration::from_millis(wait_ms)))
+    }
+
+    /// Clock-driven worn-drop retry when bytes stayed unchanged after a confirmed worn, disconnected advert.
+    pub(super) fn due(&mut self, state: &State, now: Duration) -> Option<BdAddr> {
+        if self.link_up || self.manual_hold {
+            return None;
+        }
+        if state.connected || state.advert_intake != AdvertIntake::Listening {
+            if let Some(drop) = &mut self.worn_drop {
+                drop.confirmed = false;
+            }
+            return None;
+        }
+        let device = self.keys.as_ref()?.device?;
+        let drop = self.worn_drop.filter(|drop| drop.confirmed)?;
+        if drop.device != device {
+            return None;
+        }
+        self.worn_drop_due(device, now).then_some(device)
+    }
+
     pub(super) fn worn_drop(&mut self, device: BdAddr, now: Duration) {
         self.manual_hold = false;
         self.interrupt_wear_observation();
-        self.worn_drop = Some(WornDrop { device, since: now });
+        self.worn_drop = Some(WornDrop {
+            device,
+            since: now,
+            confirmed: false,
+        });
     }
 
     pub(super) fn manual_disconnect(&mut self) {
         self.manual_hold = true;
         self.worn_drop = None;
         self.interrupt_wear_observation();
+    }
+
+    pub(super) fn cancel_recovery(&mut self) {
+        self.worn_drop = None;
     }
 
     pub(super) const fn manual_disconnect_held(&self) -> bool {
@@ -190,6 +234,9 @@ impl Adverts {
     pub(super) fn interrupt_wear_observation(&mut self) {
         self.was_worn = None;
         self.out_since = None;
+        if let Some(drop) = &mut self.worn_drop {
+            drop.confirmed = false;
+        }
     }
 
     fn clear_hold(&mut self, worn: bool, in_case: bool, now: Duration) {

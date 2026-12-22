@@ -505,6 +505,12 @@ impl Driver {
         {
             self.policy.manual_disconnect();
         }
+        let worn_call = if event == Event::Tick && self.exit.is_none() {
+            let connect = self.policy.worn_drop_due(&next, now);
+            self.worn_connect(&mut next, connect)
+        } else {
+            None
+        };
         let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, event == Event::Tick);
@@ -512,10 +518,24 @@ impl Driver {
         for action in actions {
             self.execute(action);
         }
+        if let Some((device, call)) = worn_call {
+            self.policy.connect_attempted(now);
+            self.call(device, call, true, false);
+        }
         if let Some((device, call)) = audio_ask {
             self.call(device, call, false, true);
         }
         self.route_effects(effects);
+    }
+
+    fn worn_connect(&self, next: &mut State, connect: Option<BdAddr>) -> Option<(BdAddr, Call)> {
+        let worn_call = connect.and_then(|device| self.machine.connect_when_worn(next, device));
+        if connect.is_some() && worn_call.is_none() {
+            log(&format!(
+                "{WORN_NO_CONNECT_LINE}: the link is busy or BlueZ does not know the device"
+            ));
+        }
+        worn_call
     }
 
     /// A fact from outside the link machine: the server reading and the policy fold it in, then the policy steps on that state.
@@ -531,13 +551,7 @@ impl Driver {
             None
         };
         let connect = connect.filter(|_| self.exit.is_none());
-        let worn_call =
-            connect.and_then(|device| self.machine.connect_when_worn(&mut next, device));
-        if connect.is_some() && worn_call.is_none() {
-            log(&format!(
-                "{WORN_NO_CONNECT_LINE}: the link is busy or BlueZ does not know the device"
-            ));
-        }
+        let worn_call = self.worn_connect(&mut next, connect);
         let mut effects = self.policy.step(&next, fact, now);
         if next != last {
             effects.extend(self.policy.step(&next, Fact::Changed, now));

@@ -107,3 +107,61 @@ fn another_host_or_a_manual_disconnect_cancels_the_recovery() {
     policy.manual_disconnect();
     assert!(!dials(&mut policy, &mut state, DISCONNECTED, FIRST_WAIT_MS));
 }
+
+#[test]
+fn unchanged_adverts_drive_recovery_from_the_clock_until_spent_or_interrupted() {
+    let (mut policy, mut state) = listening();
+    drop_at(&mut policy, 0);
+    // No post-drop advert yet: the clock does not dial absent pods.
+    assert_eq!(policy.deadline(), None);
+    assert_eq!(
+        policy.worn_drop_due(&state, Duration::from_millis(FIRST_WAIT_MS)),
+        None
+    );
+
+    // One early worn, disconnected advert confirms the state; no further adverts follow.
+    assert!(!dials(&mut policy, &mut state, DISCONNECTED, 500));
+    // `Signal::Lost` clears `state.ear` at the end of grace; the confirmed advert still drives the clock.
+    state.reset_device();
+    let mut now = 0u64;
+    for wait in WORN_DROP_BACKOFF_MS {
+        now = now.saturating_add(wait);
+        assert_eq!(policy.deadline(), Some(Duration::from_millis(now)));
+        assert_eq!(
+            policy.worn_drop_due(&state, Duration::from_millis(now.saturating_sub(1))),
+            None
+        );
+        assert_eq!(
+            policy.worn_drop_due(&state, Duration::from_millis(now)),
+            Some(device())
+        );
+        policy.connect_attempted(Duration::from_millis(now));
+    }
+    assert_eq!(policy.deadline(), None);
+    assert_eq!(
+        policy.worn_drop_due(
+            &state,
+            Duration::from_millis(now.saturating_add(LAST_WAIT_MS))
+        ),
+        None
+    );
+
+    // A monitor interruption clears clock confirmation until a fresh advert arrives.
+    let (mut policy, mut state) = listening();
+    drop_at(&mut policy, 0);
+    assert!(!dials(&mut policy, &mut state, DISCONNECTED, 500));
+    assert_eq!(
+        policy.deadline(),
+        Some(Duration::from_millis(FIRST_WAIT_MS))
+    );
+    drop(policy.step(
+        &state,
+        Fact::Monitor(super::super::MonitorFact::Interrupted),
+        Duration::from_millis(1_000),
+    ));
+    assert_eq!(policy.deadline(), None);
+    assert_eq!(
+        policy.worn_drop_due(&state, Duration::from_millis(FIRST_WAIT_MS)),
+        None
+    );
+}
