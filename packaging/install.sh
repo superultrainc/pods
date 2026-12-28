@@ -514,7 +514,6 @@ bin_on_path=0
 if [[ :${PATH:-}: == *":$bin_dir:"* || :${PATH:-}: == *":$bin_dir/:"* ]]; then
     bin_on_path=1
 fi
-fish_path_file="$config_home/fish/conf.d/pods.fish"
 if [[ -z ${INVOCATION_ID:-} ]]; then
     new_rc=
     if ((!bin_on_path)); then
@@ -545,7 +544,7 @@ if [[ -z ${INVOCATION_ID:-} ]]; then
             printf 'pods: could not update %s\n' "$rc" >&2
     done
     if command -v fish >/dev/null || [[ -d $config_home/fish ]]; then
-        write_path_file "$fish_path_file" "$path_fish" ||
+        write_path_file "$config_home/fish/conf.d/pods.fish" "$path_fish" ||
             printf 'pods: could not write fish PATH file\n' >&2
     fi
 fi
@@ -559,16 +558,7 @@ elif ! monitor=$(busctl --system --timeout=2 --auto-start=no call org.bluez /org
     [[ $monitor != *or_patterns* ]]; then
     printf 'BlueZ experimental monitoring is off. Enable it for case, lid and ear state while AirPods are away.\n'
 fi
-shell_has_path_line() {
-    [[ -f $1 ]] && grep -Fqx -- "$2" "$1" 2>/dev/null
-}
-
-if ((bin_on_path)) || shell_has_path_line "$HOME/.bashrc" "$path_export" ||
-    shell_has_path_line "$HOME/.zshrc" "$path_export" || shell_has_path_line "$fish_path_file" "$path_fish"; then
-    printf 'Installed Pods %s. Reopen your shell for the PATH update.\n' "$version"
-else
-    printf 'Installed Pods %s. Add ~/.local/bin to your PATH.\n' "$version"
-fi
+printf 'Installed Pods %s. Reopen your shell for the PATH update. If it does not find pods, add ~/.local/bin to your PATH.\n' "$version"
 if command -v omarchy >/dev/null; then
     printf 'This copy does not update itself. Once Omarchy lists the pods package, run omarchy pkg add pods or rerun the unpinned web installer. The package stays current with omarchy update.\n'
 fi

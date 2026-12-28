@@ -145,10 +145,12 @@ printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
 
     shell_home zsh-uses-other-directory
     mkdir -- "$shell_home_path/zsh"
+    # This zsh never reads the ~/.bashrc that gets the block, so the closing text must name the folder.
+    printf 'export KEEP=1\n' > "$shell_home_path/.bashrc"
     "${shell_env[@]}" SHELL=/usr/bin/zsh ZDOTDIR="$shell_home_path/zsh" "$install" --binary "$fixture/pods-good" > result.log 2>&1
-    check_no_shell_files
-    [[ ! -e $shell_home_path/zsh/.zshrc ]]
-    grep -Fq 'Add ~/.local/bin to your PATH' result.log
+    grep -Fqx -- "$marker" "$shell_home_path/.bashrc"
+    [[ ! -e $shell_home_path/.zshrc && ! -e $shell_home_path/zsh/.zshrc && ! -e $shell_config/fish ]]
+    grep -Fqx "Installed Pods $version. Reopen your shell for the PATH update. If it does not find pods, add ~/.local/bin to your PATH." result.log
 
     for fish_source in binary directory; do
         shell_home "fish-$fish_source"
@@ -160,14 +162,12 @@ printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
         fi
         "${shell_env[@]}" SHELL=/usr/bin/fish PATH="$fish_path" "$install" --binary "$fixture/pods-good" > result.log 2>&1
         grep -Fqx -- "$marker" "$shell_config/fish/conf.d/pods.fish"
-        grep -Fq 'Reopen your shell for the PATH update' result.log
         [[ ! -e $shell_home_path/.bashrc && ! -e $shell_home_path/.zshrc ]]
     done
 
     shell_home unset-shell
     "${shell_env[@]}" "$install" --binary "$fixture/pods-good" > result.log 2>&1
     check_no_shell_files
-    grep -Fq 'Add ~/.local/bin to your PATH' result.log
 
     # Seed the files v1.0.12 wrote regardless of the login shell.
     mkdir -p -- "$shell_config/fish/conf.d"
