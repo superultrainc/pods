@@ -149,7 +149,7 @@ printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
     "${shell_env[@]}" SHELL=/usr/bin/zsh ZDOTDIR="$shell_home_path/zsh" "$install" --binary "$fixture/pods-good" > result.log 2>&1
     grep -Fqx -- "$marker" "$shell_home_path/.bashrc"
     [[ ! -e $shell_home_path/.zshrc && ! -e $shell_home_path/zsh/.zshrc && ! -e $shell_config/fish ]]
-    grep -Fqx "Installed Pods $version. Reopen your shell for the PATH update. If it does not find pods, add ~/.local/bin to your PATH." result.log
+    grep -Fqx "Installed Pods $version. Reopen your shell. If it does not find pods, add ~/.local/bin to your PATH." result.log
 
     for fish_source in binary directory; do
         shell_home "fish-$fish_source"

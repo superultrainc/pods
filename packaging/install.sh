@@ -552,7 +552,7 @@ elif ! monitor=$(busctl --system --timeout=2 --auto-start=no call org.bluez /org
     [[ $monitor != *or_patterns* ]]; then
     printf 'BlueZ experimental monitoring is off. Enable it for case, lid and ear state while AirPods are away.\n'
 fi
-printf 'Installed Pods %s. Reopen your shell for the PATH update. If it does not find pods, add ~/.local/bin to your PATH.\n' "$version"
+printf 'Installed Pods %s. Reopen your shell. If it does not find pods, add ~/.local/bin to your PATH.\n' "$version"
 if command -v omarchy >/dev/null; then
     printf 'This copy does not update itself. Once Omarchy lists the pods package, run omarchy pkg add pods or rerun the unpinned web installer. The package stays current with omarchy update.\n'
 fi
