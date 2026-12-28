@@ -61,6 +61,13 @@ fn a_report_that_changes_nothing_wakes_only_the_first_thread() {
         .wait_heard(&request, 1, HANG_LIMIT)
         .unwrap()
         .len();
+    let state_file = rig.session().state_file();
+    let case_file = rig.session().case_file();
+    // The socket can show the link before the blocking pool writes its startup snapshots.
+    wait_for("the linked status and first case reading on disk", || {
+        let written = fs::read_to_string(&state_file).ok()?;
+        (case_file.is_file() && written == rig.session().status()).then_some(())
+    });
     let pid = rig.daemon().pid();
     // Linux gives a process's first thread the process's own id.
     let first = pid.as_raw_nonzero().to_string();
