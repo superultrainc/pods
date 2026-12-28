@@ -384,7 +384,10 @@ mod tests {
 
     #[test]
     fn dictation_records_doap_after_stopping_the_lingering_uplink() {
-        use super::support::recording::dictation_marks;
+        retry_rig_miss(lingering_uplink_dictation);
+    }
+
+    fn lingering_uplink_dictation() -> Option<CaptureError> {
         use super::support::uplink::{assert_hold, starts, stops, wait_restore};
 
         let mut fixture = Fixture::new();
@@ -402,8 +405,9 @@ mod tests {
         fixture
             .rig
             .wait_logged("mic: recorders (dictation 1, other 0)");
-        let recorder = fixture.capture();
-        let doap = fixture.device.pods.doap();
+        let recorder = fixture.judged_capture();
+        let pods = &fixture.device.pods;
+        let doap = pods.doap();
         wait_for("the uplink STOP or an out-of-order DoAP START", || {
             (!stops(&fixture.device).is_empty() || doap.starts() > 0).then_some(())
         });
@@ -424,14 +428,30 @@ mod tests {
         mic.release_stop();
         let (suspended, resumed) = wait_restore(&fixture.audio, &fixture.device);
         assert_hold(suspended, resumed);
-        status(&fixture.rig, "streaming");
-        wait_for_recorded_span(&recorder, MARK_LENGTH.saturating_add(MAX_TAIL));
-        let samples = recorder.finish();
+        // The first live single releases the staged opening, which includes the mark.
+        fixture
+            .rig
+            .wait_status("streaming after the DoAP opening", |state| {
+                state["mic_dictation"] == "streaming"
+                    && doap.live_single_queued()
+                    && pods.wait_sent(Duration::ZERO).is_ok()
+            });
+        recorder.wait_more(MARK_LENGTH.saturating_add(MAX_TAIL));
+        let stopped = recorder.stop();
         fixture.stopped(1);
-        assert!(!dictation_marks(&samples).is_empty(), "missing DoAP audio");
         assert_eq!(doap.starts(), 1);
         assert_eq!(starts(&fixture.device).len(), 1);
+        let counts = counts_after_leaving(&fixture.rig);
+        let log = fixture.rig.daemon().log();
+        let both_missed = stopped.both_missed_mark();
+        let error = stopped.judge(&[MARK_LENGTH], counts, &log).err();
         fixture.finish();
+        match error {
+            Some(CaptureError::RigMiss(detail)) if both_missed => Some(CaptureError::DaemonFault(
+                format!("both recorders missed the opening mark: {detail}"),
+            )),
+            other => other,
+        }
     }
 
     #[test]

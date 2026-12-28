@@ -223,6 +223,13 @@ impl Doap {
         self.shared.doap(|doap| doap.run.is_some())
     }
 
+    /// Whether the current stream queued a single-frame notification after its opening.
+    #[must_use]
+    pub fn live_single_queued(&self) -> bool {
+        self.shared
+            .doap(|doap| doap.run.as_ref().is_some_and(|run| run.live_single_queued))
+    }
+
     /// Whether a START heard while starts are held still waits for `release_start`.
     #[must_use]
     pub fn start_held(&self) -> bool {
@@ -302,6 +309,7 @@ struct Run {
     line: usize,
     /// Whether the score and the burst have gone out.
     announced: bool,
+    live_single_queued: bool,
     /// The counter of the next audio notification.
     packet: u8,
     /// The place of the next frame to send.
@@ -495,7 +503,10 @@ impl Machine {
             for frames in fresh.chunks_exact(per_notification) {
                 self.stall = None;
                 run.next = run.next.saturating_add(self.live_per_notification);
-                due.extend(self.audio(&handles, &mut run, frames, now));
+                if let Some(notification) = self.audio(&handles, &mut run, frames, now) {
+                    run.live_single_queued |= frames.len() == 1;
+                    due.push(notification);
+                }
             }
         }
         self.run = Some(run);
@@ -546,6 +557,7 @@ impl Machine {
         self.run = Some(Run {
             line,
             announced: false,
+            live_single_queued: false,
             packet: 0,
             next: self.mic.as_ref().map_or(0, |mic| mic.heard),
             last: None,
