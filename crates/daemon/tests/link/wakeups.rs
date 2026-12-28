@@ -67,7 +67,7 @@ fn a_report_that_changes_nothing_wakes_only_the_first_thread() {
     let mut rig = Rig::new();
     keep_off(rig.session());
     let device = rig.add_pods(Profile::default());
-    // A GNOME Shell reply can defer icon lookup beyond the settle window.
+    // `1` keeps the tray on without asking GNOME Shell, whose late reply would start the icon lookup after the daemon settled.
     rig.prepare(|command| {
         command.env("PODS_TRAY", "1");
     });
