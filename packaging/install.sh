@@ -509,21 +509,15 @@ done
 
 write_path_file "$config_home/environment.d/60-pods-path.conf" "$path_env" ||
     printf 'pods: could not write environment.d PATH file\n' >&2
-# Sample input: /usr/bin:/home/user/.local/bin:/bin.
-bin_on_path=0
-if [[ :${PATH:-}: == *":$bin_dir:"* || :${PATH:-}: == *":$bin_dir/:"* ]]; then
-    bin_on_path=1
-fi
 if [[ -z ${INVOCATION_ID:-} ]]; then
+    # Only the login shell's rc is created, even with the folder on PATH, as the next terminal may lack it.
     new_rc=
-    if ((!bin_on_path)); then
-        # Sample input: SHELL=/usr/bin/zsh and ZDOTDIR unset.
-        login_shell=${SHELL:-}
-        case ${login_shell##*/} in
-            bash) new_rc="$HOME/.bashrc" ;;
-            zsh) if [[ ${ZDOTDIR-$HOME} == "$HOME" ]]; then new_rc="$HOME/.zshrc"; fi ;;
-        esac
-    fi
+    # Sample input: SHELL=/usr/bin/zsh and ZDOTDIR unset.
+    login_shell=${SHELL:-}
+    case ${login_shell##*/} in
+        bash) new_rc="$HOME/.bashrc" ;;
+        zsh) if [[ ${ZDOTDIR-$HOME} == "$HOME" ]]; then new_rc="$HOME/.zshrc"; fi ;;
+    esac
     for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
         if [[ -e $rc && ! -f $rc ]]; then
             printf 'pods: could not update %s\n' "$rc" >&2

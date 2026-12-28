@@ -126,17 +126,16 @@ printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
     [[ ! -e $shell_home_path/zsh/.zshrc ]]
     [[ $(PATH="$shell_path:$shell_home_path/.local/bin" command -v pods) == "$shell_home_path/.local/bin/pods" ]]
 
-    shell_home bash-on-path
-    "${shell_env[@]}" SHELL=/bin/bash PATH="$shell_path:$shell_home_path/.local/bin" \
-        "$install" --binary "$fixture/pods-good" > result.log 2>&1
-    check_no_shell_files
-
-    shell_home bash
-    "${shell_env[@]}" SHELL=/bin/bash PATH="$shell_path:$shell_home_path/.local/bin-other" \
-        "$install" --binary "$fixture/pods-good" > result.log 2>&1
-    grep -Fqx -- "$marker" "$shell_home_path/.bashrc"
-    [[ ! -e $shell_home_path/.zshrc && ! -e $shell_config/fish ]]
-    [[ $("${shell_env[@]}" BASH_ENV="$shell_home_path/.bashrc" bash -c 'command -v pods') == "$shell_home_path/.local/bin/pods" ]]
+    for bash_case in bash bash-on-path; do
+        shell_home "$bash_case"
+        install_path=$shell_path
+        # The folder is on the installer's PATH alone, so the next shell below still needs the block.
+        if [[ $bash_case == bash-on-path ]]; then install_path+=:$shell_home_path/.local/bin; fi
+        "${shell_env[@]}" SHELL=/bin/bash PATH="$install_path" "$install" --binary "$fixture/pods-good" > result.log 2>&1
+        grep -Fqx -- "$marker" "$shell_home_path/.bashrc"
+        [[ ! -e $shell_home_path/.zshrc && ! -e $shell_config/fish ]]
+        [[ $("${shell_env[@]}" BASH_ENV="$shell_home_path/.bashrc" bash -c 'command -v pods') == "$shell_home_path/.local/bin/pods" ]]
+    done
 
     shell_home zsh-uses-home
     "${shell_env[@]}" SHELL=/usr/bin/zsh ZDOTDIR="$shell_home_path" "$install" --binary "$fixture/pods-good" > result.log 2>&1
