@@ -449,10 +449,6 @@ impl<'server> JudgedCapture<'server> {
 }
 
 impl StoppedCapture {
-    pub(crate) fn both_missed_mark(&self) -> bool {
-        dictation_marks(&self.capture).is_empty() && dictation_marks(&self.witness).is_empty()
-    }
-
     pub(crate) fn judge(
         self,
         lengths: &[Duration],

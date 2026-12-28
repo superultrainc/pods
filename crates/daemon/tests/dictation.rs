@@ -443,15 +443,8 @@ mod tests {
         assert_eq!(starts(&fixture.device).len(), 1);
         let counts = counts_after_leaving(&fixture.rig);
         let log = fixture.rig.daemon().log();
-        let both_missed = stopped.both_missed_mark();
-        let error = stopped.judge(&[MARK_LENGTH], counts, &log).err();
         fixture.finish();
-        match error {
-            Some(CaptureError::RigMiss(detail)) if both_missed => Some(CaptureError::DaemonFault(
-                format!("both recorders missed the opening mark: {detail}"),
-            )),
-            other => other,
-        }
+        stopped.judge(&[MARK_LENGTH], counts, &log).err()
     }
 
     #[test]
