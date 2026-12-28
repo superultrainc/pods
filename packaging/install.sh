@@ -516,7 +516,7 @@ if [[ -z ${INVOCATION_ID:-} ]]; then
     login_shell=${SHELL:-}
     case ${login_shell##*/} in
         bash) new_rc="$HOME/.bashrc" ;;
-        zsh) if [[ ${ZDOTDIR-$HOME} == "$HOME" ]]; then new_rc="$HOME/.zshrc"; fi ;;
+        zsh) if [[ ${ZDOTDIR-$HOME} -ef $HOME ]]; then new_rc="$HOME/.zshrc"; fi ;;
     esac
     for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
         if [[ -e $rc && ! -f $rc ]]; then

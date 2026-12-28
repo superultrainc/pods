@@ -82,14 +82,14 @@ cmp -- "$root/packaging/plugin/README.md" "$plugin/superwhisper.pods/README.md"
 
 printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
 (
-    # The no-fish cases must work even if the host has fish installed.
+    # Keep the host's fish and pods out of the fixture PATH.
     mkdir -- "$fixture/shell-tools" "$fixture/fish-tools"
     IFS=: read -ra shell_tool_dirs <<< "$PATH"
     for dir in "${shell_tool_dirs[@]}"; do
         [[ $dir == /?* ]] || continue
         for program in "$dir"/*; do
             program_name=${program##*/}
-            if [[ $program_name != fish && -f $program && -x $program && ! -e $fixture/shell-tools/$program_name ]]; then
+            if [[ $program_name != fish && $program_name != pods && -f $program && -x $program && ! -e $fixture/shell-tools/$program_name ]]; then
                 ln -s -- "$program" "$fixture/shell-tools/$program_name"
             fi
         done
@@ -101,7 +101,7 @@ printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
     shell_home() {
         shell_home_path="$fixture/shell-$1"
         shell_config="$shell_home_path/config"
-        shell_env=(env -u SHELL -u ZDOTDIR HOME="$shell_home_path" PATH="$shell_path" PODS_SKIP_SERVICE=1
+        shell_env=(env -u ZDOTDIR SHELL=/bin/sh HOME="$shell_home_path" PATH="$shell_path" PODS_SKIP_SERVICE=1
             XDG_CONFIG_HOME="$shell_config" XDG_DATA_HOME="$shell_home_path/data" XDG_STATE_HOME="$shell_home_path/state"
             XDG_RUNTIME_DIR="$shell_home_path/runtime" TEST_COMMANDS="$shell_home_path/commands.log")
         mkdir -p -- "$shell_home_path/runtime"
@@ -137,10 +137,17 @@ printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
         [[ $("${shell_env[@]}" BASH_ENV="$shell_home_path/.bashrc" bash -c 'command -v pods') == "$shell_home_path/.local/bin/pods" ]]
     done
 
-    shell_home zsh-uses-home
-    "${shell_env[@]}" SHELL=/usr/bin/zsh ZDOTDIR="$shell_home_path" "$install" --binary "$fixture/pods-good" > result.log 2>&1
-    grep -Fqx -- "$marker" "$shell_home_path/.zshrc"
-    [[ ! -e $shell_home_path/.bashrc && ! -e $shell_config/fish ]]
+    for zsh_case in home trailing-slash symlink; do
+        shell_home "zsh-uses-$zsh_case"
+        zsh_dir=$shell_home_path
+        case $zsh_case in
+            trailing-slash) zsh_dir+=/ ;;
+            symlink) zsh_dir="$shell_home_path/zsh"; ln -s -- "$shell_home_path" "$zsh_dir" ;;
+        esac
+        "${shell_env[@]}" SHELL=/usr/bin/zsh ZDOTDIR="$zsh_dir" "$install" --binary "$fixture/pods-good" > result.log 2>&1
+        grep -Fqx -- "$marker" "$shell_home_path/.zshrc"
+        [[ ! -e $shell_home_path/.bashrc && ! -e $shell_config/fish ]]
+    done
 
     shell_home zsh-uses-other-directory
     mkdir -- "$shell_home_path/zsh"
@@ -164,7 +171,7 @@ printf '%s\n' 'Testing shell PATH setup on fresh homes, upgrade, and purge'
         [[ ! -e $shell_home_path/.bashrc && ! -e $shell_home_path/.zshrc ]]
     done
 
-    shell_home unset-shell
+    shell_home sh-login
     "${shell_env[@]}" "$install" --binary "$fixture/pods-good" > result.log 2>&1
     check_no_shell_files
 
