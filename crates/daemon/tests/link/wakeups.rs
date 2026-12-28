@@ -76,7 +76,7 @@ fn a_report_that_changes_nothing_wakes_only_the_first_thread() {
     // The tray starts once the daemon owns its bus name, and looks for its icons on the blocking pool.
     let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
     let address = rig.session_bus().to_owned();
-    runtime.block_on(owned_connection(&address, rig.daemon()));
+    drop(runtime.block_on(owned_connection(&address, rig.daemon())));
     let state_file = rig.session().state_file();
     let case_file = rig.session().case_file();
     // The socket can show the link before the blocking pool writes its startup snapshots.
