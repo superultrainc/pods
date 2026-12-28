@@ -10,7 +10,8 @@ use rustix::process::Pid;
 use tokio::runtime::Builder as Runtime;
 
 use crate::support::bus::owned_connection;
-use crate::support::uplink::rig_with;
+use crate::support::rig::Rig;
+use crate::support::uplink::keep_off;
 use crate::support::{HANG_LIMIT, pause, wait_for};
 
 /// Reports sent, each the same as the profile's own, so none changes the state.
@@ -63,7 +64,14 @@ fn name(pid: Pid, thread: &str) -> Option<String> {
 
 #[test]
 fn a_report_that_changes_nothing_wakes_only_the_first_thread() {
-    let (mut rig, device) = rig_with("off", &[], Profile::default());
+    let mut rig = Rig::new();
+    keep_off(rig.session());
+    let device = rig.add_pods(Profile::default());
+    // A GNOME Shell reply can defer icon lookup beyond the settle window.
+    rig.prepare(|command| {
+        command.env("PODS_TRAY", "1");
+    });
+    rig.start();
     rig.link_up(&device);
     rig.wait_filled();
     let request = host::request_proximity_keys();
