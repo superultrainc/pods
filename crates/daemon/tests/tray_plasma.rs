@@ -19,6 +19,14 @@ mod tests {
     const APPLETS_FILE: &str = "plasma-org.kde.plasma.desktop-appletsrc";
     const QUIET_WINDOW: Duration = Duration::from_millis(300);
     const PLACED: &str = "[Containments][1][Applets][7]\nplugin=com.superwhisper.pods\n";
+    const TRAY_WIDGET: &str = "\
+[Containments][2][Applets][7]
+plugin=org.kde.plasma.systemtray
+
+[Containments][2][Applets][7][Applets][18]
+immutability=1
+plugin=com.superwhisper.pods
+";
     /// Only the applet's Configuration subgroup names the plugin, so nothing is placed.
     const SUBGROUP_ONLY: &str =
         "[Containments][1][Applets][7][Configuration]\nplugin=com.superwhisper.pods\n";
@@ -29,6 +37,7 @@ mod tests {
         let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
         for (desktop, applets, tray) in [
             ("KDE", PLACED, false),
+            ("KDE", TRAY_WIDGET, false),
             ("KDE", SUBGROUP_ONLY, true),
             ("KDE", OTHER_WIDGET, true),
             ("Hyprland", PLACED, true),
