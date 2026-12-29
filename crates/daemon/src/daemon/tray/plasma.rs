@@ -217,11 +217,14 @@ plugin=org.kde.plasma.notifications
     }
 
     #[test]
-    fn oversized_layout_is_rejected() {
+    fn only_a_layout_over_the_cap_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(super::APPLETS_FILE);
-        let pad = "a".repeat(usize::try_from(super::MAX_APPLETS_FILE_BYTES).unwrap() + 128);
-        let body = format!("{PLASMA_6_TRAY}{pad}");
+        let cap = usize::try_from(super::MAX_APPLETS_FILE_BYTES).unwrap();
+        let mut body = format!("{PLASMA_6_TRAY}{}", " ".repeat(cap - PLASMA_6_TRAY.len()));
+        std::fs::write(&path, &body).unwrap();
+        assert_eq!(super::read_bounded(&path).as_ref(), Some(&body));
+        body.push(' ');
         std::fs::write(&path, body).unwrap();
         assert!(super::read_bounded(&path).is_none());
     }
