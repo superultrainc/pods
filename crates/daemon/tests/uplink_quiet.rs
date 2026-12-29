@@ -362,6 +362,31 @@ mod tests {
     }
 
     #[test]
+    fn airpods_5_quiet_sink_releases_an_off_owed_asleep_during_the_bud_grace() {
+        for number in ["A3531", "A3440"] {
+            let (mut rig, device, audio) = live_airpods_5(number, SinkState::Running);
+            sleep(&mut rig);
+            set(rig.session(), "microphone", "off");
+            rig.wait_logged(STOP_OWED_PLAYING_LINE);
+            let left = take_out(&rig, &device);
+            wake(&mut rig);
+            read_up_to_now(&rig, &device);
+            assert!(stops(&device).is_empty(), "{:?}", device.pods.heard());
+
+            let suspended = Instant::now();
+            move_sink(&rig, &audio, &device, SinkState::Suspended);
+            let stop = wait_stop(&device);
+            assert_gap("the STOP after the suspend", suspended, stop.at, &at_once());
+            assert!(stop.at.saturating_duration_since(left.0) < GRACE);
+            rig.wait_logged(STOP_QUIET_LINE);
+            wait_mic(&rig, "off");
+            assert_no_sink_call(&rig, &audio);
+            assert_eq!(stops(&device).len(), 1);
+            rig.finish();
+        }
+    }
+
+    #[test]
     fn off_during_a_call_with_music_withdraws_the_node_and_owes_the_stop() {
         drop(off_over_music());
     }
