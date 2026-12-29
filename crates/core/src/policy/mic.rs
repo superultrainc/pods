@@ -462,7 +462,7 @@ impl Mic {
         }
     }
 
-    /// An exit stops at once even while playing, `off` owes the STOP to the gate with no linger, a sleep sends one through an open gate, and any other end of the want lingers first.
+    /// An exit stops at once even while playing, `off` owes the STOP to the gate with no linger, a sleep sends one through an open gate, an unrouted recorder holds any other STOP, and any other end of the want lingers first.
     fn running(
         &mut self,
         hold: Hold,
@@ -490,7 +490,7 @@ impl Mic {
             Next::Stop(Word::Sleep)
         } else if self.route == Some(Route::Dictation) && !self.asleep {
             Next::Stop(Word::Dictation)
-        } else if self.awaiting_route() {
+        } else if self.awaiting_route() && !self.uplink_wanted(state) {
             Next::Hold(hold)
         } else {
             hold.follow(self.uplink_wanted(state), &gate, now)
@@ -686,6 +686,7 @@ impl Mic {
         !self.node.awaiting_profile(state.audio_server) && self.uplink_wanted(state)
     }
 
+    /// A linked recorder may want the uplink once its route is decided, so an unwanted uplink's STOP waits; the route's own deadline ends the wait.
     fn awaiting_route(&self) -> bool {
         self.node.recording() && self.route.is_none()
     }
