@@ -186,7 +186,9 @@ A reply carries the request's `id` and `ok`.
   on for a minute, or a few seconds once the last bud is out. Its STOP then
   waits, with `mic` still `live`, while a bud is worn and the AirPods' sink is
   not known to be suspended or gone, and goes out once the sink is, or once the
-  last bud has been out those few seconds. `off` skips the linger: its STOP
+  last bud has been out those few seconds. A due linger STOP waits up to 100 ms
+  while a linked recorder awaits its route, until the route is decided or the
+  recorder leaves. `off` skips the linger: its STOP
   goes out at once when no bud is worn or the sink is suspended or gone, and
   waits the same way otherwise. Both AirPods 5 variants (`Model::AirPods5` and
   `Model::AirPods5WirelessCase`) degrade A2DP playback while the `0x58` uplink

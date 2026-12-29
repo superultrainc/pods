@@ -490,6 +490,8 @@ impl Mic {
             Next::Stop(Word::Sleep)
         } else if self.route == Some(Route::Dictation) && !self.asleep {
             Next::Stop(Word::Dictation)
+        } else if self.awaiting_route() {
+            Next::Hold(hold)
         } else {
             hold.follow(self.uplink_wanted(state), &gate, now)
         };
@@ -672,7 +674,8 @@ impl Mic {
             }
             Phase::Running(..) if self.node.blocked() => None,
             Phase::Running(hold, watch) => {
-                hold.deadline().into_iter().chain(watch.deadline()).min()
+                let hold = (!self.awaiting_route()).then(|| hold.deadline()).flatten();
+                hold.into_iter().chain(watch.deadline()).min()
             }
             Phase::Stopped(_) => None,
         };
@@ -681,6 +684,10 @@ impl Mic {
 
     fn wants(&self, state: &State) -> bool {
         !self.node.awaiting_profile(state.audio_server) && self.uplink_wanted(state)
+    }
+
+    fn awaiting_route(&self) -> bool {
+        self.node.recording() && self.route.is_none()
     }
 
     /// A routed recorder or an eligible fast-capture hint can hold the uplink under `auto`.
