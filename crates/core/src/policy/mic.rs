@@ -21,7 +21,7 @@ use crate::link::Signal;
 use crate::prefs::MicPref;
 use crate::state::{AudioServer, MicCode, MicDictation, State};
 pub use gate::{BUD_GRACE_MS, STOP_OWED_PLAYING_LINE, STOP_WAITS_LINE, UPLINK_LINGER_MS};
-use gate::{Hold, Next};
+use gate::{Gate, Hold, Next};
 use node::Node;
 pub use node::{MicFact, MicRequest, OpenId, SOURCE_BROKEN_LINE, SOURCE_UP_LINE, withdrawn_line};
 use tries::{Read, Try, Watch};
@@ -45,6 +45,7 @@ pub const STOP_UNCONFIRMED_LINE: &str = "mic: stop not confirmed";
 pub const STOPPED_BY_THE_PODS_LINE: &str = "mic: stopped by the pods";
 pub const STOP_QUIET_LINE: &str = "mic: stop sent (quiet)";
 pub const STOP_NOT_WORN_LINE: &str = "mic: stop sent (not_worn)";
+pub const STOP_PLAYBACK_LINE: &str = "mic: stop sent (playback)";
 pub const STOP_SLEEP_LINE: &str = "mic: stop sent (sleep)";
 pub const STOP_EXIT_LINE: &str = "mic: stop sent (exit)";
 /// The start of the line dating the running marker after a START, which ends `<ms> ms`.
@@ -135,6 +136,7 @@ enum PendingMarker {
 enum Word {
     Quiet,
     NotWorn,
+    Playback,
     Sleep,
     Dictation,
     Exit,
@@ -145,6 +147,7 @@ impl Word {
         match self {
             Self::Quiet => STOP_QUIET_LINE,
             Self::NotWorn => STOP_NOT_WORN_LINE,
+            Self::Playback => STOP_PLAYBACK_LINE,
             Self::Sleep => STOP_SLEEP_LINE,
             Self::Dictation => "mic: stop sent (dictation)",
             Self::Exit => STOP_EXIT_LINE,
@@ -470,6 +473,11 @@ impl Mic {
     ) {
         let off = state.microphone.preference() == MicPref::Off;
         let in_ear = state.ear.any_in_ear();
+        let gate = Gate {
+            worn: in_ear,
+            quiet: self.audio.quiet,
+            over_playback: !self.asleep && gate::stops_over_playback(state.model),
+        };
         let next = if self.exiting {
             Next::Stop(match (self.audio.quiet, in_ear) {
                 (true, _) => Word::Quiet,
@@ -477,13 +485,13 @@ impl Mic {
                 (false, true) => Word::Exit,
             })
         } else if off {
-            hold.owed(in_ear, self.audio.quiet, now)
+            hold.owed(&gate, now)
         } else if self.asleep && gate::open(in_ear, self.audio.quiet).is_some() {
             Next::Stop(Word::Sleep)
         } else if self.route == Some(Route::Dictation) && !self.asleep {
             Next::Stop(Word::Dictation)
         } else {
-            hold.follow(self.uplink_wanted(state), in_ear, self.audio.quiet, now)
+            hold.follow(self.uplink_wanted(state), &gate, now)
         };
         self.phase = match next {
             // No STOP overtakes an unanswered START sent by the stall check.
@@ -518,7 +526,7 @@ impl Mic {
             restore: match word {
                 Word::Quiet => false,
                 Word::Dictation => !self.audio.quiet,
-                Word::NotWorn | Word::Sleep | Word::Exit => true,
+                Word::NotWorn | Word::Playback | Word::Sleep | Word::Exit => true,
             },
             spent: None,
         }

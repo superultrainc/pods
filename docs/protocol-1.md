@@ -188,10 +188,16 @@ A reply carries the request's `id` and `ok`.
   not known to be suspended or gone, and goes out once the sink is, or once the
   last bud has been out those few seconds. `off` skips the linger: its STOP
   goes out at once when no bud is worn or the sink is suspended or gone, and
-  waits the same way otherwise. A stop of the daemon skips both the linger and
-  the quiet-sink wait and sends STOP at once, restoring playback when the sink
-  is not suspended or gone. Once a STOP is waiting, a suspended or absent sink
-  releases it even during the last bud's grace.
+  waits the same way otherwise. Both AirPods 5 variants (`Model::AirPods5` and
+  `Model::AirPods5WirelessCase`) degrade A2DP playback while the `0x58` uplink
+  runs. They skip the quiet-sink wait once STOP is due after the linger, on
+  `off`, or after a late START with no current want. With a bud worn, they stop
+  quietly without a restore if the sink is suspended or absent, and stop over
+  playback and restore the sink otherwise.
+  A stop of the daemon skips both the linger and the quiet-sink wait and sends
+  STOP at once, restoring playback when the sink is not suspended or gone. On
+  models that wait for a quiet sink, a suspended or absent sink releases a
+  waiting STOP even during the last bud's grace.
   After stopping an uplink it started, the daemon suspends and resumes the
   sink to reopen a stream the uplink's end broke. A STOP sent for a suspended
   or absent sink begins with no restore owed. If the sink becomes active or
@@ -220,8 +226,8 @@ A reply carries the request's `id` and `ok`.
   uplink restore due during the block, including one owed before it. It only
   reads the profile and holds uplink START while waiting for the first profile
   read from a connected audio server.
-  At the edge into sleep a running uplink is stopped with no restore when no
-  bud is worn or the sink is suspended or gone, and is left
+  On every model, at the edge into sleep a running uplink is stopped with no
+  restore when no bud is worn or the sink is suspended or gone, and is left
   running otherwise, as the sleep ends the link; a START waiting for its answer
   is dropped; after the wake a stopped uplink starts again while it is wanted.
   Its `mic_start_failures` counts every START left unanswered, each try once,

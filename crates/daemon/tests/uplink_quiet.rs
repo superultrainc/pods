@@ -1,4 +1,4 @@
-//! The uplink's STOP while a sink plays, held for `off` and a sleep but not for the exit, through the built daemon against the fake pods, the fake audio server, the fake logind and a private `PipeWire`.
+//! The uplink's playback gate for `off`, exit and sleep, through the built daemon against fake pods, audio and logind, and a private `PipeWire`.
 
 // Inside cfg(test) so the lint table lets helpers unwrap, as it lets the tests themselves.
 #[cfg(test)]
@@ -17,9 +17,9 @@ mod tests {
     use crate::support::audio::protocol::SinkState;
     use pods_core::policy::mic::{
         BUD_GRACE_MS, STOP_EXIT_LINE, STOP_NOT_WORN_LINE, STOP_OWED_LINE, STOP_OWED_PLAYING_LINE,
-        STOP_QUIET_LINE, UPLINK_STALL_MS,
+        STOP_PLAYBACK_LINE, STOP_QUIET_LINE, UPLINK_STALL_MS,
     };
-    use pods_fake::Heard;
+    use pods_fake::{Heard, Profile};
     use pods_pwrig::{Recorder, Server};
     use pods_samples::MODEL_NUMBER;
 
@@ -30,8 +30,8 @@ mod tests {
     use super::support::sleep::{logged, sleep, wake};
     use super::support::uplink::{
         EXIT_BEFORE_RESTORE_LINE, MIC_EXIT, assert_after, assert_no_sink_call, link_heard, mic,
-        move_sink, read_up_to_now, rig_with_audio, starts, stops, take_out, the_stop_after,
-        wait_mic, wait_restore, wait_starts, wait_stop,
+        move_sink, read_up_to_now, rig_with_audio, rig_with_audio_profile, starts, stops, take_out,
+        the_stop_after, wait_mic, wait_restore, wait_starts, wait_stop,
     };
     use super::support::{HANG_LIMIT, wait_for};
 
@@ -297,6 +297,59 @@ mod tests {
         );
         drop(recorder.finish());
         end(rig, &device, &audio, None)
+    }
+
+    fn live_airpods_5(number: &str, state: SinkState) -> (Rig, Device, Rc<FakeAudio>) {
+        let profile = Profile {
+            model_number: number.to_owned(),
+            ..Profile::default()
+        };
+        let (rig, device, audio) = rig_with_audio_profile("always", &[number], state, profile);
+        link_heard(&rig, &device);
+        let status = wait_mic(&rig, "live");
+        assert_eq!(status["model_number"], number);
+        (rig, device, audio)
+    }
+
+    #[test]
+    fn airpods_5_off_during_playback_stops_at_once_and_restores_the_sink() {
+        for number in ["A3531", "A3440"] {
+            let (mut rig, device, audio) = live_airpods_5(number, SinkState::Running);
+            let changed = Instant::now();
+            set(rig.session(), "microphone", "off");
+            let stop = wait_stop(&device);
+            assert_gap("the STOP after setting off", changed, stop.at, &at_once());
+            rig.wait_logged(STOP_PLAYBACK_LINE);
+            let (suspended, _) = wait_restore(&audio, &device);
+            assert!(stop.at < suspended, "the sink call before the STOP");
+            wait_mic(&rig, "off");
+            assert_eq!(stops(&device).len(), 1);
+            rig.finish();
+        }
+    }
+
+    #[test]
+    fn airpods_5_off_with_a_suspended_sink_stops_without_sink_calls() {
+        let (mut rig, device, audio) = live_airpods_5("A3531", SinkState::Suspended);
+        set(rig.session(), "microphone", "off");
+        wait_stop(&device);
+        rig.wait_logged(STOP_QUIET_LINE);
+        wait_mic(&rig, "off");
+        assert_no_sink_call(&rig, &audio);
+        assert_eq!(stops(&device).len(), 1);
+        rig.finish();
+    }
+
+    #[test]
+    fn airpods_5_sleep_during_playback_sends_no_stop() {
+        let (mut rig, device, audio) = live_airpods_5("A3531", SinkState::Running);
+        sleep(&mut rig);
+        rig.wait_queued_inputs_applied();
+        read_up_to_now(&rig, &device);
+        assert!(stops(&device).is_empty(), "{:?}", device.pods.heard());
+        assert!(device.pods.uplink().running());
+        assert_no_sink_call(&rig, &audio);
+        rig.finish();
     }
 
     #[test]
