@@ -73,9 +73,7 @@ impl Hold {
                 since,
                 unworn: left(gate.worn, unworn, now),
             },
-            Self::Waiting { .. } if gate.quiet && !gate.over_playback => {
-                return Next::Stop(Word::Quiet);
-            }
+            Self::Waiting { .. } if gate.quiet => return Next::Stop(Word::Quiet),
             Self::Waiting { unworn } => Self::Waiting {
                 unworn: left(gate.worn, unworn, now),
             },

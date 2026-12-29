@@ -341,14 +341,23 @@ mod tests {
     }
 
     #[test]
-    fn airpods_5_sleep_during_playback_sends_no_stop() {
+    fn airpods_5_off_while_asleep_over_playback_stops_after_the_wake() {
         let (mut rig, device, audio) = live_airpods_5("A3531", SinkState::Running);
         sleep(&mut rig);
-        rig.wait_queued_inputs_applied();
+        set(rig.session(), "microphone", "off");
+        rig.wait_logged(STOP_OWED_PLAYING_LINE);
         read_up_to_now(&rig, &device);
         assert!(stops(&device).is_empty(), "{:?}", device.pods.heard());
         assert!(device.pods.uplink().running());
         assert_no_sink_call(&rig, &audio);
+        let woke = wake(&mut rig);
+        let stop = wait_stop(&device);
+        assert!(woke < stop.at, "the STOP before the wake");
+        rig.wait_logged(STOP_PLAYBACK_LINE);
+        let (suspended, _) = wait_restore(&audio, &device);
+        assert!(stop.at < suspended, "the sink call before the STOP");
+        wait_mic(&rig, "off");
+        assert_eq!(stops(&device).len(), 1);
         rig.finish();
     }
 

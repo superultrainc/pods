@@ -86,7 +86,7 @@ level included.
 | `one_bud_anc` | `true` or `false` |
 | `adaptive_level` | a whole number from 0 to 100, written in decimal, with an optional leading `+` or `-` and optional trailing ASCII spaces, tabs or line breaks |
 | `notifications` | `true` (desktop notices on) or `false` (no desktop notice is sent) |
-| `microphone` | `auto`, `always` or `off`: whether the daemon may use the AirPods' microphone. With `auto` or `always`, the daemon tries to arm dictation while the link is up. `always` starts the AirPods' microphone uplink while the link is up, the model number is known and a bud is worn. Under the same conditions, `auto` starts it for a recorder routed to the uplink or when a client requests fast capture when DoAP is neither arming nor armed and no recording is routed to DoAP. It also probes models whose support is still unknown after trying to arm dictation. `off` removes the microphone source and closes the dictation channel at once. It stops the uplink once no bud is worn or the AirPods' sink is suspended or gone. Stopping the daemon does the same, except that it stops the uplink even while a worn bud's sink plays; it restores the sink unless that is suspended or gone, and waits at most 2 seconds for the uplink stop and restore. Any other end of the want while the link holds lets the uplink linger first, as the `mic` reply says. While a headset profile is active, the source is withdrawn, uplink START and STOP wait, and uplink restores are dropped; a daemon stopped then leaves the uplink running. |
+| `microphone` | `auto`, `always` or `off`: whether the daemon may use the AirPods' microphone. With `auto` or `always`, the daemon tries to arm dictation while the link is up. `always` starts the AirPods' microphone uplink while the link is up, the model number is known and a bud is worn. Under the same conditions, `auto` starts it for a recorder routed to the uplink or when a client requests fast capture when DoAP is neither arming nor armed and no recording is routed to DoAP. It also probes models whose support is still unknown after trying to arm dictation. `off` removes the microphone source and closes the dictation channel at once. It stops the uplink once no bud is worn or the AirPods' sink is suspended or gone; both AirPods 5 variants stop it even while a worn bud's sink plays, and restore the sink. Stopping the daemon does the same, except that every model stops the uplink even while a worn bud's sink plays; it restores the sink unless that is suspended or gone, and waits at most 2 seconds for the uplink stop and restore. Any other end of the want while the link holds lets the uplink linger first, as the `mic` reply says. While a headset profile is active, the source is withdrawn, uplink START and STOP wait, and uplink restores are dropped; a daemon stopped then leaves the uplink running. |
 
 `ear_detection`, `notifications` and `microphone` are kept across restarts in
 `settings.json` beside the state file, readable only by its owner. When that
@@ -193,11 +193,12 @@ A reply carries the request's `id` and `ok`.
   runs. They skip the quiet-sink wait once STOP is due after the linger, on
   `off`, or after a late START with no current want. With a bud worn, they stop
   quietly without a restore if the sink is suspended or absent, and stop over
-  playback and restore the sink otherwise.
+  playback and restore the sink otherwise. A STOP held back by sleep goes out
+  after the wake under the same rules.
   A stop of the daemon skips both the linger and the quiet-sink wait and sends
-  STOP at once, restoring playback when the sink is not suspended or gone. On
-  models that wait for a quiet sink, a suspended or absent sink releases a
-  waiting STOP even during the last bud's grace.
+  STOP at once, restoring playback when the sink is not suspended or gone.
+  Once a STOP is waiting, a suspended or absent sink releases it even during
+  the last bud's grace.
   After stopping an uplink it started, the daemon suspends and resumes the
   sink to reopen a stream the uplink's end broke. A STOP sent for a suspended
   or absent sink begins with no restore owed. If the sink becomes active or
