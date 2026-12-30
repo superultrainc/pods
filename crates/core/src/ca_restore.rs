@@ -26,6 +26,10 @@ impl CaRestore {
         self.devices.is_empty()
     }
 
+    pub fn devices(&self) -> impl Iterator<Item = BdAddr> + '_ {
+        self.devices.iter().copied()
+    }
+
     pub fn insert(&mut self, device: BdAddr) {
         if self.contains(device) {
             return;

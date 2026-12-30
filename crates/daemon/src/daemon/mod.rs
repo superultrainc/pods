@@ -105,14 +105,14 @@ async fn claim_and_load(paths: &Paths) -> Result<(File, Startup), ExitCode> {
         let loaded = prefs::load(&settings, &legacy);
         let stored = keys::load(&keys_file, &legacy);
         let case = case_file::load(&case_file);
-        let owed = ca_restore_file::load(&ca_restore_file);
+        let loaded_ca = ca_restore_file::load(&ca_restore_file);
         Startup {
             settings,
             loaded,
             keys_file,
             link: link::Saved {
                 keys: stored.clone(),
-                ca_restore: Some((ca_restore_file, owed)),
+                ca_restore: Some((ca_restore_file, loaded_ca)),
             },
             stored,
             case_file,

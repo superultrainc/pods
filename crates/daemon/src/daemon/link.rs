@@ -44,6 +44,7 @@ use tokio::task::{self, JoinHandle};
 use tokio::time::{Instant, timeout, timeout_at};
 use zeroize::Zeroizing;
 
+use super::ca_restore_file::LoadOutcome;
 use super::hub::Hub;
 use super::{MAX_CONNECTIONS, case_file, dictation, log, media, mic, sleep};
 pub(super) use disconnects::DisconnectReason;
@@ -174,7 +175,7 @@ pub(super) async fn stop(link: &mpsc::Sender<Input>, driver: JoinHandle<()>) {
 #[derive(Debug, Default)]
 pub(super) struct Saved {
     pub(super) keys: Option<SavedKeys>,
-    pub(super) ca_restore: Option<(PathBuf, CaRestore)>,
+    pub(super) ca_restore: Option<(PathBuf, LoadOutcome)>,
 }
 
 pub(super) async fn drive(
@@ -187,9 +188,12 @@ pub(super) async fn drive(
     saved: Saved,
 ) {
     let mut driver = Driver::new(hub, feedback, requests, connector, outlets, saved.keys);
-    if let Some((path, owed)) = saved.ca_restore {
+    if let Some((path, loaded)) = saved.ca_restore {
         driver.ca_restore_path = Some(path);
-        driver.policy.set_ca_restore_devices(owed);
+        match loaded {
+            LoadOutcome::Loaded(owed) => driver.policy.set_ca_restore_devices(owed),
+            LoadOutcome::Unreadable => driver.ca_unread = Some(CaRestore::default()),
+        }
     }
     for effect in driver.policy.start() {
         driver.route(effect);
@@ -229,7 +233,8 @@ struct Driver {
     policy: Policy,
     ca_restore_path: Option<PathBuf>,
     ca_save_retry: Option<Duration>,
-    ca_clear_needs_sync: bool,
+    /// Set while the record startup could not read is still unread: the devices cleared since.
+    ca_unread: Option<CaRestore>,
     outlets: Outlets,
     started: Instant,
     feedback: mpsc::Sender<Input>,
@@ -282,7 +287,7 @@ impl Driver {
             policy: Policy::new(keys),
             ca_restore_path: None,
             ca_save_retry: None,
-            ca_clear_needs_sync: false,
+            ca_unread: None,
             outlets,
             started: Instant::now(),
             feedback,
@@ -369,8 +374,8 @@ impl Driver {
             Input::SendFailed => self.step(Event::SendFailed),
             Input::CaSuspendFailed => self.observe(Fact::Dictation(DictationFact::CaSuspendFailed)),
             Input::Command { command, reply } => {
-                let cancelled = match self.prepare_ca_command(command) {
-                    Ok(cancelled) => cancelled,
+                let unsettled = match self.prepare_ca_command(command) {
+                    Ok(unsettled) => unsettled,
                     Err(error) => {
                         reply.send(Outcome::Refused(error)).ok();
                         return;
@@ -380,8 +385,8 @@ impl Driver {
                 self.next_ticket = self.next_ticket.wrapping_add(1);
                 self.replies.insert(ticket, reply);
                 self.step(Event::Command { ticket, command });
-                if let Some(device) = cancelled {
-                    self.reclaim_unsent_ca(device);
+                if let Some(debt) = unsettled {
+                    self.settle_ca_command(debt);
                 }
             }
             Input::Sleep(edge) => self.observe(Fact::Sleep(edge)),
@@ -546,7 +551,7 @@ impl Driver {
             None
         };
         if let Event::DeviceGone(device) = event {
-            effects.extend(self.policy.forget_ca_restore(device));
+            self.forget_ca(device);
         }
         self.ca_before_publish(&mut effects);
         let audio_ask = self.audio_ask(&mut next);

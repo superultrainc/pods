@@ -285,10 +285,13 @@ A reply carries the request's `id` and `ok`.
   an unanswered START. If its attempts are spent and the recorder is still
   linked, the daemon clears the mode and uses the uplink for the rest of the span.
   On a first reason-6 refusal with Conversation Awareness enabled, the daemon
-  saves a restore record and temporarily switches awareness off. It retries
-  on the same recording after a speech-ended report or a 50 ms wait, then
-  the usual 90 ms DoAP mode settle. Speech report level `0x04` also releases
-  host volume ducking when speech ends naturally.
+  saves a restore record and temporarily switches awareness off. A speech
+  report (0x4b) of level `0x08`, which says awareness is disabled, or a 50 ms
+  cap advances the retry on the same recording, after the usual 90 ms DoAP
+  mode settle. Level `0x04`, natural speech end, and level `0x09`, sent at
+  initialization, only release host volume ducking.
+  An eligible dictation that returns during the mode settle or the awareness
+  wait keeps that settle or wait, without an extra mode clear.
   Awareness is restored 90 ms after the mode clears. A new dictation in that
   window reuses the suspension. Sleep or exit restores awareness as soon as
   the mode clears, before releasing the delay lock or shutting down. A
@@ -401,7 +404,7 @@ therefore sees every change in order, or its connection closes.
 | `timeout` | The AirPods did not answer in time. | The daemon's input queue, which the AirPods' packets share, was full. |
 | `headless` | This daemon runs headless and has no window. | Not sent in protocol 1. |
 | `no_device` | There are no AirPods to act on. | A `do` found no AirPods to act on, as described under `do`. |
-| `ca_restore` | The daemon could not clear the CA restore record. | `set` for `conversational_awareness` could not read the restore record or durably cancel a pending restoration, so no setting was written. |
+| `ca_restore` | The daemon could not clear the CA restore record. | `set conversational_awareness false` could not read the restore record or durably cancel a pending restoration, so no setting was written. |
 | `unsupported_version` | This daemon speaks protocol version 1 only. | The line has a usable `id`, and `v` is present and is not `1`. The error lists the versions the daemon speaks in `supported`. |
 
 `bad_request` covers:

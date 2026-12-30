@@ -6,7 +6,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{Mode, OFlags, RenameFlags, fsync, open, renameat_with};
+use rustix::fs::{Mode, OFlags, RenameFlags, open, renameat_with};
 use rustix::io::Errno;
 
 use super::log;
@@ -160,7 +160,23 @@ pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
     write_with(path, bytes, RenameFlags::NOREPLACE)
 }
 
+/// As `write`, but a directory that cannot be opened for the sync fails before anything in it changes.
+pub(super) fn write_sync_ready(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
+    let dir = create_directory(path, bytes)?;
+    let opened = open_directory(dir)?;
+    replace(path, bytes, RenameFlags::empty())?;
+    sync_opened(&opened, dir)
+}
+
 fn write_with(path: &Path, bytes: &[u8], rename_flags: RenameFlags) -> Result<(), WriteError> {
+    let dir = create_directory(path, bytes)?;
+    replace(path, bytes, rename_flags)?;
+    // The rename is an entry in the directory, so only the directory's sync keeps it through a power loss.
+    sync_directory(dir)
+}
+
+/// The directory of `path`, made when missing, once `bytes` are within the bound.
+fn create_directory<'path>(path: &'path Path, bytes: &[u8]) -> Result<&'path Path, WriteError> {
     if u64::try_from(bytes.len()).map_or(true, |len| len > FILE_MAX) {
         return Err(WriteError::TooLong(bytes.len()));
     }
@@ -170,6 +186,10 @@ fn write_with(path: &Path, bytes: &[u8], rename_flags: RenameFlags) -> Result<()
         .mode(DIR_MODE)
         .create(dir)
         .map_err(|cause| WriteError::CreateDirectory(dir.to_path_buf(), cause))?;
+    Ok(dir)
+}
+
+fn replace(path: &Path, bytes: &[u8], rename_flags: RenameFlags) -> Result<(), WriteError> {
     match fs::symlink_metadata(path) {
         Ok(found) if found.file_type().is_symlink() => return Err(WriteError::Link),
         Ok(_) => {}
@@ -204,16 +224,27 @@ fn write_with(path: &Path, bytes: &[u8], rename_flags: RenameFlags) -> Result<()
         drop(fs::remove_file(&temp));
         return Err(WriteError::RenameCopy(temp, error));
     }
-    // The rename is an entry in the directory, so only the directory's sync keeps it through a power loss.
-    sync_directory(dir)
+    Ok(())
 }
 
 /// Syncs `dir`, which keeps a rename or a removal inside it through a power loss.
 pub(super) fn sync_directory(dir: &Path) -> Result<(), WriteError> {
+    sync_opened(&open_directory(dir)?, dir)
+}
+
+/// Opened before a change, so a directory that cannot be synced is refused while the change can still be.
+pub(super) fn open_directory(dir: &Path) -> Result<File, WriteError> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     open(dir, flags, Mode::empty())
-        .and_then(|opened| fsync(&opened))
+        .map(File::from)
         .map_err(|errno| WriteError::SyncDirectory(dir.to_path_buf(), errno.into()))
+}
+
+/// Syncs `opened`, the handle `open_directory` gave for `dir`.
+pub(super) fn sync_opened(opened: &File, dir: &Path) -> Result<(), WriteError> {
+    opened
+        .sync_all()
+        .map_err(|cause| WriteError::SyncDirectory(dir.to_path_buf(), cause))
 }
 
 /// `None` when absent; a link, a directory, a pipe or a file over `FILE_MAX` is an error, and none of them is followed or waited on.
