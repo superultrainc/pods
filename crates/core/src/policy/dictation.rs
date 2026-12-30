@@ -184,8 +184,8 @@ impl Dictation {
         self.ca.cancel(device)
     }
 
-    pub(super) fn ca_suspend_wanted(&self, device: BdAddr) -> bool {
-        self.ca.suspend_wanted(device)
+    pub(super) fn ca_suspend_wanted(&self, device: BdAddr, now: Duration) -> bool {
+        self.ca.suspend_wanted(device) && self.session.waits_for_ca_save(now)
     }
 
     pub(super) fn ca_suspend_sent(&mut self, now: Duration) {

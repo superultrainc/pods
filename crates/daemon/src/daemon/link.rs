@@ -167,9 +167,9 @@ pub(super) async fn stop(link: &mpsc::Sender<Input>, driver: JoinHandle<()>) {
         log(&format!(
             "link: the driver did not stop within {STOP_WAIT_MS} ms; aborting it"
         ));
+        driver.abort();
     }
-    driver.abort();
-    // Awaited so the driver's channel and replies drop first; the result is only the cancellation.
+    // A driver that answered has only the CA record to finish, and an abort there would lose what the disk still needs.
     drop(driver.await);
 }
 
@@ -181,7 +181,7 @@ pub(super) struct Saved {
 
 pub(super) async fn drive(
     hub: Hub,
-    mut inputs: mpsc::Receiver<Input>,
+    inputs: mpsc::Receiver<Input>,
     feedback: mpsc::Sender<Input>,
     requests: mpsc::Sender<Request>,
     connector: Connector,
@@ -195,18 +195,7 @@ pub(super) async fn drive(
     for effect in driver.policy.start() {
         driver.route(effect);
     }
-    loop {
-        driver.turn(&mut inputs).await;
-        if let Some(done) = driver.exited() {
-            driver.step(Event::Shutdown);
-            driver.close_ca_record().await;
-            // A stop that stopped waiting has nobody left to tell.
-            done.send(()).ok();
-            return;
-        }
-        // One change, then every subscriber gets its turn.
-        task::yield_now().await;
-    }
+    driver.run(inputs).await;
 }
 
 enum Turn {
@@ -292,6 +281,21 @@ impl Driver {
             unix_now: case_file::unix_now,
             disconnect_reason: None,
             unrequested_hold: None,
+        }
+    }
+
+    async fn run(mut self, mut inputs: mpsc::Receiver<Input>) {
+        loop {
+            self.turn(&mut inputs).await;
+            if let Some(done) = self.exited() {
+                self.step(Event::Shutdown);
+                // Told before the record, whose disk has no bound; a stop that stopped waiting has nobody left to tell.
+                done.send(()).ok();
+                self.close_ca_record().await;
+                return;
+            }
+            // One change, then every subscriber gets its turn.
+            task::yield_now().await;
         }
     }
 

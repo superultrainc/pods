@@ -2,6 +2,7 @@
 
 mod ledger;
 
+use std::future::poll_fn;
 use std::mem;
 use std::path::PathBuf;
 
@@ -28,11 +29,18 @@ impl Driver {
         self.ca.writer = Some(Writer::start(path, loaded));
     }
 
-    /// Refuses the commands still waiting and returns once the last job ended.
+    /// Runs on a stopped machine, so commands are refused, nothing is sent and only the disk is brought up to date.
     pub(super) async fn close_ca_record(&mut self) {
-        self.refuse_unlinked_ca();
-        if let Some(writer) = self.ca.writer.take() {
-            writer.finish().await;
+        let mut retry = true;
+        self.advance_ca();
+        while self.ca.in_flight.is_some() {
+            let answer = poll_fn(|context| self.ca.poll_answer(context)).await;
+            let again = answer.saved.is_err() && mem::take(&mut retry);
+            self.take_ca_answer(answer);
+            if again {
+                self.ca.retry_now();
+            }
+            self.advance_ca();
         }
     }
 
@@ -45,7 +53,13 @@ impl Driver {
         {
             self.switch_ca_on(on.device, on.reply);
         }
-        self.ca.start_job(self.started.elapsed());
+        let now = self.started.elapsed();
+        let policy = &self.policy;
+        // A suspension given up while it waited for the writer leaves the disk alone.
+        self.ca
+            .suspend
+            .take_if(|device| !policy.ca_suspend_wanted(*device, now));
+        self.ca.start_job(now);
     }
 
     /// A job already started for one of these commands goes on, and its end puts the debt back.
@@ -183,7 +197,8 @@ impl Driver {
         // A client's off that came during the save takes the suspension's place.
         let replaced = !self.ca.waiting.is_empty();
         let linked = self.machine.connected_device() == Some(device);
-        if saved && linked && !replaced && self.policy.ca_suspend_wanted(device) {
+        let now = self.started.elapsed();
+        if saved && linked && !replaced && self.policy.ca_suspend_wanted(device, now) {
             self.machine.set_ca_suspended(true);
             if self.try_send(&ca_write(false)) {
                 self.policy
@@ -198,9 +213,11 @@ impl Driver {
         }
     }
 
-    /// Lets a recording that still waits for its record go on with CA left on.
+    /// Lets a recording that still waits for its record go on with CA left on; past its deadline the next tick does.
     fn end_suspend(&mut self, device: BdAddr) {
-        if self.policy.ca_suspend_wanted(device) {
+        self.ca.suspend.take_if(|suspended| *suspended == device);
+        let now = self.started.elapsed();
+        if self.policy.ca_suspend_wanted(device, now) {
             self.fed_back.push_back(Input::CaSuspendFailed);
         }
     }

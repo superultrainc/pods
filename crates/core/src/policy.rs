@@ -428,10 +428,10 @@ impl Policy {
         self.dictation.forget_ca_restore(device)
     }
 
-    /// Whether the recording still waits for `device`'s restore record, so the off write may follow it.
+    /// Whether the recording still waits at `now` for `device`'s restore record, so the off write may follow it.
     #[must_use]
-    pub fn ca_suspend_wanted(&self, device: BdAddr) -> bool {
-        self.dictation.ca_suspend_wanted(device)
+    pub fn ca_suspend_wanted(&self, device: BdAddr, now: Duration) -> bool {
+        self.dictation.ca_suspend_wanted(device, now)
     }
 
     /// Settles a restore first learned of with the link up, as the reconnect would have.

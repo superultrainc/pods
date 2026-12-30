@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use pods_core::ca_restore::CaRestore;
 use pods_core::command::{Command, CommandError, NoiseTarget, Outcome};
-use pods_core::link::{End, Signal};
+use pods_core::link::{End, Event, Signal};
 use pods_core::policy::audio::{AudioFact, Recorders};
+use pods_core::policy::dictation::CA_SAVE_WAIT_MS;
 use pods_core::policy::{CaRequest, Fact, MicFact, OpenId, SleepEdge};
 use pods_proto::addr::BdAddr;
+use pods_proto::doap::doap_mode_on;
 use pods_proto::noise::NoiseMode;
 use pods_samples::{CONVERSATION_AWARENESS, NOISE, setting};
 use pods_sys::l2cap::{Channel, Received};
@@ -16,10 +18,11 @@ use tokio::runtime::Builder;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
-use super::super::{DeviceEvent, Driver, Input, queue};
+use super::super::{DeviceEvent, Driver, Input, STOP_WAIT_MS, queue, stop};
 use super::ca::{linked_driver, refuse_start};
 use super::{HANG_LIMIT, device};
-use crate::daemon::ca_restore_file::{Answer, Edits, LoadOutcome};
+use crate::daemon::both;
+use crate::daemon::ca_restore_file::{Answer, Edits, FILE_NAME, LoadOutcome, read, save};
 
 /// Longer than the 50 ms a suspension waits after its off write, so a wrong write would show.
 const QUIET: Duration = Duration::from_millis(80);
@@ -100,19 +103,36 @@ impl Held {
         answer
     }
 
-    /// The CA values written since the last call, in order.
-    fn ca_written(&self) -> Vec<u8> {
-        let mut values = Vec::new();
+    /// Every packet written since the last call, in order.
+    fn written(&self) -> Vec<Vec<u8>> {
+        let mut packets = Vec::new();
         let mut buffer = [0; PACKET_MAX];
         while let Received::Sdu(len) = self.pods.try_recv(&mut buffer).unwrap() {
-            let sent = &buffer[..len];
-            values.extend(
-                [ON, OFF]
-                    .into_iter()
-                    .find(|value| setting(CONVERSATION_AWARENESS, *value) == sent),
-            );
+            packets.push(buffer[..len].to_vec());
         }
-        values
+        packets
+    }
+
+    /// The CA values written since the last call, in order.
+    fn ca_written(&self) -> Vec<u8> {
+        let value_of = |sent: Vec<u8>| {
+            [ON, OFF]
+                .into_iter()
+                .find(|value| setting(CONVERSATION_AWARENESS, *value) == sent)
+        };
+        self.written().into_iter().filter_map(value_of).collect()
+    }
+
+    fn recorder_leaves(&mut self) {
+        let gone = AudioFact::Recorders(Recorders::default());
+        self.driver.observe(Fact::Audio(gone));
+        self.driver
+            .observe(Fact::Mic(MicFact::Recording(self.source, false)));
+    }
+
+    fn suspend_wanted(&self) -> bool {
+        let now = self.driver.started.elapsed();
+        self.driver.policy.ca_suspend_wanted(device(), now)
     }
 
     fn owes(&self, device: BdAddr) -> bool {
@@ -124,6 +144,10 @@ impl Held {
 fn block_on_io<F: Future>(future: F) -> F::Output {
     let runtime = Builder::new_current_thread().enable_all().build();
     runtime.unwrap().block_on(future)
+}
+
+fn other_pair(last: u8) -> BdAddr {
+    BdAddr::from([2, 0, 0, 0, 0, last])
 }
 
 fn owing(devices: &[BdAddr]) -> CaRestore {
@@ -184,16 +208,7 @@ fn a_save_that_ends_after_its_reason_never_switches_ca_off() {
             &[],
         ),
         ("user on", |held| drop(held.set_ca(true)), &[ON]),
-        (
-            "recorder gone",
-            |held| {
-                let gone = AudioFact::Recorders(Recorders::default());
-                held.driver.observe(Fact::Audio(gone));
-                held.driver
-                    .observe(Fact::Mic(MicFact::Recording(held.source, false)));
-            },
-            &[],
-        ),
+        ("recorder gone", Held::recorder_leaves, &[]),
         (
             "sleep",
             |held| held.driver.take(Input::Sleep(SleepEdge::Sleeping)),
@@ -387,4 +402,180 @@ fn a_record_first_read_with_the_link_up_restores_ca_and_keeps_it_shown_on() {
         assert!(held.driver.hub.state().conversational_awareness);
         assert_eq!(held.jobs.try_recv().unwrap(), edits(&[], &[device()]));
     });
+}
+
+#[test]
+fn a_save_that_is_ready_with_its_deadline_passed_leaves_ca_on_and_the_retry_goes_out() {
+    for timer_first in [false, true] {
+        block_on_io(async {
+            let mut held = Held::saving().await;
+            let wait = Duration::from_millis(CA_SAVE_WAIT_MS);
+            held.driver.started = held.driver.started.checked_sub(wait).unwrap();
+            if timer_first {
+                held.driver.turn(&mut held.inputs).await;
+            }
+            held.answer(&owing(&[]), Ok(&owing(&[device()]))).await;
+            assert_eq!(held.written(), [doap_mode_on()], "{timer_first}");
+            assert_eq!(held.jobs.try_recv().unwrap(), edits(&[], &[device()]));
+            held.answer(&owing(&[device()]), Ok(&owing(&[]))).await;
+            assert!(held.driver.ca.settled() && !held.owes(device()));
+            assert_eq!(held.ca_written(), UNTOUCHED, "{timer_first}");
+        });
+    }
+}
+
+#[test]
+fn a_suspension_given_up_while_it_is_queued_never_reaches_the_disk() {
+    block_on_io(async {
+        let mut held = Held::new(&owing(&[]), false);
+        let [second, third] = [2, 3].map(other_pair);
+        held.driver.route_ca(CaRequest::Clear(second));
+        assert_eq!(held.job().await, edits(&[], &[second]));
+        held.source = refuse_start(&mut held.driver);
+        held.driver.route_ca(CaRequest::Clear(third));
+        held.driver.advance_ca();
+        held.driver.packet(&setting(CONVERSATION_AWARENESS, OFF));
+        assert!(!held.suspend_wanted());
+
+        held.answer(&owing(&[]), Ok(&owing(&[]))).await;
+        assert_eq!(held.jobs.try_recv().unwrap(), edits(&[], &[third]));
+        held.answer(&owing(&[]), Ok(&owing(&[]))).await;
+        assert!(held.jobs.try_recv().is_err(), "the disk was asked again");
+        assert!(held.driver.ca.settled());
+        assert_eq!(held.ca_written(), UNTOUCHED);
+    });
+}
+
+#[test]
+fn a_suspension_given_up_while_it_is_queued_leaves_the_older_clear_due() {
+    block_on_io(async {
+        let owed = owing(&[device()]);
+        let mut held = Held::new(&owed, false);
+        held.driver.route_ca(CaRequest::Restore(device()));
+        assert_eq!(held.job().await, edits(&[], &[device()]));
+        held.source = refuse_start(&mut held.driver);
+        held.driver.advance_ca();
+        held.recorder_leaves();
+        held.answer(&owed, Err("refused")).await;
+        assert!(held.jobs.try_recv().is_err(), "tried before the pause");
+
+        held.driver.ca.retry_now();
+        assert_eq!(held.job().await, edits(&[], &[device()]));
+        assert_eq!(held.ca_written(), [ON]);
+    });
+}
+
+#[test]
+fn a_refused_off_ends_the_suspension_queued_behind_it() {
+    block_on_io(async {
+        let second = other_pair(2);
+        let mut held = Held::new(&owing(&[]), false);
+        held.driver.route_ca(CaRequest::Clear(second));
+        assert_eq!(held.job().await, edits(&[], &[second]));
+        refuse_start(&mut held.driver);
+        let answer = held.set_ca(false);
+        held.answer(&owing(&[]), Ok(&owing(&[]))).await;
+        assert_eq!(held.jobs.try_recv().unwrap(), edits(&[], &[device()]));
+        held.answer(&owing(&[]), Err("refused")).await;
+        let refused = Outcome::Refused(CommandError::CaRestore);
+        assert_eq!(answer.await.unwrap(), refused);
+        assert!(!held.suspend_wanted());
+        assert!(held.jobs.try_recv().is_err(), "a given up save was started");
+        assert_eq!(held.ca_written(), UNTOUCHED);
+    });
+}
+
+#[test]
+fn a_stop_tries_the_clear_after_a_refused_save_once_and_then_ends() {
+    block_on_io(async {
+        let mut held = Held::saving().await;
+        held.driver.take(Input::Shutdown(oneshot::channel().0));
+        held.driver.step(Event::Shutdown);
+        let refuse = || Answer {
+            before: Some(owing(&[device()])),
+            saved: Err("refused".to_owned()),
+        };
+        let disk = async {
+            held.answers.send(refuse()).await.unwrap();
+            assert_eq!(held.jobs.recv().await, Some(edits(&[], &[device()])));
+            held.answers.send(refuse()).await.unwrap();
+        };
+        let closed = both(held.driver.close_ca_record(), disk);
+        timeout(HANG_LIMIT, closed).await.unwrap();
+        assert!(held.jobs.try_recv().is_err(), "tried again without a pause");
+        assert_eq!(held.ca_written(), UNTOUCHED);
+    });
+}
+
+/// Runs `begin` with the disk held, stops the driver, frees the disk past the stop's bound and reads what is left.
+fn stop_on_a_slow_disk(before: &CaRestore, begin: fn(&mut Driver)) -> CaRestore {
+    let sandbox = tempfile::tempdir().unwrap();
+    let path = sandbox.path().join(FILE_NAME);
+    save(&path, before).unwrap();
+    // One blocking thread, so the record's job waits for as long as the test holds it.
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (mut driver, _pods) = linked_driver(&path, LoadOutcome::Loaded(before.clone()));
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let disk = tokio::task::spawn_blocking(move || held.recv_timeout(HANG_LIMIT));
+        begin(&mut driver);
+        assert!(driver.ca.in_flight());
+
+        let (link, inputs) = queue();
+        let mut stopping = std::pin::pin!(stop(&link, tokio::spawn(driver.run(inputs))));
+        let past_the_bound = Duration::from_millis(STOP_WAIT_MS).saturating_add(QUIET);
+        let early = timeout(past_the_bound, stopping.as_mut()).await;
+        assert!(early.is_err(), "stopped with the record unfinished");
+        release.send(()).unwrap();
+        timeout(HANG_LIMIT, stopping).await.unwrap();
+        disk.await.unwrap().unwrap();
+        // Read before the runtime ends, which would wait for a job nobody owned.
+        read(&path).unwrap()
+    })
+}
+
+/// The CA values a fresh driver writes when the pair comes back on `owed` with its switch off.
+fn written_on_reconnect(owed: &CaRestore) -> Vec<u8> {
+    block_on_io(async {
+        let mut held = Held::new(owed, false);
+        let mut state = held.driver.hub.state();
+        held.driver.show_owed_ca(&mut state, device());
+        held.driver.hub.publish(state);
+        let up = Signal::Up { device: device() };
+        held.driver.observe(Fact::Link(up));
+        held.driver.packet(&setting(CONVERSATION_AWARENESS, OFF));
+        held.ca_written()
+    })
+}
+
+#[test]
+fn a_stop_clears_a_save_its_recording_gave_up_and_the_reconnect_leaves_ca_off() {
+    let after = stop_on_a_slow_disk(&owing(&[]), |driver| {
+        refuse_start(driver);
+        driver.advance_ca();
+        driver.packet(&setting(CONVERSATION_AWARENESS, OFF));
+    });
+    assert_eq!(after, owing(&[]));
+    assert_eq!(written_on_reconnect(&after), UNTOUCHED);
+}
+
+#[test]
+fn a_stop_puts_back_the_debt_of_an_off_that_never_left_and_the_reconnect_restores_ca() {
+    let owed = owing(&[device()]);
+    let after = stop_on_a_slow_disk(&owed, |driver| {
+        let (reply, mut answer) = oneshot::channel();
+        let command = Command::SetConversationalAwareness(false);
+        driver.take(Input::Command { command, reply });
+        driver.advance_ca();
+        driver.take(Input::Ended(End::Closed));
+        driver.advance_ca();
+        let refused = Outcome::Refused(CommandError::NotConnected);
+        assert_eq!(answer.try_recv().unwrap(), refused);
+    });
+    assert_eq!(after, owed);
+    assert_eq!(written_on_reconnect(&after), [ON]);
 }

@@ -139,7 +139,7 @@ impl Recording {
                 CaRequest::Suspend(device())
             )]
         );
-        assert!(self.policy.ca_suspend_wanted(device()));
+        assert!(self.policy.ca_suspend_wanted(device(), self.now));
     }
 
     fn suspend(&mut self) {
@@ -228,7 +228,7 @@ fn refusal_with_ca_on_retries_at_the_cap_without_a_speech_report() {
     // The cap counts from the off write, however long the record took to save.
     assert_eq!(live.step(CA_SAVE_WAIT_MS - 1, Fact::Tick), []);
     live.policy.dictation_ca_suspend_sent(live.now);
-    assert!(!live.policy.ca_suspend_wanted(device()));
+    assert!(!live.policy.ca_suspend_wanted(device(), live.now));
     assert_eq!(live.step(WAIT_MS - 1, Fact::Tick), []);
     assert_eq!(live.step(1, Fact::Tick), [MODE]);
     assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [START]);
@@ -673,7 +673,10 @@ fn whatever_ends_the_save_first_leaves_ca_alone_with_nothing_to_restore() {
             live.step(elapsed, fact.clone())
         };
         assert!(effects.contains(&wanted), "{fact:?}: {effects:?}");
-        assert!(!live.policy.ca_suspend_wanted(device()), "{fact:?}");
+        assert!(
+            !live.policy.ca_suspend_wanted(device(), live.now),
+            "{fact:?}"
+        );
         let ended = live.leave(MODE_SETTLE_MS);
         let settled = live.step(MODE_SETTLE_MS, Fact::Tick);
         for effect in effects.iter().chain(&ended).chain(&settled) {
@@ -687,15 +690,27 @@ fn whatever_ends_the_save_first_leaves_ca_alone_with_nothing_to_restore() {
 }
 
 #[test]
+fn a_save_that_ends_at_its_deadline_is_too_late_even_before_the_timer_is_served() {
+    let mut live = Recording::trying(true, Model::AirPodsPro3);
+    live.request_suspend();
+    let wait = Duration::from_millis(CA_SAVE_WAIT_MS);
+    let last = wait.saturating_sub(Duration::from_millis(1));
+    for (waited, wanted) in [(last, true), (wait, false)] {
+        let at = live.now.saturating_add(waited);
+        assert_eq!(live.policy.ca_suspend_wanted(device(), at), wanted);
+    }
+}
+
+#[test]
 fn a_link_lost_during_the_save_cancels_the_off_write_for_good() {
     let mut live = Recording::trying(true, Model::AirPodsPro3);
     live.request_suspend();
     live.state.connected = false;
     drop(live.step(1, Fact::Link(Signal::Down)));
-    assert!(!live.policy.ca_suspend_wanted(device()));
+    assert!(!live.policy.ca_suspend_wanted(device(), live.now));
     live.state.connected = true;
     drop(live.step(1, up()));
-    assert!(!live.policy.ca_suspend_wanted(device()));
+    assert!(!live.policy.ca_suspend_wanted(device(), live.now));
 }
 
 #[test]

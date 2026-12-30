@@ -102,7 +102,8 @@ pub(super) fn refuse_start(driver: &mut Driver) -> OpenId {
         reason: STOP_REASON_UNSOLICITED,
     };
     driver.observe(Fact::Dictation(refused));
-    assert!(driver.policy.ca_suspend_wanted(device()));
+    let now = driver.started.elapsed();
+    assert!(driver.policy.ca_suspend_wanted(device(), now));
     source
 }
 

@@ -133,6 +133,11 @@ impl Session {
         }
     }
 
+    /// Asks the clock itself, since a save can end after the deadline and before the tick that acts on it.
+    pub(super) fn waits_for_ca_save(&self, now: Duration) -> bool {
+        matches!(self.phase, Phase::SavingCa { .. }) && self.deadline().is_some_and(|at| now < at)
+    }
+
     pub(super) fn ca_suspend_sent(&mut self, now: Duration) {
         if let Phase::SavingCa { tried, .. } = self.phase {
             self.phase = Phase::WaitingCa {

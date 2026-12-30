@@ -157,15 +157,6 @@ impl Writer {
         })
     }
 
-    /// Returns once the job in flight is on disk or refused.
-    pub(super) async fn finish(self) {
-        if let Some(job) = self.job
-            && let Err(error) = job.await
-        {
-            log(&format!("{UNFINISHED}: {error}"));
-        }
-    }
-
     /// A writer whose disk is the test, which takes each job and answers it when it likes.
     #[cfg(test)]
     pub(super) fn held() -> (Self, mpsc::Receiver<Edits>, mpsc::Sender<Answer>) {

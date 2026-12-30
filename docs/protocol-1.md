@@ -299,10 +299,12 @@ A reply carries the request's `id` and `ok`.
   wait keeps that settle or wait, without an extra mode clear.
   Awareness is restored 90 ms after the mode clears. A new dictation in that
   window reuses the suspension. Sleep or exit restores awareness as soon as
-  the mode clears, before releasing the delay lock or shutting down. A
-  reconnect uses the saved record for that exact device. An on report clears
-  the record, an off report restores awareness immediately, and a device
-  that sends neither gets a restore after one second. Temporary writes
+  the mode clears, before releasing the delay lock or shutting down. The
+  daemon exits only after the restore record's last write, and any correction
+  it then needs, has ended. A reconnect uses the saved record for that exact
+  device. An on report clears the record, an off report restores awareness
+  immediately, and a device that sends neither gets a restore after one
+  second. Temporary writes
   keep `conversational_awareness` true and leave `ca_changes_total` unchanged.
   An off report within three seconds of a restore counts only if no on report
   follows it in that time, since it can be a late echo of the temporary write.

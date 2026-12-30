@@ -128,10 +128,11 @@ impl Ledger {
         if self.writer.is_none() {
             return false;
         }
-        // An older restore's clear must not follow this save.
-        self.wanted.forget(device);
         let saving = self.in_flight.as_ref().and_then(|job| job.suspend);
-        if saving != Some(device) {
+        if saving == Some(device) {
+            // The clear of the recording this save was first for must not follow it.
+            self.wanted.forget(device);
+        } else {
             self.suspend = Some(device);
         }
         true
@@ -154,6 +155,10 @@ impl Ledger {
         }
         // An off for the same device goes first, and ends the suspension if it succeeds.
         let suspend = self.suspend.take_if(|device| Some(*device) != off);
+        if let Some(device) = suspend {
+            // An older restore's clear must not follow this save, and is still due if the save never starts.
+            self.wanted.forget(device);
+        }
         let mut edits = self.wanted.clone();
         if let Some(device) = suspend {
             edits.owe(device);
