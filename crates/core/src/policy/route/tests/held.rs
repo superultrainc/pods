@@ -7,7 +7,7 @@ use crate::state::MicCode;
 const DECIDED_AT: Duration = Duration::from_millis(ROUTE_WAIT_MS);
 
 /// A span on `held` whose node paused and ran again with no new list, decided at the deadline.
-fn resumed(held: Recorders, route: Route) -> (Policy, State) {
+fn resumed(held: Recorders, route: Route) -> (SecondSpan, State) {
     let (mut policy, state) = waiting_for_recorders(held, route);
     drop(policy.step(&state, Fact::Tick, DECIDED_AT));
     assert_eq!(policy.edge.route(), Some(route));
@@ -20,7 +20,7 @@ fn empty() -> Fact {
 }
 
 /// The node pauses and runs again under the span, with no list between.
-fn pause_and_run(policy: &mut Policy, state: &State) {
+fn pause_and_run(policy: &mut SecondSpan, state: &State) {
     let id = OpenId::default();
     for running in [false, true] {
         let fact = Fact::Mic(MicFact::Recording(id, running));
@@ -87,6 +87,12 @@ fn a_recorder_returning_after_the_held_list_emptied_opens_a_new_span() {
     drop(policy.step(&state, empty(), DECIDED_AT));
     assert_eq!(policy.edge.route(), None);
 
+    let off = DECIDED_AT + Duration::from_millis(MODE_SETTLE_MS);
+    assert!(
+        policy
+            .step(&state, Fact::Tick, off)
+            .contains(&Effect::Dictation(DictationRequest::ModeOff))
+    );
     let back = DECIDED_AT + Duration::from_secs(2);
     let list = Fact::Audio(AudioFact::Recorders(DICTATION));
     let effects = policy.step(&state, list, back);

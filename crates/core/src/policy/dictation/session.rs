@@ -51,6 +51,7 @@ enum Phase {
     Settling {
         since: Duration,
         tried: u32,
+        owed: Option<Stop>,
     },
     Starting {
         since: Duration,
@@ -70,9 +71,9 @@ enum Phase {
 impl Phase {
     fn deadline(self, inhibit: Inhibit) -> Option<Duration> {
         let (since, wait) = match self {
-            Self::Settling { since, .. } if inhibit != Inhibit::Resolved => {
-                (since, MODE_SETTLE_MS + INHIBIT_WAIT_MS)
-            }
+            Self::Settling {
+                since, owed: None, ..
+            } if inhibit != Inhibit::Resolved => (since, MODE_SETTLE_MS + INHIBIT_WAIT_MS),
             Self::Settling { since, .. } => (since, MODE_SETTLE_MS),
             Self::Starting { since, .. } => (since, DOAP_START_ANSWER_MS),
             Self::Stopping { since } => (since, DOAP_STOP_ANSWER_MS),
@@ -86,13 +87,13 @@ impl Session {
     pub(super) fn code(&self) -> Option<MicDictation> {
         match self.phase {
             Phase::Idle | Phase::Spent => None,
-            Phase::Settling { .. } | Phase::Starting { owed: None, .. } => {
+            Phase::Settling { owed: None, .. } | Phase::Starting { owed: None, .. } => {
                 Some(MicDictation::Starting)
             }
             Phase::Streaming { .. } => Some(MicDictation::Streaming),
-            Phase::Starting { owed: Some(_), .. } | Phase::Stopping { .. } => {
-                Some(MicDictation::Stopping)
-            }
+            Phase::Settling { owed: Some(_), .. }
+            | Phase::Starting { owed: Some(_), .. }
+            | Phase::Stopping { .. } => Some(MicDictation::Stopping),
         }
     }
 
@@ -106,6 +107,12 @@ impl Session {
         } else {
             Inhibit::Resolved
         };
+    }
+
+    pub(super) fn mode_sent(&mut self, now: Duration) {
+        if let Phase::Settling { since, .. } = &mut self.phase {
+            *since = now;
+        }
     }
 
     pub(super) fn reset(&mut self, effects: &mut Vec<Effect>) {
@@ -135,16 +142,25 @@ impl Session {
         let was_spent = matches!(self.phase, Phase::Spent);
         self.phase = match self.phase {
             Phase::Idle | Phase::Spent if stop.is_some() => Phase::Idle,
-            Phase::Settling { .. } if stop.is_some() => mode_off(effects),
-            Phase::Settling { tried, .. } if timed_out => {
-                if self.inhibit == Inhibit::Pending {
-                    log(
-                        effects,
-                        "dictation: logind inhibitor timed out, starting without it",
-                    );
-                    self.inhibit = Inhibit::TimedOut;
+            Phase::Settling { since, tried, owed } => {
+                let owed = owed.or(stop);
+                let settling = Phase::Settling { since, tried, owed };
+                let due = settling.deadline(self.inhibit).is_some_and(|at| now >= at);
+                if matches!(stop, Some(Stop::Sleep)) || (due && owed.is_some()) {
+                    return self.finish_settling(effects);
                 }
-                send_start(tried, now, effects)
+                if due {
+                    if self.inhibit == Inhibit::Pending {
+                        log(
+                            effects,
+                            "dictation: logind inhibitor timed out, starting without it",
+                        );
+                        self.inhibit = Inhibit::TimedOut;
+                    }
+                    send_start(tried, now, effects)
+                } else {
+                    settling
+                }
             }
             Phase::Starting { since, tried, owed } => {
                 Self::starting(since, tried, owed.or(stop), told, now, effects)
@@ -175,7 +191,6 @@ impl Session {
                 mode_off(effects)
             }
             phase @ (Phase::Idle
-            | Phase::Settling { .. }
             | Phase::Streaming { .. }
             | Phase::Stopping { .. }
             | Phase::Spent) => phase,
@@ -186,6 +201,12 @@ impl Session {
             self.inhibit = Inhibit::Resolved;
         }
         !was_spent && stop.is_none() && matches!(self.phase, Phase::Spent)
+    }
+
+    fn finish_settling(&mut self, effects: &mut Vec<Effect>) -> bool {
+        self.phase = mode_off(effects);
+        self.inhibit = Inhibit::Resolved;
+        false
     }
 
     fn starting(
@@ -280,7 +301,11 @@ fn log(effects: &mut Vec<Effect>, line: impl Into<String>) {
 
 fn mode_on(tried: u32, now: Duration, effects: &mut Vec<Effect>) -> Phase {
     request(effects, DictationRequest::Mode);
-    Phase::Settling { since: now, tried }
+    Phase::Settling {
+        since: now,
+        tried,
+        owed: None,
+    }
 }
 
 fn mode_off(effects: &mut Vec<Effect>) -> Phase {

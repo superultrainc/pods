@@ -309,7 +309,7 @@ fn a_lost_bearer_starts_the_uplink_after_the_mode_clears() {
     assert!(!effects.contains(&Effect::Dictation(DictationRequest::Mode)));
 }
 
-fn waiting_for_fallback_settle() -> (Policy, State, Duration) {
+fn waiting_for_fallback_settle() -> (SecondSpan, State, Duration) {
     use crate::policy::dictation::DOAP_START_TRIES;
     use pods_proto::doap::STOP_REASON_UNSOLICITED;
 

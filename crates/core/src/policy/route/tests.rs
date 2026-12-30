@@ -471,7 +471,7 @@ fn recording_spans(first: Recorders, first_route: Route, second: Recorders, seco
     assert_eq!(policy.edge.deadline(), None, "second list");
 }
 
-fn waiting_for_recorders(first: Recorders, first_route: Route) -> (Policy, State) {
+fn waiting_for_recorders(first: Recorders, first_route: Route) -> (SecondSpan, State) {
     spans(first, first_route, &[])
 }
 
@@ -487,8 +487,35 @@ fn linked_auto() -> State {
     state
 }
 
+/// Runs the following assertions on a clock relative to the second recorder's arrival.
+struct SecondSpan {
+    policy: Policy,
+    since: Duration,
+}
+
+impl SecondSpan {
+    fn step(&mut self, state: &State, fact: Fact, elapsed: Duration) -> Vec<Effect> {
+        self.policy
+            .step(state, fact, self.since.saturating_add(elapsed))
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        self.policy
+            .deadline()
+            .map(|at| at.saturating_sub(self.since))
+    }
+}
+
+impl std::ops::Deref for SecondSpan {
+    type Target = Policy;
+
+    fn deref(&self) -> &Self::Target {
+        &self.policy
+    }
+}
+
 /// Runs one span on `first`, tells `idle_lists` between the spans, and starts the second span.
-fn spans(first: Recorders, first_route: Route, idle_lists: &[Recorders]) -> (Policy, State) {
+fn spans(first: Recorders, first_route: Route, idle_lists: &[Recorders]) -> (SecondSpan, State) {
     let state = linked_auto();
     let mut policy = Policy::default();
     let id = OpenId::default();
@@ -502,31 +529,31 @@ fn spans(first: Recorders, first_route: Route, idle_lists: &[Recorders]) -> (Pol
     ] {
         drop(policy.step(&state, fact, Duration::ZERO));
     }
-    let wait = Duration::from_millis(ROUTE_WAIT_MS);
-    let mut cells = vec![
-        (
-            "first recorder starts",
-            recording(true),
-            Some(first_route),
-            None,
-        ),
-        ("first recorder leaves", recording(false), None, None),
-    ];
-    for idle in idle_lists {
-        cells.push(("a list while idle", listed(*idle), None, None));
+    drop(policy.step(&state, recording(true), Duration::ZERO));
+    assert_eq!(policy.edge.route(), Some(first_route));
+    drop(policy.step(&state, recording(false), Duration::ZERO));
+    assert_eq!(policy.edge.route(), None);
+
+    // A first span that set DoAP mode but never sent START now owes ModeOff at the settle bound.
+    let since = if first_route == Route::Dictation {
+        let settle = Duration::from_millis(MODE_SETTLE_MS);
+        drop(policy.step(&state, Fact::Tick, settle));
+        drop(policy.step(&state, Fact::Tick, settle.saturating_mul(2)));
+        settle.saturating_mul(2)
+    } else {
+        Duration::ZERO
+    };
+    for recorders in idle_lists {
+        drop(policy.step(&state, listed(*recorders), since));
+        assert_eq!(policy.edge.route(), None);
     }
-    cells.push((
-        "second recorder starts before its list",
-        recording(true),
-        None,
-        Some(wait),
-    ));
-    for (cell, fact, route, deadline) in cells {
-        drop(policy.step(&state, fact, Duration::ZERO));
-        assert_eq!(policy.edge.route(), route, "{cell}");
-        assert_eq!(policy.edge.deadline(), deadline, "{cell}");
-    }
-    (policy, state)
+    drop(policy.step(&state, recording(true), since));
+    assert_eq!(policy.edge.route(), None);
+    assert_eq!(
+        policy.edge.deadline(),
+        Some(since.saturating_add(Duration::from_millis(ROUTE_WAIT_MS)))
+    );
+    (SecondSpan { policy, since }, state)
 }
 
 mod bearer;

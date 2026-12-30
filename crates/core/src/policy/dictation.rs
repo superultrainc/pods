@@ -160,6 +160,10 @@ impl Dictation {
         self.session.code().is_some()
     }
 
+    pub(super) fn mode_sent(&mut self, now: Duration) {
+        self.session.mode_sent(now);
+    }
+
     pub(super) fn clearing_mode(&self) -> bool {
         self.mode_off_until.is_some()
     }

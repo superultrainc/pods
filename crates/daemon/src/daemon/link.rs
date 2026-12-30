@@ -614,6 +614,7 @@ impl Driver {
             }
             Effect::Dictation(DictationRequest::Mode) => {
                 self.send(&doap_mode_on());
+                self.policy.dictation_mode_sent(self.started.elapsed());
                 if self.dictation_inhibitor.is_none() {
                     self.dictation_inhibitor = sleep::inhibit(&self.outlets.sleep_bus);
                     self.policy

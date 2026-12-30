@@ -471,6 +471,36 @@ fn settling_with_pending_inhibitor() -> Session {
 }
 
 #[test]
+fn aborted_settling_waits_for_mode_settle_before_mode_off() {
+    for stop in [Stop::Left, Stop::Exit] {
+        const SENT_AT: u64 = 5;
+        const ABORT_AT: u64 = SENT_AT + 43;
+        const SETTLED_AT: u64 = SENT_AT + MODE_SETTLE_MS;
+        let mut session = settling_with_pending_inhibitor();
+        session.mode_sent(Duration::from_millis(SENT_AT));
+        assert_eq!(tick_session(&mut session, ABORT_AT, Some(stop)), []);
+        assert_eq!(session.deadline(), Some(Duration::from_millis(SETTLED_AT)));
+        assert_eq!(tick_session(&mut session, SETTLED_AT - 1, None), []);
+        assert_eq!(
+            tick_session(&mut session, SETTLED_AT, None),
+            [Effect::Dictation(DictationRequest::ModeOff)]
+        );
+        assert_eq!(session.code(), None);
+    }
+}
+
+#[test]
+fn sleep_flushes_a_settling_session_without_starting_it() {
+    let mut session = settling_with_pending_inhibitor();
+    assert_eq!(tick_session(&mut session, 40, Some(Stop::Left)), []);
+    assert_eq!(
+        tick_session(&mut session, 41, Some(Stop::Sleep)),
+        [Effect::Dictation(DictationRequest::ModeOff)]
+    );
+    assert_eq!(session.deadline(), None);
+}
+
+#[test]
 fn start_needs_both_the_mode_settle_and_a_resolved_inhibitor() {
     for resolved in [MODE_SETTLE_MS - 1, MODE_SETTLE_MS + 1] {
         let mut session = settling_with_pending_inhibitor();

@@ -409,6 +409,11 @@ impl Policy {
         self.dictation.active()
     }
 
+    /// Measures the settling window from the mode write on the control channel.
+    pub fn dictation_mode_sent(&mut self, now: Duration) {
+        self.dictation.mode_sent(now);
+    }
+
     /// Whether logind has yet to answer this session's delay-lock request.
     pub fn set_dictation_inhibit_pending(&mut self, pending: bool) {
         self.dictation.set_inhibit_pending(pending);
