@@ -60,7 +60,7 @@ const THREAD_COUNT_TEST: &str =
 const LADDER_ATTEMPTS: usize = 4;
 
 /// Finer than a sleep can wake.
-fn spin(duration: Duration) {
+pub(super) fn spin(duration: Duration) {
     let started = Instant::now();
     while started.elapsed() < duration {
         std::hint::spin_loop();

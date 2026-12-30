@@ -62,8 +62,8 @@ pub(super) const REQUEST_QUEUE: usize = 8;
 /// The slowest measured START answer, STOP answer and restore hold together are about 1.2 s.
 const MIC_EXIT_MS: u64 = 2000;
 
-/// Covers the uplink's exit, so the driver is not aborted inside it, plus what the other stop steps had; a bound, not a wait.
-pub(super) const STOP_WAIT_MS: u64 = MIC_EXIT_MS + 500;
+/// What the driver has to take a stop, and each adapter to end; a bound, not a wait.
+pub(super) const STOP_WAIT_MS: u64 = 2500;
 
 const CONNECT_THREAD: &str = "link-connect";
 
@@ -153,11 +153,11 @@ pub(super) fn queue() -> (mpsc::Sender<Input>, mpsc::Receiver<Input>) {
 
 /// A thread still inside its connect is left to the end of the process.
 pub(super) async fn stop(link: &mpsc::Sender<Input>, driver: JoinHandle<()>) {
-    let (done, stopped) = oneshot::channel();
+    let (taken, answer) = oneshot::channel();
     let asked = async {
-        if link.send(Input::Shutdown(done)).await.is_ok() {
+        if link.send(Input::Shutdown(taken)).await.is_ok() {
             // An error is a driver that ended without answering, which is stopped all the same.
-            stopped.await.ok();
+            answer.await.ok();
         }
     };
     if timeout(Duration::from_millis(STOP_WAIT_MS), asked)
@@ -169,7 +169,7 @@ pub(super) async fn stop(link: &mpsc::Sender<Input>, driver: JoinHandle<()>) {
         ));
         driver.abort();
     }
-    // A driver that answered has only the CA record to finish, and an abort there would lose what the disk still needs.
+    // A driver that took the stop bounds its own exit, and an abort there would lose what the disk still needs.
     drop(driver.await);
 }
 
@@ -244,7 +244,6 @@ struct Driver {
 
 /// A shutdown held until the uplink's exit is done or `by` passes, on the clock of `started`.
 struct Exit {
-    done: oneshot::Sender<()>,
     by: Duration,
     exited: bool,
 }
@@ -287,10 +286,8 @@ impl Driver {
     async fn run(mut self, mut inputs: mpsc::Receiver<Input>) {
         loop {
             self.turn(&mut inputs).await;
-            if let Some(done) = self.exited() {
+            if self.exited() {
                 self.step(Event::Shutdown);
-                // Told before the record, whose disk has no bound; a stop that stopped waiting has nobody left to tell.
-                done.send(()).ok();
                 self.close_ca_record().await;
                 return;
             }
@@ -387,14 +384,12 @@ impl Driver {
             } => self.take_ca_command(enabled, reply),
             Input::Command { command, reply } => self.command(command, reply),
             Input::Sleep(edge) => self.observe(Fact::Sleep(edge)),
-            Input::Shutdown(done) => {
+            Input::Shutdown(taken) => {
+                // Told at once, so the stop's bound never cuts the exit short; one that gave up has nobody left to tell.
+                taken.send(()).ok();
                 let bound = Duration::from_millis(MIC_EXIT_MS);
                 let by = self.started.elapsed().saturating_add(bound);
-                self.exit = Some(Exit {
-                    done,
-                    by,
-                    exited: false,
-                });
+                self.exit = Some(Exit { by, exited: false });
                 self.observe(Fact::Exit);
             }
             Input::Audio(fact) => self.observe(Fact::Audio(fact)),
@@ -482,11 +477,13 @@ impl Driver {
         }
     }
 
-    /// The held shutdown's answer, once the uplink's exit and the CA record are done or out of time.
-    fn exited(&mut self) -> Option<oneshot::Sender<()>> {
-        let exit = self.exit.take()?;
+    /// Ends the held shutdown once the uplink's exit and the CA record are done or out of time.
+    fn exited(&mut self) -> bool {
+        let Some(exit) = self.exit.take() else {
+            return false;
+        };
         if exit.exited && self.ca.settled() {
-            return Some(exit.done);
+            return true;
         }
         if self.started.elapsed() >= exit.by {
             log(if exit.exited {
@@ -494,10 +491,10 @@ impl Driver {
             } else {
                 EXIT_BEFORE_RESTORE_LINE
             });
-            return Some(exit.done);
+            return true;
         }
         self.exit = Some(exit);
-        None
+        false
     }
 
     /// The link machine, then the server reading and the policy on its signals, a changed state and the clock, then one publish, then the effects.

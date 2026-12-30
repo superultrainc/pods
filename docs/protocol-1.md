@@ -286,11 +286,12 @@ A reply carries the request's `id` and `ok`.
   linked, the daemon clears the mode and uses the uplink for the rest of the span.
   On a first reason-6 refusal with Conversation Awareness enabled, the daemon
   saves a restore record and temporarily switches awareness off. The off write
-  follows only once the record is on disk. None is sent after a save that
-  fails, takes over two seconds, or outlasts the recording, the link or the
-  awareness setting it was for. The daemon suspends awareness only once this
-  connection reported, set or restored awareness on, and until then repeats
-  the mode and START as after any other refusal. A speech
+  follows only once the record is on disk, and the save must complete before
+  two seconds (`< 2 s`). None is sent after a save that fails, completes
+  later, or outlasts the recording, the link or the awareness setting it was
+  for. The daemon suspends awareness only once this connection reported, set
+  or restored awareness on, and until then repeats the mode and START as
+  after any other refusal. A speech
   report (0x4b) of level `0x08`, which says awareness is disabled, or a 50 ms
   cap advances the retry on the same recording, after the usual 90 ms DoAP
   mode settle. Level `0x04`, natural speech end, and level `0x09`, sent at
@@ -310,7 +311,8 @@ A reply carries the request's `id` and `ok`.
   follows it in that time, since it can be a late echo of the temporary write.
   An explicit awareness write overrides the restore. An explicit off is written
   and answered once the record is cleared, an explicit on is written at once and
-  clears the record afterwards. Forgetting the device clears its record.
+  clears the record afterwards. An on queued behind an earlier off waits for that
+  off to finish. Forgetting the device clears its record.
   When the last recorder leaves after START is confirmed, the daemon
   sends STOP immediately. If START has been sent and its answer is pending, the
   daemon waits for the answer before sending STOP, up to 500 ms from START.
@@ -411,7 +413,7 @@ therefore sees every change in order, or its connection closes.
 | `bad_value` | That setting does not take this value. | `set` with a `value` its `key` does not take, as `loud` for `noise` or `high` for `adaptive_level`. |
 | `unknown_key` | There is no setting by that name. | `set` with a `key` the table above does not list. |
 | `bad_request` | The daemon could not read the request. | See below. |
-| `timeout` | The AirPods did not answer in time. | The daemon's input queue, which the AirPods' packets share, was full. |
+| `timeout` | The AirPods did not answer in time. | The daemon's input queue, which the AirPods' packets share, or its queue of waiting `conversational_awareness` writes was full. |
 | `headless` | This daemon runs headless and has no window. | Not sent in protocol 1. |
 | `no_device` | There are no AirPods to act on. | A `do` found no AirPods to act on, as described under `do`. |
 | `ca_restore` | The daemon could not clear the CA restore record. | `set conversational_awareness false` could not read the restore record or durably cancel a pending restoration, so no setting was written. |

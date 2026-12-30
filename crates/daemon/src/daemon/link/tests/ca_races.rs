@@ -1,6 +1,8 @@
 //! CA record jobs that end late: the test is the disk, so what happens during a job is no matter of luck.
 
+use std::future::poll_fn;
 use std::path::Path;
+use std::task::Poll;
 use std::time::Duration;
 
 use pods_core::ca_restore::CaRestore;
@@ -20,6 +22,7 @@ use tokio::time::timeout;
 
 use super::super::{DeviceEvent, Driver, Input, STOP_WAIT_MS, queue, stop};
 use super::ca::{linked_driver, refuse_start};
+use super::driver::spin;
 use super::{HANG_LIMIT, device};
 use crate::daemon::both;
 use crate::daemon::ca_restore_file::{Answer, Edits, FILE_NAME, LoadOutcome, read, save};
@@ -368,16 +371,16 @@ fn a_suspension_drops_the_refused_clear_that_waits_for_its_retry() {
 }
 
 #[test]
-fn a_stop_is_answered_only_after_the_restored_record_is_cleared() {
+fn a_stop_ends_only_after_the_restored_record_is_cleared() {
     block_on_io(async {
         let owed = owing(&[device()]);
         let mut held = Held::new(&owed, false);
         held.driver.route_ca(CaRequest::Restore(device()));
         held.driver.take(Input::Shutdown(oneshot::channel().0));
         assert_eq!(held.job().await, edits(&[], &[device()]));
-        assert!(held.driver.exited().is_none(), "stopped during the clear");
+        assert!(!held.driver.exited(), "stopped during the clear");
         held.answer(&owed, Ok(&owing(&[]))).await;
-        assert!(held.driver.exited().is_some());
+        assert!(held.driver.exited());
     });
 }
 
@@ -507,8 +510,45 @@ fn a_stop_tries_the_clear_after_a_refused_save_once_and_then_ends() {
     });
 }
 
-/// Runs `begin` with the disk held, stops the driver, frees the disk past the stop's bound and reads what is left.
-fn stop_on_a_slow_disk(before: &CaRestore, begin: fn(&mut Driver)) -> CaRestore {
+#[test]
+fn audit_r6_failure_before_deadline() {
+    let cleared = Ok(owing(&[]));
+    for retried in [cleared, Err("directory sync failed again".to_owned())] {
+        block_on_io(async {
+            let mut held = Held::saving().await;
+            let (link, inputs) = queue();
+            let (taken, answer) = oneshot::channel();
+            link.send(Input::Shutdown(taken)).await.unwrap();
+            let running = tokio::spawn(held.driver.run(inputs));
+            // Far less than the exit's own 2 s.
+            let told = timeout(Duration::from_secs(1), answer).await;
+            told.expect("the stop was not told at once").unwrap();
+            tokio::time::sleep(QUIET).await;
+            assert!(!running.is_finished(), "ended with the save unanswered");
+
+            let failed = Answer {
+                before: Some(owing(&[])),
+                saved: Err("directory sync failed after rename".to_owned()),
+            };
+            held.answers.send(failed).await.unwrap();
+            let clear = timeout(HANG_LIMIT, held.jobs.recv()).await.unwrap();
+            assert_eq!(clear, Some(edits(&[], &[device()])));
+            let second = Answer {
+                before: Some(owing(&[device()])),
+                saved: retried,
+            };
+            held.answers.send(second).await.unwrap();
+            timeout(HANG_LIMIT, running).await.unwrap().unwrap();
+            assert!(held.jobs.try_recv().is_err(), "tried more than once");
+        });
+    }
+}
+
+/// More than `STOP_WAIT_MS` has over the driver's own exit, so an exit begun this late ends past the stop's bound.
+const LATE: Duration = Duration::from_millis(750);
+
+/// Runs `begin` with the disk held, stops the driver `late`, frees the disk past the stop's bound and reads what is left.
+fn stop_on_a_slow_disk(before: &CaRestore, late: Duration, begin: fn(&mut Driver)) -> CaRestore {
     let sandbox = tempfile::tempdir().unwrap();
     let path = sandbox.path().join(FILE_NAME);
     save(&path, before).unwrap();
@@ -526,7 +566,14 @@ fn stop_on_a_slow_disk(before: &CaRestore, begin: fn(&mut Driver)) -> CaRestore 
         assert!(driver.ca.in_flight());
 
         let (link, inputs) = queue();
-        let mut stopping = std::pin::pin!(stop(&link, tokio::spawn(driver.run(inputs))));
+        let running = tokio::spawn(driver.run(inputs));
+        tokio::task::yield_now().await;
+        let mut stopping = std::pin::pin!(stop(&link, running));
+        let asked = poll_fn(|context| Poll::Ready(stopping.as_mut().poll(context))).await;
+        assert!(asked.is_pending());
+        assert!(link.capacity() < link.max_capacity(), "nothing queued");
+        // Holds the runtime's only thread, so the driver cannot take the stop yet.
+        spin(late);
         let past_the_bound = Duration::from_millis(STOP_WAIT_MS).saturating_add(QUIET);
         let early = timeout(past_the_bound, stopping.as_mut()).await;
         assert!(early.is_err(), "stopped with the record unfinished");
@@ -552,9 +599,8 @@ fn written_on_reconnect(owed: &CaRestore) -> Vec<u8> {
     })
 }
 
-#[test]
-fn a_stop_clears_a_save_its_recording_gave_up_and_the_reconnect_leaves_ca_off() {
-    let after = stop_on_a_slow_disk(&owing(&[]), |driver| {
+fn stop_after_a_cancelled_save(late: Duration) {
+    let after = stop_on_a_slow_disk(&owing(&[]), late, |driver| {
         refuse_start(driver);
         driver.advance_ca();
         driver.packet(&setting(CONVERSATION_AWARENESS, OFF));
@@ -563,10 +609,9 @@ fn a_stop_clears_a_save_its_recording_gave_up_and_the_reconnect_leaves_ca_off() 
     assert_eq!(written_on_reconnect(&after), UNTOUCHED);
 }
 
-#[test]
-fn a_stop_puts_back_the_debt_of_an_off_that_never_left_and_the_reconnect_restores_ca() {
+fn stop_after_a_refused_off(late: Duration) {
     let owed = owing(&[device()]);
-    let after = stop_on_a_slow_disk(&owed, |driver| {
+    let after = stop_on_a_slow_disk(&owed, late, |driver| {
         let (reply, mut answer) = oneshot::channel();
         let command = Command::SetConversationalAwareness(false);
         driver.take(Input::Command { command, reply });
@@ -578,4 +623,24 @@ fn a_stop_puts_back_the_debt_of_an_off_that_never_left_and_the_reconnect_restore
     });
     assert_eq!(after, owed);
     assert_eq!(written_on_reconnect(&after), [ON]);
+}
+
+#[test]
+fn a_stop_clears_a_save_its_recording_gave_up_and_the_reconnect_leaves_ca_off() {
+    stop_after_a_cancelled_save(Duration::ZERO);
+}
+
+#[test]
+fn audit_r6_delayed_shutdown_cancelled() {
+    stop_after_a_cancelled_save(LATE);
+}
+
+#[test]
+fn a_stop_puts_back_the_debt_of_an_off_that_never_left_and_the_reconnect_restores_ca() {
+    stop_after_a_refused_off(Duration::ZERO);
+}
+
+#[test]
+fn audit_r6_delayed_shutdown_refused() {
+    stop_after_a_refused_off(LATE);
 }

@@ -31,7 +31,9 @@ impl Driver {
 
     /// Runs on a stopped machine, so commands are refused, nothing is sent and only the disk is brought up to date.
     pub(super) async fn close_ca_record(&mut self) {
-        let mut retry = true;
+        // A change that failed before the stop came here is due now, and that is its one more try.
+        let mut retry = self.ca.deadline().is_none();
+        self.ca.retry_now();
         self.advance_ca();
         while self.ca.in_flight.is_some() {
             let answer = poll_fn(|context| self.ca.poll_answer(context)).await;
