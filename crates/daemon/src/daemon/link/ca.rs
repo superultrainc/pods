@@ -18,40 +18,58 @@ impl Driver {
         }
     }
 
-    pub(super) fn prepare_ca_command(&mut self, command: Command) -> Result<(), CommandError> {
+    /// The device whose restore this command cancelled, if one was owed.
+    pub(super) fn prepare_ca_command(
+        &mut self,
+        command: Command,
+    ) -> Result<Option<BdAddr>, CommandError> {
         if matches!(command, Command::SetConversationalAwareness(_))
             && let Some(device) = self.machine.connected_device()
             && self.hub.state().capabilities().conversational_awareness
-            && let Err(error) = self.cancel_ca_durably(device)
         {
-            log(&error);
-            return Err(CommandError::CaRestore);
+            let cancelled = self.cancel_ca_durably(device).map_err(|error| {
+                log(&error);
+                CommandError::CaRestore
+            })?;
+            return Ok(cancelled.then_some(device));
         }
-        Ok(())
+        Ok(None)
     }
 
-    fn cancel_ca_durably(&mut self, device: BdAddr) -> Result<(), String> {
+    /// A write that never left changed nothing on the pods, so the cancelled restore is owed again.
+    pub(super) fn reclaim_unsent_ca(&mut self, device: BdAddr) {
+        if matches!(self.fed_back.front(), Some(Input::SendFailed)) {
+            let mut owed = self.policy.ca_restore_devices().clone();
+            owed.insert(device);
+            self.policy.set_ca_restore_devices(owed);
+            self.persist_ca();
+        }
+    }
+
+    fn cancel_ca_durably(&mut self, device: BdAddr) -> Result<bool, String> {
         let mut owed = self.policy.ca_restore_devices().clone();
+        let mut cancelled = owed.contains(device);
         // A failed directory sync can leave the old record replayable after its removal.
-        if owed.contains(device) || self.ca_save_retry.is_some() {
+        if cancelled || self.ca_save_retry.is_some() {
             owed.remove(device);
             self.save_ca(&owed)?;
             self.ca_save_retry = None;
             self.policy.set_ca_restore_devices(owed);
         } else if let Some(path) = self.ca_restore_path.as_deref() {
             let mut saved = ca_restore_file::read(path)?;
-            if !saved.contains(device) && !self.ca_clear_needs_sync {
-                return Ok(());
+            cancelled = saved.contains(device);
+            if !cancelled && !self.ca_clear_needs_sync {
+                return Ok(false);
             }
             saved.remove(device);
             self.ca_clear_needs_sync = true;
             self.save_ca(&saved)?;
         } else {
-            return Ok(());
+            return Ok(false);
         }
         drop(self.policy.forget_ca_restore(device));
         self.machine.set_ca_suspended(false);
-        Ok(())
+        Ok(cancelled)
     }
 
     /// The connected state never publishes the temporary off value from a reconnect report.
@@ -116,7 +134,7 @@ impl Driver {
         if owed.contains(device) {
             owed.remove(device);
             self.policy.set_ca_restore_devices(owed);
-            self.persist_ca_clear();
+            self.persist_ca();
         }
     }
 
@@ -125,11 +143,11 @@ impl Driver {
             .ca_save_retry
             .is_some_and(|at| self.started.elapsed() >= at)
         {
-            self.persist_ca_clear();
+            self.persist_ca();
         }
     }
 
-    fn persist_ca_clear(&mut self) {
+    fn persist_ca(&mut self) {
         let owed = self.policy.ca_restore_devices().clone();
         self.ca_save_retry = match self.save_ca(&owed) {
             Ok(()) => None,

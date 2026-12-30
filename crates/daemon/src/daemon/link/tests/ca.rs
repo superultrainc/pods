@@ -162,34 +162,69 @@ fn an_explicit_write_clears_disk_only_debt_and_keeps_the_other_device() {
         .build()
         .unwrap()
         .block_on(async {
-            let sandbox = tempfile::tempdir().unwrap();
-            let path = sandbox.path().join(FILE_NAME);
-            let other = [2, 0, 0, 0, 0, 2].into();
-            let mut disk = CaRestore::default();
-            disk.insert(other);
-            disk.insert(device());
-            ca_restore_file::save(&path, &disk).unwrap();
-            let (mut driver, peer) = linked_driver(&path, CaRestore::default());
-            let (reply, answer) = oneshot::channel();
+            for enabled in [false, true] {
+                let sandbox = tempfile::tempdir().unwrap();
+                let path = sandbox.path().join(FILE_NAME);
+                let other = [2, 0, 0, 0, 0, 2].into();
+                let mut disk = CaRestore::default();
+                disk.insert(other);
+                disk.insert(device());
+                ca_restore_file::save(&path, &disk).unwrap();
+                let (mut driver, peer) = linked_driver(&path, CaRestore::default());
+                let (reply, answer) = oneshot::channel();
 
-            driver.take(Input::Command {
-                command: Command::SetConversationalAwareness(false),
-                reply,
-            });
+                driver.take(Input::Command {
+                    command: Command::SetConversationalAwareness(enabled),
+                    reply,
+                });
 
-            disk.remove(device());
-            assert_eq!(ca_restore_file::load(&path), disk);
-            assert!(driver.policy.ca_restore_devices().is_empty());
-            let mut buffer =
-                ControlCommand::switch(ControlId::CONVERSATIONAL_AWARENESS, false).frame();
-            let expected = buffer;
-            assert_eq!(
-                peer.try_recv(&mut buffer).unwrap(),
-                Received::Sdu(buffer.len())
-            );
-            assert_eq!(buffer, expected);
-            driver.tick();
-            assert_eq!(answer.await.unwrap(), Outcome::Sent);
+                disk.remove(device());
+                assert_eq!(ca_restore_file::load(&path), disk, "{enabled}");
+                assert!(driver.policy.ca_restore_devices().is_empty());
+                let mut buffer =
+                    ControlCommand::switch(ControlId::CONVERSATIONAL_AWARENESS, enabled).frame();
+                let expected = buffer;
+                assert_eq!(
+                    peer.try_recv(&mut buffer).unwrap(),
+                    Received::Sdu(buffer.len())
+                );
+                assert_eq!(buffer, expected);
+                driver.tick();
+                assert_eq!(answer.await.unwrap(), Outcome::Sent);
+            }
+        });
+}
+
+#[test]
+fn an_explicit_write_that_never_left_keeps_the_restore_owed() {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            for enabled in [false, true] {
+                let sandbox = tempfile::tempdir().unwrap();
+                let path = sandbox.path().join(FILE_NAME);
+                let mut owed = CaRestore::default();
+                owed.insert(device());
+                ca_restore_file::save(&path, &owed).unwrap();
+                let (mut driver, peer) = linked_driver(&path, owed.clone());
+                drop(peer);
+                let (reply, mut answer) = oneshot::channel();
+
+                driver.take(Input::Command {
+                    command: Command::SetConversationalAwareness(enabled),
+                    reply,
+                });
+                let failed = driver.fed_back.pop_front().unwrap();
+                assert!(matches!(failed, Input::SendFailed));
+                driver.take(failed);
+
+                let refused = Outcome::Refused(CommandError::NotConnected);
+                assert_eq!(answer.try_recv().unwrap(), refused);
+                assert_eq!(ca_restore_file::load(&path), owed, "{enabled}");
+                assert_eq!(*driver.policy.ca_restore_devices(), owed, "{enabled}");
+            }
         });
 }
 

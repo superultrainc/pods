@@ -369,14 +369,20 @@ impl Driver {
             Input::SendFailed => self.step(Event::SendFailed),
             Input::CaSuspendFailed => self.observe(Fact::Dictation(DictationFact::CaSuspendFailed)),
             Input::Command { command, reply } => {
-                if let Err(error) = self.prepare_ca_command(command) {
-                    reply.send(Outcome::Refused(error)).ok();
-                    return;
-                }
+                let cancelled = match self.prepare_ca_command(command) {
+                    Ok(cancelled) => cancelled,
+                    Err(error) => {
+                        reply.send(Outcome::Refused(error)).ok();
+                        return;
+                    }
+                };
                 let ticket = Ticket(self.next_ticket);
                 self.next_ticket = self.next_ticket.wrapping_add(1);
                 self.replies.insert(ticket, reply);
                 self.step(Event::Command { ticket, command });
+                if let Some(device) = cancelled {
+                    self.reclaim_unsent_ca(device);
+                }
             }
             Input::Sleep(edge) => self.observe(Fact::Sleep(edge)),
             Input::Shutdown(done) => {

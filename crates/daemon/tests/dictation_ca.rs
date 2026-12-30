@@ -409,4 +409,42 @@ mod tests {
         fixture.no_uplink();
         fixture.finish();
     }
+
+    #[test]
+    fn a_disk_only_record_must_clear_and_sync_before_an_explicit_off_succeeds() {
+        let fixture = refusing_fixture();
+        let path = restore_file(&fixture);
+        let directory = path.parent().unwrap();
+        let root = fixture.rig.session().dir.path();
+        assert!(root.is_absolute());
+        assert_eq!(directory, root.join("state/pods"));
+        let original = fs::metadata(directory).unwrap().permissions();
+        // Write and search permit the rename and the unlink, while the directory sync requires read.
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o300)).unwrap();
+        let listed = fixture.list(CAPTURE);
+        let recorder = support::pipewire::record(&fixture.rig, &fixture.server, "dictation.wav");
+        uplink(&fixture);
+        assert_owed(&fixture);
+
+        let args = ["set", "conversational_awareness", "false"];
+        let refused = [(); 2].map(|()| fixture.rig.client(&args));
+        let removed = !path.exists();
+        fs::set_permissions(directory, original).unwrap();
+        assert!(removed);
+        for denied in refused {
+            let error = String::from_utf8_lossy(&denied.stderr);
+            assert!(!denied.status.success(), "{denied:?}");
+            assert!(error.contains("CA restore"), "{error}");
+        }
+        let pods = &fixture.device.pods;
+        assert!(pods.wait_heard(&ca(CA_OFF), 1, MODE_SETTLE).is_err());
+
+        let accepted = fixture.rig.client(&args);
+        assert!(accepted.status.success(), "{accepted:?}");
+        heard(&fixture, &ca(CA_OFF), 1);
+        assert!(!path.exists());
+        fixture.audio.remove_recorder(listed);
+        drop(recorder.finish());
+        fixture.finish();
+    }
 }
