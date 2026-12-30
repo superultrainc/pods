@@ -18,7 +18,7 @@ impl Driver {
     }
 
     /// The connected state never publishes the temporary off value from a reconnect report.
-    pub(super) fn ca_before_publish(&mut self, next: &mut State, effects: &mut Vec<Effect>) {
+    pub(super) fn ca_before_publish(&mut self, effects: &mut Vec<Effect>) {
         effects.retain(|effect| {
             let Effect::ConversationalAwareness(request) = *effect else {
                 return true;
@@ -27,14 +27,7 @@ impl Driver {
                 CaRequest::RestoreOnReconnect(device) => {
                     self.restore_ca(device);
                 }
-                CaRequest::Clear(device) => {
-                    if self.machine.connected_device() == Some(device)
-                        && !next.capabilities().conversational_awareness
-                    {
-                        next.conversational_awareness = false;
-                    }
-                    self.clear_ca(device);
-                }
+                CaRequest::Clear(device) => self.clear_ca(device),
                 CaRequest::Suspend(_) | CaRequest::Restore(_) => return true,
             }
             false

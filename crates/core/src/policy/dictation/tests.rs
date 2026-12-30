@@ -488,7 +488,7 @@ fn aborted_settling_waits_for_mode_settle_before_mode_off() {
         assert_eq!(session.deadline(), Some(Duration::from_millis(SETTLED_AT)));
         assert_eq!(tick_session(&mut session, SETTLED_AT - 1, None), []);
         assert_eq!(
-            tick_session(&mut session, SETTLED_AT, None),
+            tick_session(&mut session, SETTLED_AT, Some(stop)),
             [Effect::Dictation(DictationRequest::ModeOff)]
         );
         assert_eq!(session.code(), None);

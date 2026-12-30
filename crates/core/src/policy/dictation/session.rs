@@ -165,9 +165,8 @@ impl Session {
                 let settling = Phase::Settling { since, tried, owed };
                 let due = settling.deadline(self.inhibit).is_some_and(|at| now >= at);
                 if matches!(stop, Some(Stop::Sleep)) || (due && owed.is_some()) {
-                    return self.finish_without_start(effects);
-                }
-                if due {
+                    mode_off(effects)
+                } else if due {
                     if self.inhibit == Inhibit::Pending {
                         log(
                             effects,
@@ -196,9 +195,10 @@ impl Session {
                     || matches!(stop, Some(Stop::Exit | Stop::Sleep))
                 {
                     if owed.is_some() {
-                        return self.finish_without_start(effects);
+                        mode_off(effects)
+                    } else {
+                        mode_on(tried.saturating_add(1), now, effects)
                     }
-                    mode_on(tried.saturating_add(1), now, effects)
                 } else {
                     Phase::WaitingCa { since, tried, owed }
                 }
@@ -239,12 +239,6 @@ impl Session {
             self.inhibit = Inhibit::Resolved;
         }
         !was_spent && stop.is_none() && matches!(self.phase, Phase::Spent)
-    }
-
-    fn finish_without_start(&mut self, effects: &mut Vec<Effect>) -> bool {
-        self.phase = mode_off(effects);
-        self.inhibit = Inhibit::Resolved;
-        false
     }
 
     fn starting(

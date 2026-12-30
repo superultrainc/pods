@@ -536,7 +536,7 @@ impl Driver {
         if let Event::DeviceGone(device) = event {
             effects.extend(self.policy.forget_ca_restore(device));
         }
-        self.ca_before_publish(&mut next, &mut effects);
+        self.ca_before_publish(&mut effects);
         let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, event == Event::Tick);

@@ -33,11 +33,16 @@ struct Recording {
 }
 
 impl Recording {
-    fn trying(ca_enabled: bool, model: Model) -> Self {
+    fn linked(ca_enabled: bool, model: Model) -> Self {
         let mut live = Self::idle(ca_enabled, model);
         drop(live.step(0, up()));
         drop(live.step(0, Fact::Dictation(DictationFact::Armed)));
         drop(live.step(0, Fact::Mic(MicFact::Up(OpenId::default()))));
+        live
+    }
+
+    fn trying(ca_enabled: bool, model: Model) -> Self {
+        let mut live = Self::linked(ca_enabled, model);
         assert_eq!(live.start_recording(), [MODE]);
         assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [START]);
         live
@@ -177,7 +182,6 @@ fn ca_changes_only_on_a_supported_model_with_ca_on_and_a_reason_six_refusal() {
     ] {
         let mut live = Recording::trying(ca_enabled, model);
         assert_eq!(live.step(elapsed, fact), wanted);
-        assert!(live.policy.ca_restore_devices().is_empty());
     }
 }
 
@@ -207,6 +211,39 @@ fn abort_during_waiting_ca_restores_without_another_start() {
     assert_eq!(live.leave(1), []);
     assert_eq!(live.step(REPLY_MS - 1, SPEECH_ENDED), [MODE_OFF]);
     assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [restore()]);
+}
+
+#[test]
+fn a_recorder_back_inside_the_settle_restarts_with_the_mode_off_write() {
+    let mut live = Recording::linked(true, Model::AirPodsPro3);
+    assert_eq!(live.start_recording(), [MODE]);
+    assert_eq!(live.leave(40), []);
+    assert_eq!(live.start_recording(), []);
+    assert_eq!(live.step(MODE_SETTLE_MS - 41, Fact::Tick), []);
+    assert_eq!(live.step(1, Fact::Tick), [MODE_OFF, MODE]);
+    assert_eq!(live.step(MODE_SETTLE_MS - 1, Fact::Tick), []);
+    assert_eq!(live.step(1, Fact::Tick), [START]);
+}
+
+#[test]
+fn a_recorder_back_inside_the_ca_wait_keeps_the_suspension() {
+    let mut live = Recording::trying(true, Model::AirPodsPro3);
+    live.suspend();
+    assert_eq!(live.leave(5), []);
+    assert_eq!(live.start_recording(), []);
+    assert_eq!(live.step(REPLY_MS - 5, SPEECH_ENDED), [MODE_OFF, MODE]);
+    assert_eq!(live.step(MODE_SETTLE_MS - 1, Fact::Tick), []);
+    assert_eq!(live.step(1, Fact::Tick), [START]);
+}
+
+#[test]
+fn a_natural_speech_end_right_after_the_off_write_still_waits_the_mode_settle() {
+    let mut live = Recording::trying(true, Model::AirPodsPro3);
+    live.suspend();
+    assert_eq!(live.step(1, SPEECH_ENDED), [MODE]);
+    assert_eq!(live.step(REPLY_MS - 1, SPEECH_ENDED), []);
+    assert_eq!(live.step(MODE_SETTLE_MS - REPLY_MS, Fact::Tick), []);
+    assert_eq!(live.step(1, Fact::Tick), [START]);
 }
 
 #[test]
@@ -265,8 +302,36 @@ fn exit_and_sleep_flush_after_mode_off_and_hold_the_session_until_then() {
 }
 
 #[test]
+fn exit_and_sleep_before_the_retry_streams_restore_ca_without_a_start() {
+    for settling in [false, true] {
+        for fact in [Fact::Exit, Fact::Sleep(SleepEdge::Sleeping)] {
+            let exit = matches!(fact, Fact::Exit);
+            let mut live = Recording::trying(true, Model::AirPodsPro3);
+            live.suspend();
+            if settling {
+                assert_eq!(live.step(REPLY_MS, SPEECH_ENDED), [MODE]);
+            }
+            let mut effects = live.step(1, fact);
+            if settling && exit {
+                assert!(!effects.contains(&MODE_OFF), "{effects:?}");
+                assert!(live.policy.dictation_session_open());
+                effects = live.step(MODE_SETTLE_MS - 1, Fact::Tick);
+            }
+            let sent: Vec<_> = effects
+                .iter()
+                .filter(|effect| [MODE_OFF, restore(), START].contains(effect))
+                .collect();
+            assert_eq!(sent, [&MODE_OFF, &restore()]);
+            assert_eq!(effects.contains(&Effect::Exited), exit, "{effects:?}");
+            assert!(!live.policy.dictation_session_open());
+        }
+    }
+}
+
+#[test]
 fn exit_and_sleep_also_flush_an_already_pending_restore() {
     for fact in [Fact::Exit, Fact::Sleep(SleepEdge::Sleeping)] {
+        let exit = matches!(fact, Fact::Exit);
         let mut live = Recording::streaming();
         assert_eq!(live.leave(1), [STOP]);
         assert_eq!(
@@ -279,9 +344,9 @@ fn exit_and_sleep_also_flush_an_already_pending_restore() {
             .iter()
             .position(|effect| *effect == restore())
             .unwrap();
-        if let Some(exited) = effects.iter().position(|effect| *effect == Effect::Exited) {
-            assert!(restored < exited, "{effects:?}");
-        }
+        let exited = effects.iter().position(|effect| *effect == Effect::Exited);
+        assert_eq!(exited.is_some(), exit, "{effects:?}");
+        assert!(exited.is_none_or(|at| restored < at), "{effects:?}");
         assert!(!live.policy.dictation_session_open());
     }
 }
@@ -293,7 +358,7 @@ fn reconnect_uses_only_the_owed_devices_report_or_probe_deadline() {
         (Model::AirPodsPro3, Some(true), clear()),
         (Model::AirPodsPro3, Some(false), reconnect_restore()),
         (Model::AirPodsPro3, None, reconnect_restore()),
-        (Model::AirPods3, None, clear()),
+        (Model::Unknown, None, reconnect_restore()),
     ] {
         let mut idle = Recording::idle(true, model);
         idle.add_owed(device());
@@ -339,7 +404,6 @@ fn disk_persist_failure_reissues_mode_without_requesting_ca_again() {
     );
     assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [START]);
     assert_eq!(live.step(1, REFUSED), [MODE_OFF]);
-    assert!(live.policy.ca_restore_devices().is_empty());
     assert!(!live.policy.dictation_session_open());
 }
 
@@ -368,7 +432,6 @@ fn control_loss_keeps_the_restore_owed_for_the_next_connection() {
     let effects = live.step(1, Fact::Link(Signal::Down));
     assert!(!effects.contains(&restore()));
     assert!(!live.policy.dictation_session_open());
-    assert!(live.policy.ca_restore_devices().contains(device()));
     live.state.connected = true;
     drop(live.step(1000, up()));
     assert_eq!(

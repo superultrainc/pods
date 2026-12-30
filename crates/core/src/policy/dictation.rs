@@ -126,7 +126,7 @@ impl Dictation {
         effects: &mut Vec<Effect>,
     ) -> bool {
         let flush = self.exiting || self.asleep;
-        self.ca.step(state, fact, now, flush, effects);
+        self.ca.step(fact, now, flush, effects);
         let first_effect = effects.len();
         let link_down = matches!(fact, Fact::Link(Signal::Down | Signal::Lost { .. }));
         let fallback = if self.armed() {

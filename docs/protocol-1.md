@@ -293,8 +293,8 @@ A reply carries the request's `id` and `ok`.
   window reuses the suspension. Sleep or exit restores awareness as soon as
   the mode clears, before releasing the delay lock or shutting down. A
   reconnect uses the saved record for that exact device. An on report clears
-  the record, an off report restores awareness immediately, and a supported
-  device that sends neither gets a restore after one second. Temporary writes
+  the record, an off report restores awareness immediately, and a device
+  that sends neither gets a restore after one second. Temporary writes
   keep `conversational_awareness` true and leave `ca_changes_total` unchanged.
   An explicit awareness write overrides the restore. Forgetting the device
   clears its record.

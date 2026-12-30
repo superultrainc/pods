@@ -63,7 +63,6 @@ impl CaSuspend {
 
     pub(super) fn step(
         &mut self,
-        state: &State,
         fact: &Fact,
         now: Duration,
         flush: bool,
@@ -114,13 +113,8 @@ impl CaSuspend {
             (Probe { .. }, Fact::Link(Signal::ConversationalAwarenessReported(false))) => {
                 CaRequest::RestoreOnReconnect(device)
             }
-            (Probe { until }, _) if now >= until => {
-                if state.capabilities().conversational_awareness {
-                    CaRequest::RestoreOnReconnect(device)
-                } else {
-                    CaRequest::Clear(device)
-                }
-            }
+            // Only a device that supports CA is ever owed, and its model can still be unread here.
+            (Probe { until }, _) if now >= until => CaRequest::RestoreOnReconnect(device),
             (RestorePending { at }, _) if now >= at || flush => CaRequest::Restore(device),
             _ => return,
         };
