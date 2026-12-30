@@ -180,7 +180,7 @@ fn an_explicit_write_clears_disk_only_debt_and_keeps_the_other_device() {
 
                 disk.remove(device());
                 assert_eq!(ca_restore_file::load(&path), disk, "{enabled}");
-                assert!(driver.policy.ca_restore_devices().is_empty());
+                assert_eq!(*driver.policy.ca_restore_devices(), disk, "{enabled}");
                 let mut buffer =
                     ControlCommand::switch(ControlId::CONVERSATIONAL_AWARENESS, enabled).frame();
                 let expected = buffer;
@@ -202,13 +202,19 @@ fn an_explicit_write_that_never_left_keeps_the_restore_owed() {
         .build()
         .unwrap()
         .block_on(async {
-            for enabled in [false, true] {
+            for (enabled, disk_only) in [(false, false), (true, false), (true, true)] {
                 let sandbox = tempfile::tempdir().unwrap();
                 let path = sandbox.path().join(FILE_NAME);
                 let mut owed = CaRestore::default();
+                owed.insert([2, 0, 0, 0, 0, 2].into());
                 owed.insert(device());
                 ca_restore_file::save(&path, &owed).unwrap();
-                let (mut driver, peer) = linked_driver(&path, owed.clone());
+                let known = if disk_only {
+                    CaRestore::default()
+                } else {
+                    owed.clone()
+                };
+                let (mut driver, peer) = linked_driver(&path, known);
                 drop(peer);
                 let (reply, mut answer) = oneshot::channel();
 
@@ -222,6 +228,7 @@ fn an_explicit_write_that_never_left_keeps_the_restore_owed() {
 
                 let refused = Outcome::Refused(CommandError::NotConnected);
                 assert_eq!(answer.try_recv().unwrap(), refused);
+                assert_eq!(driver.machine.connected_device(), None);
                 assert_eq!(ca_restore_file::load(&path), owed, "{enabled}");
                 assert_eq!(*driver.policy.ca_restore_devices(), owed, "{enabled}");
             }

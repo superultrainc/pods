@@ -49,24 +49,23 @@ impl Driver {
     fn cancel_ca_durably(&mut self, device: BdAddr) -> Result<bool, String> {
         let mut owed = self.policy.ca_restore_devices().clone();
         let mut cancelled = owed.contains(device);
-        // A failed directory sync can leave the old record replayable after its removal.
-        if cancelled || self.ca_save_retry.is_some() {
-            owed.remove(device);
-            self.save_ca(&owed)?;
-            self.ca_save_retry = None;
-            self.policy.set_ca_restore_devices(owed);
-        } else if let Some(path) = self.ca_restore_path.as_deref() {
-            let mut saved = ca_restore_file::read(path)?;
-            cancelled = saved.contains(device);
+        if !cancelled && self.ca_save_retry.is_none() {
+            let Some(path) = self.ca_restore_path.as_deref() else {
+                return Ok(false);
+            };
+            // The disk can still owe devices that a failed save kept out of the policy.
+            owed = ca_restore_file::read(path)?;
+            cancelled = owed.contains(device);
+            // A failed directory sync can leave the old record replayable after its removal.
             if !cancelled && !self.ca_clear_needs_sync {
                 return Ok(false);
             }
-            saved.remove(device);
             self.ca_clear_needs_sync = true;
-            self.save_ca(&saved)?;
-        } else {
-            return Ok(false);
         }
+        owed.remove(device);
+        self.save_ca(&owed)?;
+        self.ca_save_retry = None;
+        self.policy.set_ca_restore_devices(owed);
         drop(self.policy.forget_ca_restore(device));
         self.machine.set_ca_suspended(false);
         Ok(cancelled)
