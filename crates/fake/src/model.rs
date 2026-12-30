@@ -178,6 +178,7 @@ impl Model {
         let change = Change::Setting { identifier, value };
         // corner: assumed until measured on hardware, a value the pods already hold is confirmed like a new one
         self.apply(change);
+        // Measured on Pro 3 (A3063): a CA write is answered with a speech level and never echoed.
         if self.refuse_while_ca_on && identifier == CONVERSATION_AWARENESS {
             return match value {
                 CA_ON => vec![awareness_of(CA_IDLE)],

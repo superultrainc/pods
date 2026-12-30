@@ -9,7 +9,7 @@ mod tests {
     use super::support;
 
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
@@ -22,10 +22,10 @@ mod tests {
 
     use pods_samples::{CONVERSATION_AWARENESS, setting};
 
-    use support::dictation::{CAPTURE, Fixture, HOST_STOP};
+    use support::dictation::{CAPTURE, Fixture, HOST_STOP, uplink};
     use support::recording::{assert_sounds, frames_at};
     use support::watch::Watch;
-    use support::{HANG_LIMIT, pause, wait_for};
+    use support::{HANG_LIMIT, wait_for};
 
     const CA_ON: u8 = 1;
     const CA_OFF: u8 = 2;
@@ -106,15 +106,13 @@ mod tests {
     }
 
     #[test]
-    fn aborted_40ms_dictation_holds_mode_off_for_90ms() {
-        const ABORT_AFTER: Duration = Duration::from_millis(40);
+    fn aborted_dictation_holds_mode_off_for_90ms() {
         let fixture = Fixture::new();
         let listed = fixture.list(CAPTURE);
         let recorder = fixture.capture();
         let pods = &fixture.device.pods;
         let on = pods.wait_heard(&doap_mode_on(), 1, HANG_LIMIT).unwrap()[0].at;
 
-        pause(ABORT_AFTER.saturating_sub(on.elapsed()));
         fixture.audio.remove_recorder(listed);
         drop(recorder.finish());
 
@@ -141,6 +139,11 @@ mod tests {
         assert_owed(&fixture);
         assert!(heard(&fixture, &doap_mode_on(), 2) >= suspended);
         fixture.streaming(2);
+        // Pro 3 never echoes the off write, so the test sends the echo other firmware may.
+        fixture
+            .device
+            .pods
+            .set_setting(CONVERSATION_AWARENESS, CA_OFF);
         let before = usize::try_from(recorder.frames_on_disk()).unwrap();
         let extra = frames_at(CAPTURE_AFTER_STREAM, recorder.rate());
         recorder.wait_frames(before.saturating_add(extra), HANG_LIMIT);
@@ -167,6 +170,25 @@ mod tests {
         wait_cleared(&fixture);
         watch_ca_on(&watch, |state| state["mic_dictation"] == "armed");
         fixture.no_uplink();
+        fixture.finish();
+    }
+
+    #[test]
+    fn an_unwritable_record_leaves_ca_alone_and_takes_the_uplink() {
+        let fixture = refusing_fixture();
+        symlink("absent", restore_file(&fixture)).unwrap();
+        let listed = fixture.list(CAPTURE);
+        let recorder = fixture.capture();
+        uplink(&fixture);
+        let pods = &fixture.device.pods;
+        assert_eq!(pods.doap().starts(), 2);
+        for value in [CA_OFF, CA_ON] {
+            let written = pods.wait_heard(&ca(value), 1, MODE_SETTLE.saturating_mul(2));
+            assert!(written.is_err(), "CA {value} was written with no record");
+        }
+        assert_eq!(fixture.rig.status()["conversational_awareness"], true);
+        fixture.audio.remove_recorder(listed);
+        drop(recorder.finish());
         fixture.finish();
     }
 
@@ -241,34 +263,55 @@ mod tests {
     }
 
     #[test]
-    fn user_disables_ca_mid_dictation_cancels_restore() {
-        let fixture = refusing_fixture();
+    fn sleep_mid_dictation_restores_ca_before_releasing_the_delay_lock() {
+        let mut fixture = refusing_fixture();
         let listed = fixture.list(CAPTURE);
-        let recorder = fixture.capture();
+        let recorder = support::pipewire::record(&fixture.rig, &fixture.server, "dictation.wav");
         fixture.streaming(2);
         assert_owed(&fixture);
 
-        let result = fixture
-            .rig
-            .client(&["set", "conversational_awareness", "false"]);
-        assert!(result.status.success(), "{result:?}");
+        support::sleep::sleep(&mut fixture.rig);
+        let off = heard(&fixture, &doap_mode_off(), 1);
+        let restored = heard(&fixture, &ca(CA_ON), 1);
+        assert!(restored >= off);
+        assert!(restored <= support::sleep::inhibitor_closed(&fixture.rig, 0));
         assert!(!restore_file(&fixture).exists());
-        heard(&fixture, &ca(CA_OFF), 2);
-        let state = fixture.rig.status();
-        assert_eq!(state["conversational_awareness"], false);
-        assert_eq!(state["ca_changes_total"], 1);
         fixture.audio.remove_recorder(listed);
         drop(recorder.finish());
-        fixture.stopped(1);
-        assert!(
-            fixture
-                .device
-                .pods
-                .wait_heard(&ca(CA_ON), 1, MODE_SETTLE.saturating_mul(2))
-                .is_err()
-        );
-        assert_eq!(fixture.rig.status()["conversational_awareness"], false);
         fixture.no_uplink();
         fixture.finish();
+    }
+
+    #[test]
+    fn a_user_write_of_either_value_mid_dictation_cancels_the_restore() {
+        // The off case follows the suspension's own off write, the on case is the first on write.
+        for (word, enabled, value, count) in [("false", false, CA_OFF, 2), ("true", true, CA_ON, 1)]
+        {
+            let fixture = refusing_fixture();
+            let listed = fixture.list(CAPTURE);
+            let recorder = fixture.capture();
+            fixture.streaming(2);
+            assert_owed(&fixture);
+
+            let result = fixture
+                .rig
+                .client(&["set", "conversational_awareness", word]);
+            assert!(result.status.success(), "{result:?}");
+            assert!(!restore_file(&fixture).exists());
+            heard(&fixture, &ca(value), count);
+            let state = fixture.rig.status();
+            assert_eq!(state["conversational_awareness"], enabled);
+            assert_eq!(state["ca_changes_total"], 1);
+            fixture.audio.remove_recorder(listed);
+            drop(recorder.finish());
+            fixture.stopped(1);
+            let restored = usize::from(enabled).saturating_add(1);
+            let wait = MODE_SETTLE.saturating_mul(2);
+            let pods = &fixture.device.pods;
+            assert!(pods.wait_heard(&ca(CA_ON), restored, wait).is_err());
+            assert_eq!(fixture.rig.status()["conversational_awareness"], enabled);
+            fixture.no_uplink();
+            fixture.finish();
+        }
     }
 }

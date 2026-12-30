@@ -10,15 +10,17 @@ use pods_core::state::State;
 use pods_fake::pair;
 use pods_proto::control::{ControlCommand, ControlId};
 use pods_proto::model::Model;
-use pods_samples::{features_ack, handshake_ack};
+use pods_samples::{battery, features_ack, handshake_ack};
 use pods_sys::l2cap::{Channel, Received};
 use tokio::runtime::Builder;
 use tokio::sync::mpsc;
+use tokio::time::timeout;
 
-use super::super::{Driver, Input, Open, REQUEST_QUEUE, queue};
-use super::{device, refusing, unread_outlets};
+use super::super::{Driver, Input, Open, REQUEST_QUEUE, Turn, queue};
+use super::{HANG_LIMIT, device, refusing, unread_outlets};
 use crate::daemon::ca_restore_file::{self, FILE_NAME};
 use crate::daemon::hub::Hub;
+use crate::daemon::prefs::RETRY_PAUSE;
 
 fn linked_driver(path: &Path, owed: CaRestore) -> (Driver, Channel) {
     let (link, _inputs) = queue();
@@ -36,6 +38,7 @@ fn linked_driver(path: &Path, owed: CaRestore) -> (Driver, Channel) {
         Event::ChannelOpened,
         Event::Packet(&handshake_ack()),
         Event::Packet(&features_ack()),
+        Event::Packet(&battery()),
     ] {
         drop(driver.machine.step(&mut state, event, Duration::ZERO));
     }
@@ -97,6 +100,33 @@ fn a_failed_restore_write_keeps_the_record_for_reconnect() {
             ));
             assert_eq!(ca_restore_file::load(&path), owed);
             assert_eq!(*driver.policy.ca_restore_devices(), owed);
+        });
+}
+
+#[test]
+fn a_record_that_would_not_clear_is_cleared_after_the_retry_pause() {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let sandbox = tempfile::tempdir().unwrap();
+            let path = sandbox.path().join(FILE_NAME);
+            let mut owed = CaRestore::default();
+            owed.insert(device());
+            let (mut driver, _peer) = linked_driver(&path, owed.clone());
+            fs::create_dir(&path).unwrap();
+            driver.route_ca(CaRequest::Clear(device()));
+            assert!(driver.policy.ca_restore_devices().is_empty());
+
+            fs::remove_dir(&path).unwrap();
+            ca_restore_file::save(&path, &owed).unwrap();
+            driver.started = driver.started.checked_sub(RETRY_PAUSE).unwrap();
+            let (_link, mut inputs) = queue();
+            let turn = timeout(HANG_LIMIT, driver.wait(&mut inputs)).await.unwrap();
+            assert!(matches!(turn, Turn::Tick));
+            driver.tick();
+            assert!(!path.exists());
         });
 }
 
