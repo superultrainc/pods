@@ -6,6 +6,8 @@ mod support;
 
 #[cfg(test)]
 mod tests {
+    mod dictation_ca_pairs;
+
     use super::support;
 
     use std::fs;

@@ -6,7 +6,7 @@ use pods_samples::{MODEL_NUMBER, awareness_of};
 
 use super::*;
 use crate::policy::audio::{AudioFact, AudioRequest, Recorders};
-use crate::policy::{MicFact, OpenId, Policy, UplinkRequest};
+use crate::policy::{MicFact, MicRequest, OpenId, Policy, UplinkRequest};
 
 const MODE: Effect = Effect::Dictation(DictationRequest::Mode);
 const MODE_OFF: Effect = Effect::Dictation(DictationRequest::ModeOff);
@@ -30,21 +30,56 @@ struct Recording {
     policy: Policy,
     state: State,
     now: Duration,
+    source: OpenId,
 }
 
 impl Recording {
     fn linked(ca_enabled: bool, model: Model) -> Self {
         let mut live = Self::idle(ca_enabled, model);
         drop(live.step(0, up()));
-        drop(live.step(0, Fact::Dictation(DictationFact::Armed)));
-        drop(live.step(0, Fact::Mic(MicFact::Up(OpenId::default()))));
+        assert_eq!(live.report(ca_enabled), []);
+        live.arm();
         live
+    }
+
+    fn arm(&mut self) {
+        drop(self.step(0, Fact::Dictation(DictationFact::Armed)));
+        drop(self.step(0, Fact::Mic(MicFact::Up(self.source))));
     }
 
     fn trying(ca_enabled: bool, model: Model) -> Self {
         let mut live = Self::linked(ca_enabled, model);
-        assert_eq!(live.start_recording(), [MODE]);
-        assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [START]);
+        live.try_one();
+        live
+    }
+
+    fn try_one(&mut self) {
+        assert_eq!(self.start_recording(), [MODE]);
+        assert_eq!(self.step(MODE_SETTLE_MS, Fact::Tick), [START]);
+    }
+
+    fn report(&mut self, enabled: bool) -> Vec<Effect> {
+        self.step(
+            0,
+            Fact::Link(Signal::ConversationalAwarenessReported(enabled)),
+        )
+    }
+
+    /// Pair A reported on, then another pair took the link while the status still shows on.
+    fn switched_pairs() -> Self {
+        let mut live = Self::linked(true, Model::AirPodsPro3);
+        live.state.connected = false;
+        drop(live.step(1, Fact::Link(Signal::Down)));
+        drop(live.step(
+            1,
+            Fact::Link(Signal::Lost {
+                device: device(),
+                down_at: None,
+                worn_on_link: true,
+            }),
+        ));
+        live.state.connected = true;
+        drop(live.step(1, Fact::Link(Signal::Up { device: other() })));
         live
     }
 
@@ -63,27 +98,31 @@ impl Recording {
             policy: Policy::default(),
             state,
             now: Duration::ZERO,
+            source: OpenId::default(),
         }
     }
 
     fn step(&mut self, elapsed_ms: u64, fact: Fact) -> Vec<Effect> {
         self.now = self.now.saturating_add(Duration::from_millis(elapsed_ms));
-        self.policy
-            .step(&self.state, fact, self.now)
-            .into_iter()
-            .filter(|effect| !matches!(effect, Effect::Log(_)))
-            .collect()
+        let mut effects = self.policy.step(&self.state, fact, self.now);
+        for effect in &effects {
+            if let Effect::Mic(MicRequest::Open { id, .. }) = effect {
+                self.source = *id;
+            }
+        }
+        effects.retain(|effect| !matches!(effect, Effect::Log(_)));
+        effects
     }
 
     fn start_recording(&mut self) -> Vec<Effect> {
         drop(self.step(0, Fact::Audio(AudioFact::Recorders(SPOKEN))));
-        self.step(0, Fact::Mic(MicFact::Recording(OpenId::default(), true)))
+        self.step(0, Fact::Mic(MicFact::Recording(self.source, true)))
     }
 
     fn leave(&mut self, elapsed_ms: u64) -> Vec<Effect> {
         self.step(
             elapsed_ms,
-            Fact::Mic(MicFact::Recording(OpenId::default(), false)),
+            Fact::Mic(MicFact::Recording(self.source, false)),
         )
     }
 
@@ -114,6 +153,14 @@ impl Recording {
         assert_eq!(live.state.mic_dictation, MicDictation::Streaming);
         live
     }
+}
+
+fn other() -> BdAddr {
+    BdAddr::from([2, 0, 0, 0, 0, 2])
+}
+
+fn suspend_other() -> Effect {
+    Effect::ConversationalAwareness(CaRequest::Suspend(other()))
 }
 
 fn restore() -> Effect {
@@ -388,7 +435,7 @@ fn exit_and_sleep_also_flush_an_already_pending_restore() {
 
 #[test]
 fn reconnect_uses_only_the_owed_devices_report_or_probe_deadline() {
-    let other = BdAddr::from([2, 0, 0, 0, 0, 2]);
+    let other = other();
     for (model, report, wanted) in [
         (Model::AirPodsPro3, Some(true), clear()),
         (Model::AirPodsPro3, Some(false), reconnect_restore()),
@@ -476,4 +523,92 @@ fn control_loss_keeps_the_restore_owed_for_the_next_connection() {
         ),
         [reconnect_restore()]
     );
+}
+
+#[test]
+fn another_pairs_ca_never_authorizes_a_suspension() {
+    for late_report in [false, true] {
+        let mut live = Recording::switched_pairs();
+        live.arm();
+        live.try_one();
+        assert_eq!(live.step(1, REFUSED), [MODE]);
+        if late_report {
+            live.state.conversational_awareness = false;
+            assert_eq!(live.report(false), []);
+        }
+        assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [START]);
+        assert_eq!(live.step(1, Fact::Dictation(DictationFact::Answered)), []);
+        assert_eq!(live.leave(1), [STOP]);
+        assert_eq!(
+            live.step(1, Fact::Dictation(DictationFact::Ended)),
+            [MODE_OFF]
+        );
+        assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), []);
+    }
+}
+
+#[test]
+fn a_report_or_a_user_write_on_this_link_settles_whether_ca_may_be_suspended() {
+    let reported = Signal::ConversationalAwarenessReported;
+    let written = Signal::UserConversationalAwareness;
+    for (signals, wanted) in [
+        (vec![reported(true)], suspend_other()),
+        (vec![written(true)], suspend_other()),
+        (vec![reported(false), written(true)], suspend_other()),
+        (vec![reported(true), reported(false)], MODE),
+        (vec![reported(true), written(false)], MODE),
+    ] {
+        let mut live = Recording::switched_pairs();
+        for signal in &signals {
+            assert_eq!(live.step(0, Fact::Link(signal.clone())), []);
+        }
+        live.arm();
+        live.try_one();
+        assert_eq!(live.step(1, REFUSED), [wanted], "{signals:?}");
+    }
+}
+
+#[test]
+fn a_report_from_an_opening_that_never_came_up_is_not_kept() {
+    let mut live = Recording::idle(true, Model::AirPodsPro3);
+    drop(live.report(true));
+    drop(live.step(0, up()));
+    live.arm();
+    live.try_one();
+    assert_eq!(live.step(1, REFUSED), [MODE]);
+}
+
+#[test]
+fn an_off_echo_during_the_suspension_leaves_the_next_one_allowed() {
+    let mut live = Recording::streaming();
+    assert_eq!(live.report(false), []);
+    assert_eq!(live.leave(1), [STOP]);
+    assert_eq!(
+        live.step(1, Fact::Dictation(DictationFact::Ended)),
+        [MODE_OFF]
+    );
+    assert_eq!(live.report(false), []);
+    assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [restore()]);
+    live.policy.set_ca_restore_devices(CaRestore::default());
+    live.try_one();
+    live.suspend();
+}
+
+#[test]
+fn a_reconnect_restore_allows_a_suspension_on_the_same_link() {
+    for reported in [false, true] {
+        let mut live = Recording::idle(true, Model::AirPodsPro3);
+        live.add_owed(device());
+        drop(live.step(0, up()));
+        let effects = if reported {
+            live.report(false)
+        } else {
+            live.step(1000, Fact::Tick)
+        };
+        assert_eq!(effects, [reconnect_restore()]);
+        live.policy.set_ca_restore_devices(CaRestore::default());
+        live.arm();
+        live.try_one();
+        live.suspend();
+    }
 }

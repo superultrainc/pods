@@ -24,6 +24,8 @@ pub enum CaRequest {
 #[derive(Debug, Default)]
 pub(super) struct CaSuspend {
     device: Option<BdAddr>,
+    /// The switch as this link reported or was sent it, since the status can still show the last pair's.
+    link_ca: Option<bool>,
     phase: Phase,
     owed: CaRestore,
 }
@@ -55,6 +57,7 @@ impl CaSuspend {
         self.device.filter(|device| {
             matches!(self.phase, Phase::Idle)
                 && !self.owed.contains(*device)
+                && self.link_ca == Some(true)
                 && state.connected
                 && state.conversational_awareness
                 && state.capabilities().conversational_awareness
@@ -82,12 +85,20 @@ impl CaSuspend {
             }
             Fact::Link(Signal::Down | Signal::Lost { .. }) => {
                 self.device = None;
+                self.link_ca = None;
                 self.phase = Idle;
             }
-            Fact::Link(Signal::UserConversationalAwareness(_)) => {
+            Fact::Link(Signal::UserConversationalAwareness(enabled)) => {
                 if let Some(device) = self.device {
+                    self.link_ca = Some(*enabled);
                     effects.extend(self.cancel(device));
                 }
+            }
+            // The link machine repeats a report from the opening right after `Up`, so none is lost here.
+            Fact::Link(Signal::ConversationalAwarenessReported(enabled))
+                if self.device.is_some() && (*enabled || !self.session_open()) =>
+            {
+                self.link_ca = Some(*enabled);
             }
             Fact::Dictation(DictationFact::CaSuspendFailed) => self.phase = Idle,
             Fact::Link(_)
@@ -118,6 +129,10 @@ impl CaSuspend {
             (RestorePending { at }, _) if now >= at || flush => CaRequest::Restore(device),
             _ => return,
         };
+        if matches!(request, CaRequest::RestoreOnReconnect(_)) {
+            // A write that fails closes the channel, which forgets this again.
+            self.link_ca = Some(true);
+        }
         self.phase = Idle;
         effects.push(Effect::ConversationalAwareness(request));
     }

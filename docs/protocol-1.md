@@ -285,7 +285,9 @@ A reply carries the request's `id` and `ok`.
   an unanswered START. If its attempts are spent and the recorder is still
   linked, the daemon clears the mode and uses the uplink for the rest of the span.
   On a first reason-6 refusal with Conversation Awareness enabled, the daemon
-  saves a restore record and temporarily switches awareness off. A speech
+  saves a restore record and temporarily switches awareness off. It does so
+  only once this connection reported, set or restored awareness on, and until
+  then repeats the mode and START as after any other refusal. A speech
   report (0x4b) of level `0x08`, which says awareness is disabled, or a 50 ms
   cap advances the retry on the same recording, after the usual 90 ms DoAP
   mode settle. Level `0x04`, natural speech end, and level `0x09`, sent at
