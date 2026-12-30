@@ -52,6 +52,7 @@ fn spelled(error: CommandError) -> &'static str {
         CommandError::Timeout => "com.superwhisper.Pods1.Error.Timeout",
         CommandError::Headless => "com.superwhisper.Pods1.Error.Headless",
         CommandError::NoDevice => "com.superwhisper.Pods1.Error.NoDevice",
+        CommandError::CaRestore => "com.superwhisper.Pods1.Error.CaRestore",
     }
 }
 

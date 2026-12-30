@@ -1,6 +1,7 @@
 //! The write-before-wire and clear-after-wire ordering for temporary CA.
 
 use pods_core::ca_restore::CaRestore;
+use pods_core::command::{Command, CommandError};
 use pods_core::policy::{CaRequest, Effect};
 use pods_core::state::State;
 use pods_proto::addr::BdAddr;
@@ -15,6 +16,42 @@ impl Driver {
             next.conversational_awareness = true;
             self.machine.set_ca_suspended(true);
         }
+    }
+
+    pub(super) fn prepare_ca_command(&mut self, command: Command) -> Result<(), CommandError> {
+        if matches!(command, Command::SetConversationalAwareness(_))
+            && let Some(device) = self.machine.connected_device()
+            && self.hub.state().capabilities().conversational_awareness
+            && let Err(error) = self.cancel_ca_durably(device)
+        {
+            log(&error);
+            return Err(CommandError::CaRestore);
+        }
+        Ok(())
+    }
+
+    fn cancel_ca_durably(&mut self, device: BdAddr) -> Result<(), String> {
+        let mut owed = self.policy.ca_restore_devices().clone();
+        // A failed directory sync can leave the old record replayable after its removal.
+        if owed.contains(device) || self.ca_save_retry.is_some() {
+            owed.remove(device);
+            self.save_ca(&owed)?;
+            self.ca_save_retry = None;
+            self.policy.set_ca_restore_devices(owed);
+        } else if let Some(path) = self.ca_restore_path.as_deref() {
+            let mut saved = ca_restore_file::read(path)?;
+            if !saved.contains(device) && !self.ca_clear_needs_sync {
+                return Ok(());
+            }
+            saved.remove(device);
+            self.ca_clear_needs_sync = true;
+            self.save_ca(&saved)?;
+        } else {
+            return Ok(());
+        }
+        drop(self.policy.forget_ca_restore(device));
+        self.machine.set_ca_suspended(false);
+        Ok(())
     }
 
     /// The connected state never publishes the temporary off value from a reconnect report.
@@ -93,7 +130,8 @@ impl Driver {
     }
 
     fn persist_ca_clear(&mut self) {
-        self.ca_save_retry = match self.save_ca(self.policy.ca_restore_devices()) {
+        let owed = self.policy.ca_restore_devices().clone();
+        self.ca_save_retry = match self.save_ca(&owed) {
             Ok(()) => None,
             Err(error) => {
                 log(&error);
@@ -102,12 +140,14 @@ impl Driver {
         };
     }
 
-    fn save_ca(&self, owed: &CaRestore) -> Result<(), String> {
+    fn save_ca(&mut self, owed: &CaRestore) -> Result<(), String> {
         let path = self
             .ca_restore_path
             .as_deref()
             .ok_or_else(|| "ca restore: state file path unavailable".to_owned())?;
-        ca_restore_file::save(path, owed)
+        ca_restore_file::save(path, owed)?;
+        self.ca_clear_needs_sync = false;
+        Ok(())
     }
 }
 

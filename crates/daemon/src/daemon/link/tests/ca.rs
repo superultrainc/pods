@@ -1,9 +1,10 @@
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::time::Duration;
 
 use pods_core::ca_restore::CaRestore;
+use pods_core::command::{Command, CommandError, Outcome};
 use pods_core::link::Event;
 use pods_core::policy::CaRequest;
 use pods_core::state::State;
@@ -13,7 +14,7 @@ use pods_proto::model::Model;
 use pods_samples::{battery, features_ack, handshake_ack};
 use pods_sys::l2cap::{Channel, Received};
 use tokio::runtime::Builder;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use super::super::{Driver, Input, Open, REQUEST_QUEUE, Turn, queue};
@@ -29,10 +30,7 @@ fn linked_driver(path: &Path, owed: CaRestore) -> (Driver, Channel) {
     let mut driver = Driver::new(hub, link, requests, refusing(), unread_outlets(), None);
     driver.ca_restore_path = Some(path.to_owned());
     driver.policy.set_ca_restore_devices(owed);
-    let mut state = State {
-        model: Model::AirPodsPro3,
-        ..State::default()
-    };
+    let mut state = State::default();
     for event in [
         Event::DeviceUp(device()),
         Event::ChannelOpened,
@@ -43,6 +41,7 @@ fn linked_driver(path: &Path, owed: CaRestore) -> (Driver, Channel) {
         drop(driver.machine.step(&mut state, event, Duration::ZERO));
     }
     assert_eq!(driver.machine.connected_device(), Some(device()));
+    state.model = Model::AirPodsPro3;
     driver.hub.publish(state);
     let (host, peer) = pair();
     driver.channel = Some(Open::watch(host).unwrap());
@@ -153,5 +152,83 @@ fn removing_a_device_clears_only_its_disk_record() {
             owed.remove(device());
             assert_eq!(ca_restore_file::load(&path), owed);
             assert_eq!(*driver.policy.ca_restore_devices(), owed);
+        });
+}
+
+#[test]
+fn an_explicit_write_clears_disk_only_debt_and_keeps_the_other_device() {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let sandbox = tempfile::tempdir().unwrap();
+            let path = sandbox.path().join(FILE_NAME);
+            let other = [2, 0, 0, 0, 0, 2].into();
+            let mut disk = CaRestore::default();
+            disk.insert(other);
+            disk.insert(device());
+            ca_restore_file::save(&path, &disk).unwrap();
+            let (mut driver, peer) = linked_driver(&path, CaRestore::default());
+            let (reply, answer) = oneshot::channel();
+
+            driver.take(Input::Command {
+                command: Command::SetConversationalAwareness(false),
+                reply,
+            });
+
+            disk.remove(device());
+            assert_eq!(ca_restore_file::load(&path), disk);
+            assert!(driver.policy.ca_restore_devices().is_empty());
+            let mut buffer =
+                ControlCommand::switch(ControlId::CONVERSATIONAL_AWARENESS, false).frame();
+            let expected = buffer;
+            assert_eq!(
+                peer.try_recv(&mut buffer).unwrap(),
+                Received::Sdu(buffer.len())
+            );
+            assert_eq!(buffer, expected);
+            driver.tick();
+            assert_eq!(answer.await.unwrap(), Outcome::Sent);
+        });
+}
+
+#[test]
+fn a_disk_only_clear_must_sync_even_after_the_file_has_disappeared() {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let sandbox = tempfile::tempdir().unwrap();
+            let directory = sandbox.path();
+            assert!(directory.is_absolute());
+            let path = directory.join(FILE_NAME);
+            let mut disk = CaRestore::default();
+            disk.insert(device());
+            ca_restore_file::save(&path, &disk).unwrap();
+            let (mut driver, _peer) = linked_driver(&path, CaRestore::default());
+            let mut set_off = || {
+                let (reply, mut answer) = oneshot::channel();
+                driver.take(Input::Command {
+                    command: Command::SetConversationalAwareness(false),
+                    reply,
+                });
+                driver.tick();
+                answer.try_recv().unwrap()
+            };
+
+            let original = fs::metadata(directory).unwrap().permissions();
+            // Write and search permit unlink, while opening the directory for fsync requires read.
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o300)).unwrap();
+            let first = set_off();
+            let removed = !path.exists();
+            let retry = set_off();
+            fs::set_permissions(directory, original).unwrap();
+
+            assert!(removed);
+            assert_eq!(first, Outcome::Refused(CommandError::CaRestore));
+            assert_eq!(retry, Outcome::Refused(CommandError::CaRestore));
+            assert_eq!(set_off(), Outcome::Sent);
         });
 }

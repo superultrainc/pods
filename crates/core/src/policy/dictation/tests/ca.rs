@@ -2,7 +2,7 @@ use pods_proto::awareness::Awareness;
 use pods_proto::doap::{STOP_REASON_HOST, STOP_REASON_UNSOLICITED};
 use pods_proto::ear::EarReport;
 use pods_proto::model::Model;
-use pods_samples::MODEL_NUMBER;
+use pods_samples::{MODEL_NUMBER, awareness_of};
 
 use super::*;
 use crate::policy::audio::{AudioFact, AudioRequest, Recorders};
@@ -18,7 +18,7 @@ const UPLINK: Effect = Effect::Uplink(UplinkRequest::Start);
 const REFUSED: Fact = Fact::Dictation(DictationFact::Refused {
     reason: STOP_REASON_UNSOLICITED,
 });
-const SPEECH_ENDED: Fact = Fact::Link(Signal::Awareness(Awareness::Ended));
+const CA_DISABLED: Fact = Fact::Link(Signal::Awareness(Awareness::Disabled));
 const SPOKEN: Recorders = Recorders {
     dictation: 1,
     other: 0,
@@ -106,7 +106,7 @@ impl Recording {
     fn streaming() -> Self {
         let mut live = Self::trying(true, Model::AirPodsPro3);
         live.suspend();
-        assert_eq!(live.step(REPLY_MS, SPEECH_ENDED), [MODE]);
+        assert_eq!(live.step(REPLY_MS, CA_DISABLED), [MODE]);
         assert_eq!(live.step(MODE_SETTLE_MS - 1, Fact::Tick), []);
         assert_eq!(live.step(1, Fact::Tick), [START]);
         assert_eq!(live.step(1, Fact::Dictation(DictationFact::Answered)), []);
@@ -189,7 +189,7 @@ fn ca_changes_only_on_a_supported_model_with_ca_on_and_a_reason_six_refusal() {
 fn try_two_still_refused_falls_back_once_and_restores_ca() {
     let mut live = Recording::trying(true, Model::AirPodsPro3);
     live.suspend();
-    assert_eq!(live.step(REPLY_MS, SPEECH_ENDED), [MODE]);
+    assert_eq!(live.step(REPLY_MS, CA_DISABLED), [MODE]);
     assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [START]);
     assert_eq!(live.step(1, REFUSED), [MODE_OFF]);
     assert_eq!(live.step(MODE_SETTLE_MS - 1, Fact::Tick), []);
@@ -209,20 +209,45 @@ fn abort_during_waiting_ca_restores_without_another_start() {
     let mut live = Recording::trying(true, Model::AirPodsPro3);
     live.suspend();
     assert_eq!(live.leave(1), []);
-    assert_eq!(live.step(REPLY_MS - 1, SPEECH_ENDED), [MODE_OFF]);
+    assert_eq!(live.step(REPLY_MS - 1, CA_DISABLED), [MODE_OFF]);
     assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [restore()]);
 }
 
 #[test]
-fn a_recorder_back_inside_the_settle_restarts_with_the_mode_off_write() {
+fn a_recorder_back_inside_the_settle_starts_at_the_original_bound() {
     let mut live = Recording::linked(true, Model::AirPodsPro3);
     assert_eq!(live.start_recording(), [MODE]);
     assert_eq!(live.leave(40), []);
     assert_eq!(live.start_recording(), []);
     assert_eq!(live.step(MODE_SETTLE_MS - 41, Fact::Tick), []);
-    assert_eq!(live.step(1, Fact::Tick), [MODE_OFF, MODE]);
-    assert_eq!(live.step(MODE_SETTLE_MS - 1, Fact::Tick), []);
     assert_eq!(live.step(1, Fact::Tick), [START]);
+}
+
+#[test]
+fn a_returning_recorder_keeps_the_inhibitor_wait() {
+    for resolves in [false, true] {
+        let mut live = Recording::linked(true, Model::AirPodsPro3);
+        assert_eq!(live.start_recording(), [MODE]);
+        live.policy.set_dictation_inhibit_pending(true);
+        assert_eq!(live.leave(40), []);
+        assert_eq!(live.start_recording(), []);
+        assert_eq!(live.step(MODE_SETTLE_MS - 40, Fact::Tick), []);
+        assert_eq!(live.step(INHIBIT_WAIT_MS - 1, Fact::Tick), []);
+        if resolves {
+            live.policy.set_dictation_inhibit_pending(false);
+        }
+        assert_eq!(live.step(u64::from(!resolves), Fact::Tick), [START]);
+    }
+}
+
+#[test]
+fn a_recorder_back_during_retry_settle_gets_fresh_tries() {
+    let mut live = Recording::trying(false, Model::AirPodsPro3);
+    assert_eq!(live.step(1, REFUSED), [MODE]);
+    assert_eq!(live.leave(40), []);
+    assert_eq!(live.start_recording(), []);
+    assert_eq!(live.step(MODE_SETTLE_MS - 40, Fact::Tick), [START]);
+    assert_eq!(live.step(1, REFUSED), [MODE]);
 }
 
 #[test]
@@ -231,19 +256,29 @@ fn a_recorder_back_inside_the_ca_wait_keeps_the_suspension() {
     live.suspend();
     assert_eq!(live.leave(5), []);
     assert_eq!(live.start_recording(), []);
-    assert_eq!(live.step(REPLY_MS - 5, SPEECH_ENDED), [MODE_OFF, MODE]);
+    assert_eq!(live.step(REPLY_MS - 5, CA_DISABLED), [MODE]);
     assert_eq!(live.step(MODE_SETTLE_MS - 1, Fact::Tick), []);
     assert_eq!(live.step(1, Fact::Tick), [START]);
+    assert_eq!(live.step(1, REFUSED), [MODE]);
 }
 
 #[test]
-fn a_natural_speech_end_right_after_the_off_write_still_waits_the_mode_settle() {
-    let mut live = Recording::trying(true, Model::AirPodsPro3);
-    live.suspend();
-    assert_eq!(live.step(1, SPEECH_ENDED), [MODE]);
-    assert_eq!(live.step(REPLY_MS - 1, SPEECH_ENDED), []);
-    assert_eq!(live.step(MODE_SETTLE_MS - REPLY_MS, Fact::Tick), []);
-    assert_eq!(live.step(1, Fact::Tick), [START]);
+fn only_the_disabled_report_retries_before_the_ca_wait_cap() {
+    for level in [0x04, 0x08, 0x09] {
+        let mut live = Recording::trying(true, Model::AirPodsPro3);
+        live.suspend();
+        let report = pods_proto::awareness::parse(&awareness_of(level)).unwrap();
+        let fact = Fact::Link(Signal::Awareness(report));
+        if level == 0x08 {
+            assert_eq!(live.step(REPLY_MS, fact), [MODE]);
+        } else {
+            assert_eq!(live.step(REPLY_MS, fact), []);
+            assert_eq!(live.step(WAIT_MS - REPLY_MS - 1, Fact::Tick), []);
+            assert_eq!(live.step(1, Fact::Tick), [MODE]);
+        }
+        assert_eq!(live.step(MODE_SETTLE_MS - 1, Fact::Tick), []);
+        assert_eq!(live.step(1, Fact::Tick), [START]);
+    }
 }
 
 #[test]
@@ -309,7 +344,7 @@ fn exit_and_sleep_before_the_retry_streams_restore_ca_without_a_start() {
             let mut live = Recording::trying(true, Model::AirPodsPro3);
             live.suspend();
             if settling {
-                assert_eq!(live.step(REPLY_MS, SPEECH_ENDED), [MODE]);
+                assert_eq!(live.step(REPLY_MS, CA_DISABLED), [MODE]);
             }
             let mut effects = live.step(1, fact);
             if settling && exit {

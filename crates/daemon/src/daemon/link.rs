@@ -229,6 +229,7 @@ struct Driver {
     policy: Policy,
     ca_restore_path: Option<PathBuf>,
     ca_save_retry: Option<Duration>,
+    ca_clear_needs_sync: bool,
     outlets: Outlets,
     started: Instant,
     feedback: mpsc::Sender<Input>,
@@ -281,6 +282,7 @@ impl Driver {
             policy: Policy::new(keys),
             ca_restore_path: None,
             ca_save_retry: None,
+            ca_clear_needs_sync: false,
             outlets,
             started: Instant::now(),
             feedback,
@@ -367,6 +369,10 @@ impl Driver {
             Input::SendFailed => self.step(Event::SendFailed),
             Input::CaSuspendFailed => self.observe(Fact::Dictation(DictationFact::CaSuspendFailed)),
             Input::Command { command, reply } => {
+                if let Err(error) = self.prepare_ca_command(command) {
+                    reply.send(Outcome::Refused(error)).ok();
+                    return;
+                }
                 let ticket = Ticket(self.next_ticket);
                 self.next_ticket = self.next_ticket.wrapping_add(1);
                 self.replies.insert(ticket, reply);

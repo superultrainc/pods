@@ -161,7 +161,7 @@ impl Session {
         self.phase = match self.phase {
             Phase::Idle | Phase::Spent if stop.is_some() => Phase::Idle,
             Phase::Settling { since, tried, owed } => {
-                let owed = owed.or(stop);
+                let (tried, owed) = rejoin(tried, owed, stop, 1);
                 let settling = Phase::Settling { since, tried, owed };
                 let due = settling.deadline(self.inhibit).is_some_and(|at| now >= at);
                 if matches!(stop, Some(Stop::Sleep)) || (due && owed.is_some()) {
@@ -183,12 +183,12 @@ impl Session {
                 Self::starting(since, tried, owed.or(stop), told, now, ca_device, effects)
             }
             Phase::WaitingCa { since, tried, owed } => {
-                let owed = owed.or(stop);
+                let (tried, owed) = rejoin(tried, owed, stop, 0);
                 if timed_out
                     || matches!(
                         fact,
                         Fact::Link(
-                            Signal::Awareness(Awareness::Ended)
+                            Signal::Awareness(Awareness::Disabled)
                                 | Signal::UserConversationalAwareness(_)
                         ) | Fact::Dictation(DictationFact::CaSuspendFailed)
                     )
@@ -338,6 +338,15 @@ impl Session {
                 self.stray_logged = true;
             }
         }
+    }
+}
+
+// Only a recorder departure is revocable before START, and a new span gets fresh tries.
+fn rejoin(tried: u32, owed: Option<Stop>, stop: Option<Stop>, fresh: u32) -> (u32, Option<Stop>) {
+    match (owed, stop) {
+        (Some(Stop::Left), None) => (fresh, None),
+        (Some(Stop::Left), Some(stop)) => (tried, Some(stop)),
+        _ => (tried, owed.or(stop)),
     }
 }
 

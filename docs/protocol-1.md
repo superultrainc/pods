@@ -401,6 +401,7 @@ therefore sees every change in order, or its connection closes.
 | `timeout` | The AirPods did not answer in time. | The daemon's input queue, which the AirPods' packets share, was full. |
 | `headless` | This daemon runs headless and has no window. | Not sent in protocol 1. |
 | `no_device` | There are no AirPods to act on. | A `do` found no AirPods to act on, as described under `do`. |
+| `ca_restore` | The daemon could not clear the CA restore record. | `set` for `conversational_awareness` could not durably cancel a pending restoration, so no setting was written. |
 | `unsupported_version` | This daemon speaks protocol version 1 only. | The line has a usable `id`, and `v` is present and is not `1`. The error lists the versions the daemon speaks in `supported`. |
 
 `bad_request` covers:

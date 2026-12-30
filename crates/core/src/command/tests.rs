@@ -182,6 +182,7 @@ fn entry_in_all(error: CommandError) -> CommandError {
         CommandError::Timeout => CommandError::ALL[7],
         CommandError::Headless => CommandError::ALL[8],
         CommandError::NoDevice => CommandError::ALL[9],
+        CommandError::CaRestore => CommandError::ALL[10],
     }
 }
 

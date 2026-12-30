@@ -11,24 +11,25 @@ use super::{log, owner_file};
 pub(super) const FILE_NAME: &str = "ca_restore.json";
 
 pub(super) fn load(path: &Path) -> CaRestore {
-    match owner_file::read_private(path) {
-        Ok(Some(bytes)) => ca_restore::parse(&String::from_utf8_lossy(&bytes))
-            .inspect_err(|error| {
-                log(&format!(
-                    "ca restore: {} unreadable: {error}",
-                    path.display()
-                ));
-            })
-            .unwrap_or_default(),
-        Ok(None) => CaRestore::default(),
-        Err(error) => {
+    read(path)
+        .inspect_err(|error| log(error))
+        .unwrap_or_default()
+}
+
+pub(super) fn read(path: &Path) -> Result<CaRestore, String> {
+    let bytes = owner_file::read_private(path)
+        .map_err(|error| format!("ca restore: cannot read {}: {error}", path.display()))?;
+    let Some(bytes) = bytes else {
+        return Ok(CaRestore::default());
+    };
+    Ok(ca_restore::parse(&String::from_utf8_lossy(&bytes))
+        .inspect_err(|error| {
             log(&format!(
-                "ca restore: cannot read {}: {error}",
+                "ca restore: {} unreadable: {error}",
                 path.display()
             ));
-            CaRestore::default()
-        }
-    }
+        })
+        .unwrap_or_default())
 }
 
 pub(super) fn save(path: &Path, owed: &CaRestore) -> Result<(), String> {

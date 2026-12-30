@@ -141,7 +141,9 @@ impl Ducking {
                     None
                 }
             }
-            Fact::Link(Signal::Awareness(Awareness::Ended)) | Fact::Exit => self.restore(),
+            Fact::Link(Signal::Awareness(Awareness::Ended | Awareness::Disabled)) | Fact::Exit => {
+                self.restore()
+            }
             Fact::Changed if !state.conversational_awareness => self.restore(),
             Fact::Link(_)
             | Fact::Audio(
@@ -399,6 +401,19 @@ mod tests {
             Percent::new(percent).unwrap(),
             VolumeStamp { epoch, writes },
         ))
+    }
+
+    #[test]
+    fn speech_end_disable_and_init_reports_restore_the_volume() {
+        let state = connected();
+        for level in [0x04, 0x08, 0x09] {
+            let mut ducking = Ducking::default();
+            assert_eq!(ducking.step(&state, &sink(1, 50, 0, 0)), []);
+            assert_eq!(ducking.step(&state, &STARTED), [set(10, 0, 1)]);
+            let report = pods_proto::awareness::parse(&pods_samples::awareness_of(level)).unwrap();
+            let fact = Fact::Link(Signal::Awareness(report));
+            assert_eq!(ducking.step(&state, &fact), [restore(50, 0, 2)]);
+        }
     }
 
     #[test]

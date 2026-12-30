@@ -421,6 +421,39 @@ fn a_dictation_after_a_call_waits_for_its_recorder_list() {
 }
 
 #[test]
+fn a_fresh_list_on_a_running_node_reuses_the_first_dictation_settle() {
+    const RETURN_MS: u64 = 20;
+    let state = linked_auto();
+    let mut policy = Policy::default();
+    let id = OpenId::default();
+    let listed = |recorders| Fact::Audio(AudioFact::Recorders(recorders));
+    let mut step = |fact, ms| {
+        policy
+            .step(&state, fact, Duration::from_millis(ms))
+            .into_iter()
+            .filter(|effect| matches!(effect, Effect::Dictation(_)))
+            .collect::<Vec<_>>()
+    };
+    for fact in [
+        Fact::Link(Signal::Up { device: device() }),
+        Fact::Dictation(DictationFact::Armed),
+        Fact::Mic(MicFact::Up(id)),
+        listed(DICTATION),
+    ] {
+        drop(step(fact, 0));
+    }
+    let start = Fact::Mic(MicFact::Recording(id, true));
+    assert_eq!(step(start, 0), [Effect::Dictation(DictationRequest::Mode)]);
+    assert_eq!(step(listed(Recorders::default()), 0), []);
+    assert_eq!(step(listed(DICTATION), RETURN_MS), []);
+    assert_eq!(step(Fact::Tick, MODE_SETTLE_MS - 1), []);
+    assert_eq!(
+        step(Fact::Tick, MODE_SETTLE_MS),
+        [Effect::Dictation(DictationRequest::Start)]
+    );
+}
+
+#[test]
 fn a_call_resumes_with_its_held_list_at_the_deadline() {
     let (mut policy, state) = waiting_for_recorders(CALL, Route::Uplink);
     let deadline = Duration::from_millis(ROUTE_WAIT_MS);
@@ -534,7 +567,7 @@ fn spans(first: Recorders, first_route: Route, idle_lists: &[Recorders]) -> (Sec
     drop(policy.step(&state, recording(false), Duration::ZERO));
     assert_eq!(policy.edge.route(), None);
 
-    // A first span that set DoAP mode but never sent START now owes ModeOff at the settle bound.
+    // These spans are separate, with both the abort settle and ModeOff guard elapsed.
     let since = if first_route == Route::Dictation {
         let settle = Duration::from_millis(MODE_SETTLE_MS);
         drop(policy.step(&state, Fact::Tick, settle));

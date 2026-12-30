@@ -142,6 +142,7 @@ the message.
 | `com.superwhisper.Pods1.Error.Timeout` | `timeout` |
 | `com.superwhisper.Pods1.Error.Headless` | `headless` |
 | `com.superwhisper.Pods1.Error.NoDevice` | `no_device` |
+| `com.superwhisper.Pods1.Error.CaRestore` | `ca_restore` |
 
 No method of this interface names a setting or opens a window, so none returns
 `UnknownKey` or `Headless`. Any method returns `Timeout` when the daemon's input

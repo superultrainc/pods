@@ -84,10 +84,11 @@ pub enum CommandError {
     Timeout,
     Headless,
     NoDevice,
+    CaRestore,
 }
 
 impl CommandError {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::NotConnected,
         Self::NotSupported,
         Self::NotWorn,
@@ -98,6 +99,7 @@ impl CommandError {
         Self::Timeout,
         Self::Headless,
         Self::NoDevice,
+        Self::CaRestore,
     ];
 
     #[must_use]
@@ -113,6 +115,7 @@ impl CommandError {
             Self::Timeout => "timeout",
             Self::Headless => "headless",
             Self::NoDevice => "no_device",
+            Self::CaRestore => "ca_restore",
         }
     }
 
@@ -129,6 +132,7 @@ impl CommandError {
             Self::Timeout => "The AirPods did not answer in time.",
             Self::Headless => "This daemon runs headless and has no window.",
             Self::NoDevice => "There are no AirPods to act on.",
+            Self::CaRestore => "The daemon could not clear the CA restore record.",
         }
     }
 }

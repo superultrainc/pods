@@ -10,12 +10,14 @@ const HEADER: [u8; HEADER_LEN] = {
 const REPORT_PREFIX: [u8; 3] = [0x02, 0x00, 0x01];
 // Pro 3 reports 0x04 at natural speech end and 0x08 when awareness is switched off.
 const LEVEL_SPEAKING: [u8; 2] = [0x01, 0x02];
-const LEVEL_ENDED: [u8; 3] = [0x04, 0x08, 0x09];
+const LEVEL_ENDED: [u8; 2] = [0x04, 0x09];
+const LEVEL_DISABLED: u8 = 0x08;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awareness {
     Started,
     Ended,
+    Disabled,
     Ignored,
 }
 
@@ -30,6 +32,8 @@ pub fn parse(sdu: &[u8]) -> Option<Awareness> {
         Awareness::Started
     } else if LEVEL_ENDED.contains(&level) {
         Awareness::Ended
+    } else if level == LEVEL_DISABLED {
+        Awareness::Disabled
     } else {
         Awareness::Ignored
     })
@@ -55,15 +59,15 @@ mod tests {
     }
 
     #[test]
-    fn levels_eight_and_nine_are_ended() {
-        for level in [0x08, 0x09] {
+    fn levels_four_and_nine_are_ended() {
+        for level in [0x04, 0x09] {
             assert_eq!(parse(&awareness_of(level)), Some(Awareness::Ended));
         }
     }
 
     #[test]
-    fn level_0x04_is_ended() {
-        assert_eq!(parse(&awareness_of(0x04)), Some(Awareness::Ended));
+    fn level_eight_is_disabled() {
+        assert_eq!(parse(&awareness_of(0x08)), Some(Awareness::Disabled));
     }
 
     #[test]

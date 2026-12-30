@@ -25,7 +25,7 @@ mod tests {
     use support::dictation::{CAPTURE, Fixture, HOST_STOP, uplink};
     use support::recording::{assert_sounds, frames_at};
     use support::watch::Watch;
-    use support::{HANG_LIMIT, wait_for};
+    use support::{HANG_LIMIT, pause, wait_for};
 
     const CA_ON: u8 = 1;
     const CA_OFF: u8 = 2;
@@ -123,6 +123,44 @@ mod tests {
             "ModeOff followed Mode by {held:?}"
         );
         assert_eq!(pods.doap().starts(), 0);
+        fixture.no_uplink();
+        fixture.finish();
+    }
+
+    #[test]
+    fn returning_recorder_keeps_the_first_mode_and_captures_sound() {
+        const RETURN_AT: Duration = Duration::from_millis(20);
+        const END_AT: Duration = Duration::from_millis(245);
+        let fixture = Fixture::new();
+        let listed = fixture.list(CAPTURE);
+        let recorder = fixture.capture();
+        let on = heard(&fixture, &doap_mode_on(), 1);
+
+        fixture.audio.remove_recorder(listed);
+        support::dictation::status(&fixture.rig, "stopping");
+        pause((on + RETURN_AT).saturating_duration_since(Instant::now()));
+        let listed = fixture.list(CAPTURE);
+        pause((on + END_AT).saturating_duration_since(Instant::now()));
+        let ended = Instant::now();
+        fixture.audio.remove_recorder(listed);
+        let samples = recorder.finish();
+
+        let pods = &fixture.device.pods;
+        let early_off = pods
+            .heard()
+            .iter()
+            .filter(|packet| packet.at < ended && packet.sdu == doap_mode_off())
+            .count();
+        let starts = pods.doap().starts();
+        let mode_writes = fixture.mode_writes();
+        assert_sounds(
+            &samples,
+            &format!(
+                " with {starts} STARTs, {mode_writes} Mode writes, {early_off} early ModeOff writes"
+            ),
+        );
+        assert_eq!((starts, mode_writes, early_off), (1, 1, 0));
+        fixture.stopped(1);
         fixture.no_uplink();
         fixture.finish();
     }
@@ -315,5 +353,60 @@ mod tests {
             fixture.no_uplink();
             fixture.finish();
         }
+    }
+
+    #[test]
+    fn explicit_ca_off_requires_a_durable_clear_before_success() {
+        const NO_RESTORE_WAIT: Duration = Duration::from_millis(1_100);
+        let mut fixture = refusing_fixture();
+        let listed = fixture.list(CAPTURE);
+        let recorder = support::pipewire::record(&fixture.rig, &fixture.server, "dictation.wav");
+        fixture.streaming(2);
+        assert_owed(&fixture);
+
+        let path = restore_file(&fixture);
+        let directory = path.parent().unwrap();
+        let root = fixture.rig.session().dir.path();
+        assert!(root.is_absolute());
+        assert_eq!(directory, root.join("state/pods"));
+        let original = fs::metadata(directory).unwrap().permissions();
+        let args = ["set", "conversational_awareness", "false"];
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o500)).unwrap();
+        let denied = fixture.rig.client(&args);
+        fs::set_permissions(directory, original).unwrap();
+        assert_owed(&fixture);
+        assert!(
+            !denied.status.success(),
+            "pods set acknowledged stale CA debt: {denied:?}"
+        );
+        let error = String::from_utf8_lossy(&denied.stderr);
+        assert!(error.contains("CA restore"), "{error}");
+        let pods = &fixture.device.pods;
+        assert!(pods.wait_heard(&ca(CA_OFF), 2, MODE_SETTLE).is_err());
+        let state = fixture.rig.status();
+        assert_eq!(state["conversational_awareness"], true);
+        assert_eq!(state["ca_changes_total"], 0);
+
+        let accepted = fixture.rig.client(&args);
+        assert!(accepted.status.success(), "{accepted:?}");
+        assert!(!path.exists());
+        heard(&fixture, &ca(CA_OFF), 2);
+        let state = fixture.rig.status();
+        assert_eq!(state["conversational_awareness"], false);
+        assert_eq!(state["ca_changes_total"], 1);
+
+        kill_process(fixture.rig.daemon().pid(), Signal::KILL).unwrap();
+        assert!(!fixture.rig.exited(HANG_LIMIT).success());
+        drop(recorder.finish());
+        fixture.audio.remove_recorder(listed);
+        fixture.rig.link_down(&fixture.device);
+        fixture.rig.start();
+        assert!(!path.exists());
+        fixture.rig.link_up(&fixture.device);
+        let state = fixture.rig.wait_filled();
+        assert_eq!(state["conversational_awareness"], false);
+        assert!(pods.wait_heard(&ca(CA_ON), 1, NO_RESTORE_WAIT).is_err());
+        fixture.no_uplink();
+        fixture.finish();
     }
 }
