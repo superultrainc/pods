@@ -175,11 +175,13 @@ mod tests {
 
     #[test]
     fn an_unwritable_record_leaves_ca_alone_and_takes_the_uplink() {
-        let fixture = refusing_fixture();
+        let mut fixture = refusing_fixture();
         symlink("absent", restore_file(&fixture)).unwrap();
         let listed = fixture.list(CAPTURE);
-        let recorder = fixture.capture();
+        let recorder = support::pipewire::record(&fixture.rig, &fixture.server, "dictation.wav");
         uplink(&fixture);
+        let log = fixture.rig.daemon().log();
+        assert!(log.contains("ca restore: cannot write"), "{log}");
         let pods = &fixture.device.pods;
         assert_eq!(pods.doap().starts(), 2);
         for value in [CA_OFF, CA_ON] {

@@ -121,6 +121,8 @@ fn a_record_that_would_not_clear_is_cleared_after_the_retry_pause() {
 
             fs::remove_dir(&path).unwrap();
             ca_restore_file::save(&path, &owed).unwrap();
+            driver.tick();
+            assert_eq!(ca_restore_file::load(&path), owed);
             driver.started = driver.started.checked_sub(RETRY_PAUSE).unwrap();
             let (_link, mut inputs) = queue();
             let turn = timeout(HANG_LIMIT, driver.wait(&mut inputs)).await.unwrap();
