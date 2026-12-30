@@ -42,6 +42,7 @@ mod tests {
     const STARTED: u8 = 0x01;
     const CONTINUED: u8 = 0x02;
     const ENDED: u8 = 0x08;
+    const SPEECH_ENDED: u8 = 0x04;
     const ALSO_ENDED: u8 = 0x09;
     const UNKNOWN: u8 = 0xff;
     const DICTATION: &str = "superwhisper-capture";
@@ -214,6 +215,16 @@ mod tests {
             wait_volume(&audio, &device, SAVED);
             finish(rig, &audio);
         }
+    }
+
+    #[test]
+    fn the_natural_end_of_speech_restores_the_saved_volume() {
+        let (rig, device, audio) = ready(SAVED);
+        duck(&rig, &device, &audio);
+        speak(&rig, &device, SPEECH_ENDED);
+        wait_volume(&audio, &device, SAVED);
+        assert_writes(&audio, &device, &[LOWERED, SAVED]);
+        finish(rig, &audio);
     }
 
     #[test]
