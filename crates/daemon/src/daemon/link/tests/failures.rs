@@ -23,7 +23,7 @@ use tokio::time::{sleep, timeout};
 
 use super::super::reader::{Open, RECV_BUFFER_LEN};
 use super::super::{
-    Connector, Input, Outlets, REQUEST_QUEUE, Request, Turn, drive, next_of, queue,
+    Connector, Input, Outlets, REQUEST_QUEUE, Request, Saved, Turn, drive, next_of, queue,
 };
 use super::{
     HANG_LIMIT, REAL_TIME_SLACK, Running, block_on, device_up, report, unread_outlets,
@@ -279,7 +279,7 @@ fn a_closed_queue_neither_ends_nor_spins_the_driver() {
             requests,
             refuse,
             unread_outlets(),
-            None,
+            Saved::default(),
         ));
         drop(link);
         let before = thread_cpu();
@@ -327,7 +327,10 @@ fn the_monitor_wanted_at_start_reaches_the_watcher_behind_a_full_request_queue()
             requests,
             refuse,
             outlets,
-            Some(keys),
+            Saved {
+                keys: Some(keys),
+                ..Saved::default()
+            },
         ));
         // The driver routes the policy's start before its first wait.
         yield_now().await;

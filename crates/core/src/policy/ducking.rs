@@ -143,7 +143,7 @@ impl Ducking {
             }
             Fact::Link(Signal::Awareness(Awareness::Ended)) | Fact::Exit => self.restore(),
             Fact::Changed if !state.conversational_awareness => self.restore(),
-            Fact::Link(Signal::Awareness(_) | Signal::Keys(_) | Signal::Uplink(_))
+            Fact::Link(_)
             | Fact::Audio(
                 AudioFact::Up
                 | AudioFact::Sink(_)
@@ -598,6 +598,11 @@ mod tests {
         use crate::policy::Policy;
 
         let at = Duration::from_millis;
+        let report = |level| {
+            Fact::Link(Signal::Awareness(
+                pods_proto::awareness::parse(&pods_samples::awareness_of(level)).unwrap(),
+            ))
+        };
         for still_speaking in [true, false] {
             let state = connected();
             let mut policy = Policy::new(None);
@@ -605,15 +610,19 @@ mod tests {
             drop(policy.step(&state, Fact::Audio(AudioFact::Recording(true)), at(10)));
             drop(policy.step(&state, Fact::Audio(AudioFact::Recording(false)), at(100)));
 
+            assert_eq!(policy.step(&state, report(0x09), at(100)), []);
             assert_eq!(policy.step(&state, STARTED, at(101)), []);
             assert_eq!(policy.deadline(), Some(at(1600)));
             assert_eq!(policy.step(&state, Fact::Tick, at(1599)), []);
 
             if still_speaking {
                 assert_eq!(policy.step(&state, Fact::Tick, at(1600)), [set(15, 0, 1)]);
-                assert_eq!(policy.step(&state, ENDED, at(1601)), [restore(80, 0, 2)]);
+                assert_eq!(
+                    policy.step(&state, report(0x04), at(1601)),
+                    [restore(80, 0, 2)]
+                );
             } else {
-                assert_eq!(policy.step(&state, ENDED, at(1599)), []);
+                assert_eq!(policy.step(&state, report(0x04), at(1599)), []);
                 assert_eq!(policy.step(&state, Fact::Tick, at(1600)), []);
                 assert_eq!(policy.step(&state, STARTED, at(1600)), [set(15, 0, 1)]);
             }

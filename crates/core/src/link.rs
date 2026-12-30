@@ -22,8 +22,8 @@ pub use reports::SavedKeys;
 use crate::command::{self, Command, CommandError, Outcome};
 use crate::state::State;
 use ladder::{
-    ABSENT_GRACE_MS, Attempt, FIRST_RETRY_MS, HANDSHAKE_STEP_TIMEOUT_MS, KNOWN_MAX,
-    NOTIFY_REREQUEST_MS, held_delay, parked,
+    ABSENT_GRACE_MS, Attempt, FIRST_RETRY_MS, HANDSHAKE_STEP_TIMEOUT_MS, NOTIFY_REREQUEST_MS,
+    held_delay, parked,
 };
 
 /// Names one client command so its answer finds the client again.
@@ -130,6 +130,10 @@ pub enum Signal {
     Uplink(UplinkState),
     /// The pods reported a Conversation Awareness level.
     Awareness(Awareness),
+    /// The raw CA switch report, even if an earlier write holds its value back.
+    ConversationalAwarenessReported(bool),
+    /// A client CA write reached the control socket.
+    UserConversationalAwareness(bool),
 }
 
 /// Where the session is, with the data each state needs.
@@ -489,6 +493,11 @@ impl Machine {
                     self.active
                         .map(|device| Action::Signal(Signal::Up { device })),
                 );
+                if let Some(enabled) = self.channel_settings.ca_reported.take() {
+                    actions.push(Action::Signal(Signal::ConversationalAwarenessReported(
+                        enabled,
+                    )));
+                }
                 actions
             }
             (P::Up { .. }, E::Packet(sdu)) => self.report(state, sdu, now),
@@ -751,29 +760,6 @@ impl Machine {
         self.enter(state, Phase::Idle);
         actions.push(Action::Sweep);
         actions
-    }
-
-    fn is_active(&self, device: BdAddr) -> bool {
-        self.active == Some(device)
-    }
-
-    fn remember(&mut self, device: BdAddr) {
-        // A stranger never pushes out a known device, the active one or the last one linked.
-        if self.known.contains(&device) || self.known.len() >= KNOWN_MAX {
-            return;
-        }
-        self.known.push(device);
-    }
-
-    /// Forgets a removed device, and its link history so no later command picks it.
-    fn forget(&mut self, device: BdAddr) {
-        self.known.retain(|known| *known != device);
-        if self.last_linked == Some(device) {
-            self.last_linked = None;
-        }
-        if self.is_active(device) {
-            self.active = None;
-        }
     }
 }
 

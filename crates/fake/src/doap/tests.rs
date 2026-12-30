@@ -27,7 +27,7 @@ fn ms(count: u64) -> Duration {
 fn subscribe(machine: &mut Machine, line: usize, table: &Handles, now: Instant) {
     machine.opened(line);
     for descriptor in table.cccds {
-        let written = machine.on_att(line, &host::subscribe(descriptor), now);
+        let written = machine.on_att(line, &host::subscribe(descriptor), now, false);
         assert_eq!(written, [sample::WRITTEN]);
     }
 }
@@ -43,7 +43,7 @@ fn armed() -> (Machine, Instant) {
 
 /// Sends a START on `ATT` at `now` and returns everything due at once.
 fn start(machine: &mut Machine, now: Instant) -> Vec<Vec<u8>> {
-    let mut sent = machine.on_att(ATT, &host::start(&TABLE), now);
+    let mut sent = machine.on_att(ATT, &host::start(&TABLE), now, false);
     sent.extend(machine.due(ATT, now));
     sent
 }
@@ -55,15 +55,15 @@ fn start_is_answered_with_the_mode_set_and_mode_off_disables_it() {
     assert_eq!(start(&mut machine, since)[0], sample::score(&TABLE));
 
     let settled = since + ms(100);
-    machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled);
+    machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled, false);
     assert_eq!(start(&mut machine, settled)[0], sample::score(&TABLE));
-    machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled);
+    machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled, false);
     machine.on_control(CONTROL, &setting(DOAP_MODE, 1), settled);
     let settled_again = settled + ms(100);
     let sent = start(&mut machine, settled_again);
     assert_eq!(sent[0], sample::score(&TABLE));
     assert_eq!(sent[1..], [tone(0, 0..5), tone(1, 5..10)]);
-    machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled_again);
+    machine.on_att(ATT, &host::stop(&TABLE, REASON_HOST), settled_again, false);
     machine.on_control(CONTROL, &setting(DOAP_MODE, 2), settled_again);
     assert!(machine.mic.is_none());
     assert_eq!(start(&mut machine, settled_again + ms(100)), [refusal]);
@@ -75,13 +75,13 @@ fn selecting_codec_before_subscriptions_does_not_arm() {
     let now = Instant::now();
     machine.opened(ATT);
 
-    machine.on_att(ATT, &host::select_codec(&TABLE), now);
+    machine.on_att(ATT, &host::select_codec(&TABLE), now, false);
     assert_eq!(machine.selections, 0);
     for descriptor in TABLE.cccds {
-        machine.on_att(ATT, &host::subscribe(descriptor), now);
+        machine.on_att(ATT, &host::subscribe(descriptor), now, false);
     }
     assert_eq!(machine.selections, 0);
-    machine.on_att(ATT, &host::select_codec(&TABLE), now);
+    machine.on_att(ATT, &host::select_codec(&TABLE), now, false);
     assert_eq!(
         machine.selections, 1,
         "a selection after the subscriptions counts"
@@ -111,7 +111,7 @@ fn the_walk_is_answered_two_declarations_a_reply_until_the_table_ends() {
     let (mut machine, now) = armed();
     let declared = TABLE.declared();
     for (from, listed) in [(0x0001, 0..2), (0x0005, 2..4), (0x000a, 4..6)] {
-        let reply = machine.on_att(ATT, &host::declarations_from(from), now);
+        let reply = machine.on_att(ATT, &host::declarations_from(from), now, false);
         assert_eq!(
             reply,
             [sample::declarations(&declared[listed])],
@@ -120,14 +120,14 @@ fn the_walk_is_answered_two_declarations_a_reply_until_the_table_ends() {
     }
     let end = sample::error(READ_BY_TYPE_REQUEST, 0x0010, ATTRIBUTE_NOT_FOUND);
     assert_eq!(
-        machine.on_att(ATT, &host::declarations_from(0x0010), now),
+        machine.on_att(ATT, &host::declarations_from(0x0010), now, false),
         [end]
     );
     // A walk for the primary services, which this table does not list.
     let mut services = host::declarations_from(0x0001);
     services[5..].copy_from_slice(&PRIMARY_SERVICE.to_le_bytes());
     let none = sample::error(READ_BY_TYPE_REQUEST, 0x0001, ATTRIBUTE_NOT_FOUND);
-    assert_eq!(machine.on_att(ATT, &services, now), [none]);
+    assert_eq!(machine.on_att(ATT, &services, now, false), [none]);
 }
 
 #[test]
@@ -149,24 +149,28 @@ fn the_types_are_listed_one_width_a_reply() {
     ];
     for (from, reply) in replies {
         let asked = host::types_between(from, u16::MAX);
-        assert_eq!(machine.on_att(ATT, &asked, now), [reply], "{from:#06x}");
+        assert_eq!(
+            machine.on_att(ATT, &asked, now, false),
+            [reply],
+            "{from:#06x}"
+        );
     }
     let one = host::types_between(0x0008, 0x0008);
     let only = sample::short_types(&[(0x0008, CONFIGURATION)]);
-    assert_eq!(machine.on_att(ATT, &one, now), [only]);
+    assert_eq!(machine.on_att(ATT, &one, now, false), [only]);
 }
 
 #[test]
 fn the_codec_list_is_read_and_any_other_read_or_write_is_refused() {
     let (mut machine, now) = armed();
-    let codecs = machine.on_att(ATT, &host::read(TABLE.supported_codecs), now);
+    let codecs = machine.on_att(ATT, &host::read(TABLE.supported_codecs), now, false);
     assert_eq!(codecs, [sample::CODECS]);
-    let read = machine.on_att(ATT, &host::read(TABLE.start), now);
+    let read = machine.on_att(ATT, &host::read(TABLE.start), now, false);
     assert_eq!(
         read,
         [sample::error(READ_REQUEST, TABLE.start, READ_NOT_PERMITTED)]
     );
-    let write = machine.on_att(ATT, &host::subscribe(TABLE.start), now);
+    let write = machine.on_att(ATT, &host::subscribe(TABLE.start), now, false);
     assert_eq!(
         write,
         [sample::error(
@@ -177,10 +181,10 @@ fn the_codec_list_is_read_and_any_other_read_or_write_is_refused() {
     );
     // A write command has no answer, and neither has what is no packet of the protocol.
     assert_eq!(
-        machine.on_att(ATT, &host::select_codec(&TABLE), now),
+        machine.on_att(ATT, &host::select_codec(&TABLE), now, false),
         NOTHING
     );
-    assert_eq!(machine.on_att(ATT, &[], now), NOTHING);
+    assert_eq!(machine.on_att(ATT, &[], now, false), NOTHING);
 }
 
 #[test]
@@ -189,13 +193,16 @@ fn the_shifted_table_stands_32_handles_up_and_the_absent_one_holds_nothing() {
     machine.table = Table::Shifted;
     let shifted = TABLE.shifted(SHIFT);
     assert_eq!(shifted.start, 0x0027);
-    let first = machine.on_att(ATT, &host::declarations_from(0x0001), now);
+    let first = machine.on_att(ATT, &host::declarations_from(0x0001), now, false);
     assert_eq!(first, [sample::declarations(&shifted.declared()[..2])]);
     // A START on the handle of the observed table is no START here.
-    assert_eq!(machine.on_att(ATT, &host::start(&TABLE), now), NOTHING);
+    assert_eq!(
+        machine.on_att(ATT, &host::start(&TABLE), now, false),
+        NOTHING
+    );
     assert_eq!(machine.starts, 0);
     subscribe(&mut machine, ATT, &shifted, now);
-    let refused = machine.on_att(ATT, &host::start(&shifted), now + ms(100));
+    let refused = machine.on_att(ATT, &host::start(&shifted), now + ms(100), false);
     assert_eq!(refused, NOTHING);
     let frames: Vec<(u16, &[u8])> = (0..).zip(opus::tone().take(5)).collect();
     let answered = [sample::score(&shifted), sample::audio(&shifted, 0, &frames)];
@@ -205,17 +212,20 @@ fn the_shifted_table_stands_32_handles_up_and_the_absent_one_holds_nothing() {
     machine.table = Table::Absent;
     let none = sample::error(READ_BY_TYPE_REQUEST, 0x0001, ATTRIBUTE_NOT_FOUND);
     assert_eq!(
-        machine.on_att(ATT, &host::declarations_from(0x0001), now),
+        machine.on_att(ATT, &host::declarations_from(0x0001), now, false),
         [none]
     );
     let none = sample::error(FIND_INFORMATION_REQUEST, 0x0001, ATTRIBUTE_NOT_FOUND);
     let types = host::types_between(0x0001, u16::MAX);
-    assert_eq!(machine.on_att(ATT, &types, now), [none]);
+    assert_eq!(machine.on_att(ATT, &types, now, false), [none]);
     let read = host::read(TABLE.supported_codecs);
     let refused = sample::error(READ_REQUEST, TABLE.supported_codecs, READ_NOT_PERMITTED);
-    assert_eq!(machine.on_att(ATT, &read, now), [refused]);
+    assert_eq!(machine.on_att(ATT, &read, now, false), [refused]);
     // A START is no START on a table that holds none, so it is not counted.
-    assert_eq!(machine.on_att(ATT, &host::start(&TABLE), now), NOTHING);
+    assert_eq!(
+        machine.on_att(ATT, &host::start(&TABLE), now, false),
+        NOTHING
+    );
     assert_eq!(machine.starts, 1);
     assert_eq!(machine.due(ATT, now + ms(200)), NOTHING);
     // With nothing ever due the channel sleeps, though the stream of the shifted table still runs.
@@ -493,15 +503,18 @@ fn a_stop_is_answered_with_the_end_and_its_reason_is_kept() {
     machine.burst = (0, 5);
     // A STOP with no stream running is kept and answered with nothing.
     let unasked = host::stop(&TABLE, REASON_UNASKED);
-    assert_eq!(machine.on_att(ATT, &unasked, since), NOTHING);
+    assert_eq!(machine.on_att(ATT, &unasked, since, false), NOTHING);
     assert_eq!(start(&mut machine, since + ms(100)).len(), 1);
     // A STOP on another channel is kept and ends nothing.
     subscribe(&mut machine, OTHER_ATT, &TABLE, since);
     let stop = host::stop(&TABLE, REASON_HOST);
-    assert_eq!(machine.on_att(OTHER_ATT, &stop, since + ms(110)), NOTHING);
+    assert_eq!(
+        machine.on_att(OTHER_ATT, &stop, since + ms(110), false),
+        NOTHING
+    );
     assert!(machine.run.is_some());
     assert_eq!(
-        machine.on_att(ATT, &stop, since + ms(110)),
+        machine.on_att(ATT, &stop, since + ms(110), false),
         [sample::end(&TABLE)]
     );
     assert!(machine.run.is_none());
@@ -547,11 +560,11 @@ fn the_pods_own_request_and_indication_go_out_and_the_answers_are_counted() {
     assert_eq!(machine.due(ATT, now), unasked);
     assert_eq!(machine.due(ATT, now), NOTHING);
     assert_eq!(
-        machine.on_att(ATT, &host::refusal(MTU_REQUEST), now),
+        machine.on_att(ATT, &host::refusal(MTU_REQUEST), now, false),
         NOTHING
     );
-    assert_eq!(machine.on_att(ATT, &host::CONFIRMED, now), NOTHING);
-    assert_eq!(machine.on_att(ATT, &host::CONFIRMED, now), NOTHING);
+    assert_eq!(machine.on_att(ATT, &host::CONFIRMED, now, false), NOTHING);
+    assert_eq!(machine.on_att(ATT, &host::CONFIRMED, now, false), NOTHING);
     assert_eq!((machine.refused, machine.confirmed), (1, 2));
 }
 
@@ -570,7 +583,7 @@ fn nothing_is_notified_on_a_channel_that_did_not_subscribe() {
     machine.audio_unasked(1, since + ms(200));
     assert_eq!(machine.due(ATT, since + ms(200)), NOTHING);
     let stop = host::stop(&TABLE, REASON_HOST);
-    assert_eq!(machine.on_att(ATT, &stop, since + ms(200)), NOTHING);
+    assert_eq!(machine.on_att(ATT, &stop, since + ms(200), false), NOTHING);
     assert_eq!((machine.starts, machine.stops.len()), (2, 1));
 }
 
@@ -578,7 +591,7 @@ fn nothing_is_notified_on_a_channel_that_did_not_subscribe() {
 fn a_descriptor_written_again_is_kept_once() {
     let (mut machine, now) = armed();
     for descriptor in TABLE.cccds {
-        let written = machine.on_att(ATT, &host::subscribe(descriptor), now);
+        let written = machine.on_att(ATT, &host::subscribe(descriptor), now, false);
         assert_eq!(written, [sample::WRITTEN]);
     }
     assert_eq!(machine.lines, [(ATT, TABLE.cccds.to_vec())]);

@@ -1,0 +1,216 @@
+//! Temporary Conversation Awareness suspension borrows the second `DoAP` start.
+
+use std::time::Duration;
+
+use pods_proto::addr::BdAddr;
+
+use super::{DictationFact, DictationRequest, MODE_SETTLE_MS};
+use crate::ca_restore::CaRestore;
+use crate::link::Signal;
+use crate::policy::{Effect, Fact};
+use crate::state::State;
+
+pub(super) const CA_SUSPEND_SETTLE_MS: u64 = 50;
+const CA_RECONNECT_PROBE_MS: u64 = 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaRequest {
+    Suspend(BdAddr),
+    Restore(BdAddr),
+    RestoreOnReconnect(BdAddr),
+    Clear(BdAddr),
+}
+
+#[derive(Debug, Default)]
+pub(super) struct CaSuspend {
+    device: Option<BdAddr>,
+    phase: Phase,
+    owed: CaRestore,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Suspending,
+    Suspended,
+    RestorePending {
+        at: Duration,
+    },
+    Probe {
+        until: Duration,
+    },
+}
+
+impl CaSuspend {
+    pub(super) fn owed(&self) -> &CaRestore {
+        &self.owed
+    }
+
+    pub(super) fn set_owed(&mut self, owed: CaRestore) {
+        self.owed = owed;
+    }
+
+    pub(super) fn eligible(&self, state: &State) -> Option<BdAddr> {
+        self.device.filter(|device| {
+            matches!(self.phase, Phase::Idle)
+                && !self.owed.contains(*device)
+                && state.connected
+                && state.conversational_awareness
+                && state.capabilities().conversational_awareness
+        })
+    }
+
+    pub(super) fn step(
+        &mut self,
+        state: &State,
+        fact: &Fact,
+        now: Duration,
+        flush: bool,
+        effects: &mut Vec<Effect>,
+    ) {
+        use Phase::{Idle, Probe, RestorePending};
+        match fact {
+            Fact::Link(Signal::Up { device }) => {
+                self.device = Some(*device);
+                self.phase = if self.owed.contains(*device) {
+                    Probe {
+                        until: now.saturating_add(Duration::from_millis(CA_RECONNECT_PROBE_MS)),
+                    }
+                } else {
+                    Idle
+                };
+            }
+            Fact::Link(Signal::Down | Signal::Lost { .. }) => {
+                self.device = None;
+                self.phase = Idle;
+            }
+            Fact::Link(Signal::UserConversationalAwareness(_)) => {
+                if let Some(device) = self.device {
+                    effects.extend(self.cancel(device));
+                }
+            }
+            Fact::Dictation(DictationFact::CaSuspendFailed) => self.phase = Idle,
+            Fact::Link(_)
+            | Fact::Changed
+            | Fact::Sleep(_)
+            | Fact::Tick
+            | Fact::Audio(_)
+            | Fact::Paused(..)
+            | Fact::PauseCut(_)
+            | Fact::Advert(_)
+            | Fact::Monitor(_)
+            | Fact::Mic(_)
+            | Fact::Dictation(_)
+            | Fact::Exit => {}
+        }
+        let Some(device) = self.device else {
+            return;
+        };
+        let request = match (self.phase, fact) {
+            (Probe { .. }, Fact::Link(Signal::ConversationalAwarenessReported(true))) => {
+                CaRequest::Clear(device)
+            }
+            (Probe { .. }, Fact::Link(Signal::ConversationalAwarenessReported(false))) => {
+                CaRequest::RestoreOnReconnect(device)
+            }
+            (Probe { until }, _) if now >= until => {
+                if state.capabilities().conversational_awareness {
+                    CaRequest::RestoreOnReconnect(device)
+                } else {
+                    CaRequest::Clear(device)
+                }
+            }
+            (RestorePending { at }, _) if now >= at || flush => CaRequest::Restore(device),
+            _ => return,
+        };
+        self.phase = Idle;
+        effects.push(Effect::ConversationalAwareness(request));
+    }
+
+    pub(super) fn observe_session_effects(
+        &mut self,
+        first_effect: usize,
+        now: Duration,
+        flush: bool,
+        effects: &mut Vec<Effect>,
+    ) {
+        let mut restore = None;
+        for effect in effects.iter().skip(first_effect) {
+            match effect {
+                Effect::ConversationalAwareness(CaRequest::Suspend(_)) => {
+                    self.phase = Phase::Suspending;
+                }
+                Effect::Dictation(DictationRequest::Mode)
+                    if matches!(
+                        self.phase,
+                        Phase::Suspending | Phase::Suspended | Phase::RestorePending { .. }
+                    ) =>
+                {
+                    self.phase = Phase::Suspended;
+                }
+                Effect::Dictation(DictationRequest::ModeOff)
+                    if matches!(self.phase, Phase::Suspending | Phase::Suspended) =>
+                {
+                    if flush {
+                        restore = self.device;
+                        self.phase = Phase::Idle;
+                    } else {
+                        self.phase = Phase::RestorePending {
+                            at: mode_off_at(now),
+                        };
+                    }
+                }
+                Effect::Notify(_)
+                | Effect::Wake
+                | Effect::Audio(_)
+                | Effect::StoreKeys(_)
+                | Effect::Media(_)
+                | Effect::Monitor(_)
+                | Effect::Uplink(_)
+                | Effect::Mic(_)
+                | Effect::ResyncMic
+                | Effect::Dictation(_)
+                | Effect::ConversationalAwareness(_)
+                | Effect::Log(_)
+                | Effect::Exited => {}
+            }
+        }
+        if let Some(device) = restore {
+            effects.push(Effect::ConversationalAwareness(CaRequest::Restore(device)));
+        }
+    }
+
+    pub(super) fn mode_off_sent(&mut self, now: Duration) {
+        if let Phase::RestorePending { at } = &mut self.phase {
+            *at = mode_off_at(now);
+        }
+    }
+
+    pub(super) fn session_open(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Suspending | Phase::Suspended | Phase::RestorePending { .. }
+        )
+    }
+
+    pub(super) fn deadline(&self) -> Option<Duration> {
+        match self.phase {
+            Phase::RestorePending { at } | Phase::Probe { until: at } => Some(at),
+            Phase::Idle | Phase::Suspending | Phase::Suspended => None,
+        }
+    }
+
+    pub(super) fn cancel(&mut self, device: BdAddr) -> Option<Effect> {
+        if self.device == Some(device) {
+            self.phase = Phase::Idle;
+        }
+        self.owed
+            .contains(device)
+            .then_some(Effect::ConversationalAwareness(CaRequest::Clear(device)))
+    }
+}
+
+fn mode_off_at(now: Duration) -> Duration {
+    now.saturating_add(Duration::from_millis(MODE_SETTLE_MS))
+}

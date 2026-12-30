@@ -119,7 +119,7 @@ fn a_timed_out_start_then_a_refusal_on_the_last_try_falls_back() {
     ] {
         let mut effects = Vec::new();
         assert_eq!(
-            session.step(&fact, Duration::from_millis(ms), why, &mut effects),
+            session.step(&fact, Duration::from_millis(ms), why, None, &mut effects),
             gives_up,
             "at {ms} ms"
         );
@@ -161,7 +161,13 @@ fn a_timed_out_start_with_a_stop_owed_sends_host_stop_then_mode_off() {
     ] {
         let mut effects = Vec::new();
         assert!(
-            !session.step(&Fact::Tick, Duration::from_millis(ms), why, &mut effects),
+            !session.step(
+                &Fact::Tick,
+                Duration::from_millis(ms),
+                why,
+                None,
+                &mut effects
+            ),
             "at {ms} ms"
         );
         let sent: Vec<_> = effects

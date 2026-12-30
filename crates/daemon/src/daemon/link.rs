@@ -1,14 +1,17 @@
 //! Runs the link machine: events, SDUs, commands and the clock in; state and actions out.
 
 mod audio_ask;
+mod ca;
 mod case;
 mod disconnects;
+mod effects;
 mod keepalive;
 mod reader;
 mod reports;
 
 use std::collections::{HashMap, VecDeque};
 use std::future::{self, poll_fn};
+use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,6 +19,7 @@ use std::task::Poll;
 use std::thread;
 use std::time::Duration;
 
+use pods_core::ca_restore::CaRestore;
 use pods_core::case_memory::CaseMemory;
 use pods_core::command::{Command, Outcome};
 use pods_core::link::{
@@ -25,14 +29,13 @@ use pods_core::link::{
 use pods_core::policy::audio::{AudioFact, AudioRequest, server_after};
 use pods_core::policy::notices::Notice;
 use pods_core::policy::{
-    DictationFact, DictationRequest, Effect, Era, Fact, MicFact, MonitorFact, PlayerOwner, Policy,
-    Sighting, SleepEdge, UplinkRequest, WORN_NO_CONNECT_LINE,
+    DictationFact, Era, Fact, MicFact, MonitorFact, PlayerOwner, Policy, Sighting, SleepEdge,
+    WORN_NO_CONNECT_LINE,
 };
 use pods_core::prefs::Prefs;
 use pods_core::state::{MicCounts, MicSpan, State};
 use pods_mic::Resync;
 use pods_proto::addr::BdAddr;
-use pods_proto::doap::{doap_mode_off, doap_mode_on};
 use pods_proto::uplink::UplinkPacket;
 use pods_sys::l2cap::{Channel, ChannelError};
 use reports::{log_recorder_left, mic_counts, mic_span};
@@ -42,7 +45,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use zeroize::Zeroizing;
 
 use super::hub::Hub;
-use super::{MAX_CONNECTIONS, audio, case_file, dictation, keys, log, media, mic, notify, sleep};
+use super::{MAX_CONNECTIONS, case_file, dictation, log, media, mic, sleep};
 pub(super) use disconnects::DisconnectReason;
 pub(super) use reader::Open;
 
@@ -85,6 +88,7 @@ pub(super) enum Input {
     Ended(End),
     /// Made by the driver itself when a write fails.
     SendFailed,
+    CaSuspendFailed,
     Command {
         command: Command,
         reply: oneshot::Sender<Outcome>,
@@ -167,6 +171,12 @@ pub(super) async fn stop(link: &mpsc::Sender<Input>, driver: JoinHandle<()>) {
     drop(driver.await);
 }
 
+#[derive(Debug, Default)]
+pub(super) struct Saved {
+    pub(super) keys: Option<SavedKeys>,
+    pub(super) ca_restore: Option<(PathBuf, CaRestore)>,
+}
+
 pub(super) async fn drive(
     hub: Hub,
     mut inputs: mpsc::Receiver<Input>,
@@ -174,9 +184,13 @@ pub(super) async fn drive(
     requests: mpsc::Sender<Request>,
     connector: Connector,
     outlets: Outlets,
-    keys: Option<SavedKeys>,
+    saved: Saved,
 ) {
-    let mut driver = Driver::new(hub, feedback, requests, connector, outlets, keys);
+    let mut driver = Driver::new(hub, feedback, requests, connector, outlets, saved.keys);
+    if let Some((path, owed)) = saved.ca_restore {
+        driver.ca_restore_path = Some(path);
+        driver.policy.set_ca_restore_devices(owed);
+    }
     for effect in driver.policy.start() {
         driver.route(effect);
     }
@@ -213,6 +227,8 @@ struct Driver {
     hub: Hub,
     machine: Machine,
     policy: Policy,
+    ca_restore_path: Option<PathBuf>,
+    ca_save_retry: Option<Duration>,
     outlets: Outlets,
     started: Instant,
     feedback: mpsc::Sender<Input>,
@@ -263,6 +279,8 @@ impl Driver {
             hub,
             machine: Machine::new(),
             policy: Policy::new(keys),
+            ca_restore_path: None,
+            ca_save_retry: None,
             outlets,
             started: Instant::now(),
             feedback,
@@ -290,6 +308,7 @@ impl Driver {
             .deadline()
             .into_iter()
             .chain(self.policy.deadline())
+            .chain(self.ca_save_retry)
             .chain(self.exit.as_ref().map(|exit| exit.by))
             .min()
             .and_then(|at| self.started.checked_add(at));
@@ -346,6 +365,7 @@ impl Driver {
                 self.step(Event::ChannelEnded(end));
             }
             Input::SendFailed => self.step(Event::SendFailed),
+            Input::CaSuspendFailed => self.observe(Fact::Dictation(DictationFact::CaSuspendFailed)),
             Input::Command { command, reply } => {
                 let ticket = Ticket(self.next_ticket);
                 self.next_ticket = self.next_ticket.wrapping_add(1);
@@ -393,6 +413,7 @@ impl Driver {
     /// The clock's step, then the node's silence check and each stream's count for its stall check.
     fn tick(&mut self) {
         self.step(Event::Tick);
+        self.retry_ca_save();
         if self.policy.mic_recording()
             && !self.hub.state().ear.any_in_ear()
             && self.outlets.tap.output_silent()
@@ -465,6 +486,12 @@ impl Driver {
         let mut next = last.clone();
         let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
+        if event == Event::ChannelOpened
+            && matches!(self.machine.phase(), Phase::AwaitHandshakeAck { .. })
+            && let Some(device) = self.machine.active_device()
+        {
+            self.show_owed_ca(&mut next, device);
+        }
         reports::log_asked_again(before, &actions, &next);
         self.apply_disconnect_policy(event, external_disconnect, now);
         self.log_progress(before, &next);
@@ -488,7 +515,7 @@ impl Driver {
             self.policy.apply(&mut next, fact);
         }
         let held = self.policy.manual_disconnect_held();
-        let effects: Vec<Effect> = facts
+        let mut effects: Vec<_> = facts
             .into_iter()
             .flat_map(|fact| self.policy.step(&next, fact, now))
             .collect();
@@ -506,6 +533,10 @@ impl Driver {
         } else {
             None
         };
+        if let Event::DeviceGone(device) = event {
+            effects.extend(self.policy.forget_ca_restore(device));
+        }
+        self.ca_before_publish(&mut next, &mut effects);
         let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.fold(&last, &mut next, event == Event::Tick);
@@ -580,61 +611,6 @@ impl Driver {
         self.hub.publish(next);
     }
 
-    fn route_effects(&mut self, effects: Vec<Effect>) {
-        for effect in effects {
-            self.route(effect);
-        }
-        if !self.policy.dictation_session_open() {
-            self.dictation_inhibitor = None;
-        }
-    }
-
-    /// After the step's own publish and actions, so a wake is a step of its own.
-    fn route(&mut self, effect: Effect) {
-        match effect {
-            Effect::Notify(notice) => notify::offer(&self.outlets.notices, notice),
-            Effect::Wake => self.step(Event::Resumed),
-            Effect::Audio(request) => audio::offer(&self.outlets.audio, request),
-            Effect::StoreKeys(keys) => keys::offer(&self.outlets.keys, keys),
-            Effect::Media(request) => self.outlets.media.offer(request),
-            Effect::Monitor(wanted) => drop(self.outlets.monitor.send_replace(wanted)),
-            Effect::Uplink(request) => {
-                if request == UplinkRequest::Start {
-                    self.outlets.tap.arm();
-                }
-                self.send(request.sdu());
-            }
-            Effect::Mic(request) => {
-                mic::offer(&self.outlets.mic, request, self.machine.connected_device());
-            }
-            Effect::ResyncMic => {
-                if let Some(reader) = self.outlets.mic_reader.borrow().as_ref() {
-                    reader.request();
-                }
-            }
-            Effect::Dictation(DictationRequest::Mode) => {
-                self.send(&doap_mode_on());
-                self.policy.dictation_mode_sent(self.started.elapsed());
-                if self.dictation_inhibitor.is_none() {
-                    self.dictation_inhibitor = sleep::inhibit(&self.outlets.sleep_bus);
-                    self.policy
-                        .set_dictation_inhibit_pending(self.dictation_inhibitor.is_some());
-                }
-            }
-            Effect::Dictation(DictationRequest::ModeOff) => {
-                self.send(&doap_mode_off());
-                self.outlets.tap.end_dictation();
-            }
-            Effect::Dictation(request) => self.outlets.dictation.offer(request),
-            Effect::Log(line) => log(&line),
-            Effect::Exited => {
-                if let Some(exit) = &mut self.exit {
-                    exit.exited = true;
-                }
-            }
-        }
-    }
-
     fn execute(&mut self, action: Action) {
         match action {
             Action::OpenChannel(device) => self.open(device),
@@ -707,14 +683,20 @@ impl Driver {
     }
 
     fn send(&mut self, sdu: &[u8]) {
+        self.try_send(sdu);
+    }
+
+    fn try_send(&mut self, sdu: &[u8]) -> bool {
         let Some(open) = &self.channel else {
-            return;
+            return false;
         };
         if let Err(error) = open.channel().try_send(sdu) {
             log(&format!("link: {error}"));
             // First, so the machine learns of it before any input that came after the write.
             self.fed_back.push_front(Input::SendFailed);
+            return false;
         }
+        true
     }
 
     fn log_progress(&mut self, before: Phase, state: &State) {

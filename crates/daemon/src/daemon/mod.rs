@@ -2,6 +2,7 @@
 
 mod audio;
 mod bluez;
+mod ca_restore_file;
 mod case_file;
 mod dbus;
 mod dictation;
@@ -88,6 +89,7 @@ struct Startup {
     stored: Option<SavedKeys>,
     case_file: PathBuf,
     case: Option<CaseMemory>,
+    link: link::Saved,
 }
 
 /// Claims the daemon lock, then loads startup settings and keys off the async runtime.
@@ -96,16 +98,22 @@ async fn claim_and_load(paths: &Paths) -> Result<(File, Startup), ExitCode> {
     let settings = paths.state_file.with_file_name(prefs::FILE_NAME);
     let keys_file = paths.state_file.with_file_name(keys::FILE_NAME);
     let case_file = paths.state_file.with_file_name(case_file::FILE_NAME);
+    let ca_restore_file = paths.state_file.with_file_name(ca_restore_file::FILE_NAME);
     let old_conf = paths.old_conf.clone();
     let startup = spawn_blocking(move || {
         let legacy = legacy_conf::LegacyConf::new(old_conf.as_deref());
         let loaded = prefs::load(&settings, &legacy);
         let stored = keys::load(&keys_file, &legacy);
         let case = case_file::load(&case_file);
+        let owed = ca_restore_file::load(&ca_restore_file);
         Startup {
             settings,
             loaded,
             keys_file,
+            link: link::Saved {
+                keys: stored.clone(),
+                ca_restore: Some((ca_restore_file, owed)),
+            },
             stored,
             case_file,
             case,
@@ -180,7 +188,7 @@ async fn serve(paths: Paths) -> ExitCode {
             sleep_bus,
             tap,
         },
-        startup.stored.clone(),
+        startup.link,
     ));
     let file = StateFile::new(paths.state_file);
     let updates = hub.subscribe();
@@ -567,7 +575,7 @@ mod tests {
                 requests,
                 refuse,
                 outlets,
-                None,
+                link::Saved::default(),
             ));
             // The real driver returns after a `Shutdown`, here one the stop path never sent.
             let (done, _stopped) = oneshot::channel();

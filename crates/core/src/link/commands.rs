@@ -6,7 +6,7 @@ use pods_proto::control::{ControlCommand, ControlId};
 use pods_proto::model::Capabilities;
 use pods_proto::noise::NoiseMode;
 
-use super::{Action, Event, Machine, Ticket, after, raise, resolve};
+use super::{Action, Event, Machine, Signal, Ticket, after, raise, resolve};
 use crate::command::{self, AdaptiveLevel, Command, CommandError, NoiseTarget, Outcome};
 use crate::state::{Counters, State};
 
@@ -93,6 +93,7 @@ struct Hold {
     until: Duration,
     /// The last report of another value, taken when the hold passes since the pods report only on change.
     withheld: Option<Setting>,
+    discard_mismatch: bool,
 }
 
 /// The settings a write holds against late reports, one hold slot each.
@@ -110,6 +111,8 @@ pub(super) struct ChannelSettings {
     pub(super) noise_known: bool,
     /// `ALLOW_OFF_OPTION` (0x34) was reported enabled or written enabled on this channel.
     pub(super) off_option_enabled: bool,
+    pub(super) ca_suspended: bool,
+    pub(super) ca_reported: Option<bool>,
     /// One per entry of `HELD`, in its order.
     holds: [Option<Hold>; HELD.len()],
 }
@@ -128,6 +131,7 @@ impl ChannelSettings {
                 value: setting,
                 until,
                 withheld,
+                discard_mismatch: false,
             });
         }
     }
@@ -139,10 +143,14 @@ impl ChannelSettings {
         };
         if let Some(hold) = slot
             && now < hold.until
-            && report != hold.value
         {
-            hold.withheld = Some(report);
-            return false;
+            if hold.discard_mismatch {
+                return report == hold.value;
+            }
+            if report != hold.value {
+                hold.withheld = Some(report);
+                return false;
+            }
         }
         *slot = None;
         true
@@ -189,6 +197,32 @@ enum Handling {
 }
 
 impl Machine {
+    /// Holds logical CA on while the switch is temporarily off.
+    pub fn set_ca_suspended(&mut self, suspended: bool) {
+        self.channel_settings.ca_suspended = suspended;
+        if suspended
+            && let Some(slot) = self
+                .channel_settings
+                .slot(ControlId::CONVERSATIONAL_AWARENESS)
+        {
+            *slot = None;
+        }
+    }
+
+    /// Holds CA on after restoration and drops any delayed report of the temporary off write.
+    pub fn hold_restored_ca(&mut self, now: Duration) {
+        self.set_ca_suspended(false);
+        let value = Setting::ConversationalAwareness(true);
+        if let Some(slot) = self.channel_settings.slot(value.id()) {
+            *slot = Some(Hold {
+                value,
+                until: after(now, REPORT_HOLD_MS),
+                withheld: None,
+                discard_mismatch: true,
+            });
+        }
+    }
+
     /// A command in `Up`: refused, answered as without a link, or written and answered in the next step.
     pub(super) fn command(
         &mut self,
@@ -237,7 +271,16 @@ impl Machine {
         }
         settings.show(state, written.setting);
         settings.start(written.setting, after(written.at, REPORT_HOLD_MS));
-        vec![resolve(written.ticket, Outcome::Sent)]
+        let mut actions = vec![resolve(written.ticket, Outcome::Sent)];
+        if let Setting::ConversationalAwareness(enabled) = written.setting {
+            if enabled && settings.ca_suspended {
+                self.hold_restored_ca(written.at);
+            } else {
+                self.set_ca_suspended(false);
+            }
+            actions.push(Action::Signal(Signal::UserConversationalAwareness(enabled)));
+        }
+        actions
     }
 
     pub(super) fn written_deadline(&self) -> Option<Duration> {

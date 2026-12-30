@@ -155,7 +155,11 @@ impl Ear {
                     self.settle = Settle::Cut;
                 }
             }
-            Signal::Keys(_) | Signal::Uplink(_) | Signal::Awareness(_) => {}
+            Signal::Keys(_)
+            | Signal::Uplink(_)
+            | Signal::Awareness(_)
+            | Signal::ConversationalAwarenessReported(_)
+            | Signal::UserConversationalAwareness(_) => {}
             Signal::Lost { .. } => {
                 self.sink = Sink::Unlinked;
                 self.settle = Settle::Idle;

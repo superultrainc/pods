@@ -414,7 +414,13 @@ impl Machine {
     }
 
     /// The answers to one packet the host sent on attribute channel `line` at `now`.
-    pub(crate) fn on_att(&mut self, line: usize, pdu: &[u8], now: Instant) -> Vec<Vec<u8>> {
+    pub(crate) fn on_att(
+        &mut self,
+        line: usize,
+        pdu: &[u8],
+        now: Instant,
+        ca_blocks_start: bool,
+    ) -> Vec<Vec<u8>> {
         if pdu.first() == Some(&sample::ERROR_RESPONSE) {
             self.refused = self.refused.saturating_add(1);
             return Vec::new();
@@ -430,7 +436,7 @@ impl Machine {
         let [_, stop_descriptor, _, event_descriptor] = served.cccds;
         if pdu == host::start(&served) {
             let refusal = sample::stopped(&served, REASON_UNASKED).to_vec();
-            let refused = self.on_start(line, now).then_some(refusal);
+            let refused = self.on_start(line, now, ca_blocks_start).then_some(refusal);
             return self
                 .notify(line, stop_descriptor, refused)
                 .into_iter()
@@ -535,9 +541,9 @@ impl Machine {
     }
 
     /// Whether the START just heard on `line` is refused; one that is not starts the stream, or waits while starts are held.
-    fn on_start(&mut self, line: usize, now: Instant) -> bool {
+    fn on_start(&mut self, line: usize, now: Instant, ca_blocks_start: bool) -> bool {
         self.starts = self.starts.saturating_add(1);
-        if self.mic.is_none() {
+        if self.mic.is_none() || ca_blocks_start {
             return true;
         }
         // The mode and the START reach the fake on two reader threads, so the pods' settle refusal comes only from a test.

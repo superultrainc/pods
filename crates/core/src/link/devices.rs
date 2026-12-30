@@ -2,7 +2,7 @@
 
 use pods_proto::addr::BdAddr;
 
-use super::ladder::Attempt;
+use super::ladder::{Attempt, KNOWN_MAX};
 use super::{Action, Call, DeviceAction, Machine, Phase, Session, Signal, Ticket, raise, resolve};
 use crate::command::{CommandError, Outcome};
 use crate::state::{Counters, State};
@@ -160,6 +160,29 @@ impl Machine {
         Call {
             action,
             session: self.session,
+        }
+    }
+
+    pub(super) fn is_active(&self, device: BdAddr) -> bool {
+        self.active == Some(device)
+    }
+
+    pub(super) fn remember(&mut self, device: BdAddr) {
+        // A stranger never pushes out a known device, the active one or the last one linked.
+        if self.known.contains(&device) || self.known.len() >= KNOWN_MAX {
+            return;
+        }
+        self.known.push(device);
+    }
+
+    /// Forgets a removed device, and its link history so no later command picks it.
+    pub(super) fn forget(&mut self, device: BdAddr) {
+        self.known.retain(|known| *known != device);
+        if self.last_linked == Some(device) {
+            self.last_linked = None;
+        }
+        if self.is_active(device) {
+            self.active = None;
         }
     }
 

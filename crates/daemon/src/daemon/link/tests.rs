@@ -1,5 +1,6 @@
 //! A driver on its own thread, so a test calls `submit` from any runtime and blocks on the pods.
 
+mod ca;
 mod case;
 mod disconnects;
 mod driver;
@@ -23,7 +24,7 @@ use tokio::runtime::{Builder, Handle};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
-use super::{Connector, DeviceEvent, Input, Outlets, REQUEST_QUEUE, Request, drive, queue};
+use super::{Connector, DeviceEvent, Input, Outlets, REQUEST_QUEUE, Request, Saved, drive, queue};
 use crate::daemon::hub::Hub;
 use crate::daemon::{audio, dictation, keys, media, notify};
 
@@ -216,7 +217,7 @@ impl Running {
                     requests,
                     connector,
                     unread_outlets(),
-                    None,
+                    Saved::default(),
                 ));
                 // An error is a dropped `Running`, which stops the driver all the same.
                 asked.await.ok();

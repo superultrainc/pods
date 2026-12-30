@@ -1,21 +1,26 @@
 //! The dictation service as the policy and the adapter of the pods' attribute channel speak of it: what is asked of the channel, and what it tells back.
 
 mod arm;
+mod ca;
 mod session;
 #[cfg(test)]
 mod tests;
 
 use std::time::Duration;
 
+use pods_proto::addr::BdAddr;
 use pods_proto::dictation::Event;
 use pods_proto::doap::ArmFailure;
 
 use super::route::Route;
 use super::{Effect, Fact, SleepEdge};
+use crate::ca_restore::CaRestore;
 use crate::link::Signal;
 use crate::prefs::MicPref;
 use crate::state::{MicDictation, State};
 use arm::Arm;
+pub use ca::CaRequest;
+use ca::CaSuspend;
 use session::{Session, Stop};
 
 /// The delays between attempts to open the attribute channel.
@@ -51,6 +56,8 @@ pub enum DictationRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DictationFact {
     Armed,
+    /// The restore record could not be saved, so no CA write was sent.
+    CaSuspendFailed,
     /// The table or the pods refused the arm, and the channel was dropped.
     ArmFailed(ArmFailure),
     /// The channel did not open, or it ended, went silent or took no write before the arm was done.
@@ -82,6 +89,7 @@ pub enum DictationFact {
 pub struct Dictation {
     arm: Arm,
     session: Session,
+    ca: CaSuspend,
     mode_off_until: Option<Duration>,
     asleep: bool,
     exiting: bool,
@@ -99,7 +107,7 @@ impl Dictation {
         }
         self.exiting |= matches!(fact, Fact::Exit);
         if self.exiting {
-            if !self.active() {
+            if !self.session_open() {
                 return self.arm.step(enabled(state), &Fact::Exit, now);
             }
             if matches!(fact, Fact::Exit) {
@@ -117,6 +125,8 @@ impl Dictation {
         route: Option<Route>,
         effects: &mut Vec<Effect>,
     ) -> bool {
+        let flush = self.exiting || self.asleep;
+        self.ca.step(state, fact, now, flush, effects);
         let first_effect = effects.len();
         let link_down = matches!(fact, Fact::Link(Signal::Down | Signal::Lost { .. }));
         let fallback = if self.armed() {
@@ -129,11 +139,8 @@ impl Dictation {
             } else {
                 None
             };
-            let fallback = self.session.step(fact, now, stop, effects);
-            if self.exiting && !self.active() {
-                effects.extend(self.arm.step(enabled(state), &Fact::Exit, now));
-            }
-            fallback
+            self.session
+                .step(fact, now, stop, self.ca.eligible(state), effects)
         } else {
             self.session.reset(effects);
             if link_down {
@@ -153,7 +160,39 @@ impl Dictation {
                 }
             }
         }
+        self.ca
+            .observe_session_effects(first_effect, now, flush, effects);
+        if self.exiting && !self.session_open() {
+            effects.extend(self.arm.step(enabled(state), &Fact::Exit, now));
+        }
         fallback
+    }
+
+    pub(super) fn session_open(&self) -> bool {
+        self.active() || self.ca.session_open()
+    }
+
+    pub(super) fn ca_restore(&self) -> &CaRestore {
+        self.ca.owed()
+    }
+
+    pub(super) fn set_ca_restore(&mut self, owed: CaRestore) {
+        self.ca.set_owed(owed);
+    }
+
+    pub(super) fn forget_ca_restore(&mut self, device: BdAddr) -> Option<Effect> {
+        self.ca.cancel(device)
+    }
+
+    pub(super) fn ca_suspend_sent(&mut self, now: Duration) {
+        self.session.ca_suspend_sent(now);
+    }
+
+    pub(super) fn mode_off_sent(&mut self, now: Duration) {
+        if self.mode_off_until.is_some() {
+            self.mode_off_until = Some(now.saturating_add(Duration::from_millis(MODE_SETTLE_MS)));
+        }
+        self.ca.mode_off_sent(now);
     }
 
     pub(super) fn active(&self) -> bool {
@@ -178,6 +217,7 @@ impl Dictation {
             .deadline()
             .into_iter()
             .chain(self.session.deadline())
+            .chain(self.ca.deadline())
             .chain(self.mode_off_until)
             .min()
     }

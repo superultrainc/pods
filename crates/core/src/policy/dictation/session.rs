@@ -2,13 +2,17 @@
 
 use std::time::Duration;
 
+use pods_proto::addr::BdAddr;
+use pods_proto::awareness::Awareness;
 use pods_proto::dictation::Event;
 use pods_proto::doap::{STOP_REASON_HOST, STOP_REASON_UNSOLICITED};
 
+use super::ca::{CA_SUSPEND_SETTLE_MS, CaRequest};
 use super::{
     DOAP_START_ANSWER_MS, DOAP_START_TRIES, DOAP_STOP_ANSWER_MS, DictationFact, DictationRequest,
     INHIBIT_WAIT_MS, MODE_SETTLE_MS,
 };
+use crate::link::Signal;
 use crate::policy::{Effect, Fact};
 use crate::state::MicDictation;
 
@@ -58,6 +62,11 @@ enum Phase {
         tried: u32,
         owed: Option<Stop>,
     },
+    WaitingCa {
+        since: Duration,
+        tried: u32,
+        owed: Option<Stop>,
+    },
     Streaming {
         since: Duration,
         tried: u32,
@@ -75,6 +84,7 @@ impl Phase {
                 since, owed: None, ..
             } if inhibit != Inhibit::Resolved => (since, MODE_SETTLE_MS + INHIBIT_WAIT_MS),
             Self::Settling { since, .. } => (since, MODE_SETTLE_MS),
+            Self::WaitingCa { since, .. } => (since, CA_SUSPEND_SETTLE_MS),
             Self::Starting { since, .. } => (since, DOAP_START_ANSWER_MS),
             Self::Stopping { since } => (since, DOAP_STOP_ANSWER_MS),
             Self::Idle | Self::Streaming { .. } | Self::Spent => return None,
@@ -87,11 +97,12 @@ impl Session {
     pub(super) fn code(&self) -> Option<MicDictation> {
         match self.phase {
             Phase::Idle | Phase::Spent => None,
-            Phase::Settling { owed: None, .. } | Phase::Starting { owed: None, .. } => {
-                Some(MicDictation::Starting)
-            }
+            Phase::Settling { owed: None, .. }
+            | Phase::WaitingCa { owed: None, .. }
+            | Phase::Starting { owed: None, .. } => Some(MicDictation::Starting),
             Phase::Streaming { .. } => Some(MicDictation::Streaming),
             Phase::Settling { owed: Some(_), .. }
+            | Phase::WaitingCa { owed: Some(_), .. }
             | Phase::Starting { owed: Some(_), .. }
             | Phase::Stopping { .. } => Some(MicDictation::Stopping),
         }
@@ -115,6 +126,12 @@ impl Session {
         }
     }
 
+    pub(super) fn ca_suspend_sent(&mut self, now: Duration) {
+        if let Phase::WaitingCa { since, .. } = &mut self.phase {
+            *since = now;
+        }
+    }
+
     pub(super) fn reset(&mut self, effects: &mut Vec<Effect>) {
         if self.code().is_some() {
             request(effects, DictationRequest::ModeOff);
@@ -129,6 +146,7 @@ impl Session {
         fact: &Fact,
         now: Duration,
         stop: Option<Stop>,
+        ca_device: Option<BdAddr>,
         effects: &mut Vec<Effect>,
     ) -> bool {
         use DictationFact::{Ended, FirstAudio, PodEvent};
@@ -147,7 +165,7 @@ impl Session {
                 let settling = Phase::Settling { since, tried, owed };
                 let due = settling.deadline(self.inhibit).is_some_and(|at| now >= at);
                 if matches!(stop, Some(Stop::Sleep)) || (due && owed.is_some()) {
-                    return self.finish_settling(effects);
+                    return self.finish_without_start(effects);
                 }
                 if due {
                     if self.inhibit == Inhibit::Pending {
@@ -163,7 +181,27 @@ impl Session {
                 }
             }
             Phase::Starting { since, tried, owed } => {
-                Self::starting(since, tried, owed.or(stop), told, now, effects)
+                Self::starting(since, tried, owed.or(stop), told, now, ca_device, effects)
+            }
+            Phase::WaitingCa { since, tried, owed } => {
+                let owed = owed.or(stop);
+                if timed_out
+                    || matches!(
+                        fact,
+                        Fact::Link(
+                            Signal::Awareness(Awareness::Ended)
+                                | Signal::UserConversationalAwareness(_)
+                        ) | Fact::Dictation(DictationFact::CaSuspendFailed)
+                    )
+                    || matches!(stop, Some(Stop::Exit | Stop::Sleep))
+                {
+                    if owed.is_some() {
+                        return self.finish_without_start(effects);
+                    }
+                    mode_on(tried.saturating_add(1), now, effects)
+                } else {
+                    Phase::WaitingCa { since, tried, owed }
+                }
             }
             Phase::Streaming { tried, .. }
                 if matches!(told, Some(Ended | PodEvent(Event::SiriCancel))) =>
@@ -203,7 +241,7 @@ impl Session {
         !was_spent && stop.is_none() && matches!(self.phase, Phase::Spent)
     }
 
-    fn finish_settling(&mut self, effects: &mut Vec<Effect>) -> bool {
+    fn finish_without_start(&mut self, effects: &mut Vec<Effect>) -> bool {
         self.phase = mode_off(effects);
         self.inhibit = Inhibit::Resolved;
         false
@@ -215,6 +253,7 @@ impl Session {
         owed: Option<Stop>,
         told: Option<&DictationFact>,
         now: Duration,
+        ca_device: Option<BdAddr>,
         effects: &mut Vec<Effect>,
     ) -> Phase {
         use DictationFact::{Answered, FirstAudio, Refused};
@@ -245,6 +284,23 @@ impl Session {
                 } else {
                     mode_off(effects);
                     Phase::Spent
+                }
+            }
+            Some(Refused {
+                reason: STOP_REASON_UNSOLICITED,
+            }) if owed.is_none()
+                && tried < DOAP_START_TRIES
+                && let Some(device) = ca_device =>
+            {
+                log(
+                    effects,
+                    "dictation: refused with conversational awareness on",
+                );
+                effects.push(Effect::ConversationalAwareness(CaRequest::Suspend(device)));
+                Phase::WaitingCa {
+                    since: now,
+                    tried,
+                    owed: None,
                 }
             }
             Some(Refused {

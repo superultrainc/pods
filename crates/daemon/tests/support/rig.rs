@@ -359,6 +359,7 @@ impl Rig {
         let command = self.command();
         let (child, trap) =
             pods_trap::spawn(command, routes).unwrap_or_else(|error| panic!("{error}"));
+        self.stopped = false;
         self.daemon = Some(self.guard(child));
         self.trap = Some(trap);
         self.session.wait_accepting();

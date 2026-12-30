@@ -142,6 +142,11 @@ impl Pods {
         }
     }
 
+    /// Simulates Pro 3 refusing `DoAP` with CA on and reporting speech state on CA writes.
+    pub fn refuse_while_ca_on(&self, enabled: bool) {
+        self.shared.lock().model.refuse_while_ca_on = enabled;
+    }
+
     /// Sets the fault of channels opened after this call.
     pub fn fault(&self, fault: Fault) {
         self.shared.lock().fault = fault;
@@ -606,7 +611,9 @@ impl Shared {
                 if state.uplink.running() && state.doap.ignore_start(sdu) {
                     Vec::new()
                 } else {
-                    state.doap.on_att(id, sdu, at)
+                    state
+                        .doap
+                        .on_att(id, sdu, at, state.model.ca_blocks_start())
                 }
             }
         };

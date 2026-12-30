@@ -3,14 +3,18 @@
 use std::collections::BTreeMap;
 
 use pods_samples::{
-    Cell, NOISE, Placed, awareness_of, battery_of, burst_others, burst_settings, ear_of,
-    features_ack, handshake_ack, host, keys_of, metadata_of, setting,
+    CONVERSATION_AWARENESS, Cell, NOISE, Placed, awareness_of, battery_of, burst_others,
+    burst_settings, ear_of, features_ack, handshake_ack, host, keys_of, metadata_of, setting,
 };
 
 use crate::{Fault, Profile};
 
 /// The four bytes of the accessory header and the first byte of an opcode.
 const FRAGMENT_LEN: usize = 5;
+const CA_ON: u8 = 0x01;
+const CA_OFF: u8 = 0x02;
+const CA_ENDED: u8 = 0x08;
+const CA_IDLE: u8 = 0x09;
 
 /// A change made by the test, as the stem or another host would make it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +80,7 @@ pub(crate) struct Model {
     primary: Placed,
     secondary: Placed,
     settings: BTreeMap<u8, u8>,
+    pub(crate) refuse_while_ca_on: bool,
 }
 
 impl Model {
@@ -100,6 +105,7 @@ impl Model {
             primary,
             secondary,
             settings: BTreeMap::from([(NOISE, noise)]),
+            refuse_while_ca_on: false,
         }
     }
 
@@ -172,8 +178,19 @@ impl Model {
         let change = Change::Setting { identifier, value };
         // corner: assumed until measured on hardware, a value the pods already hold is confirmed like a new one
         self.apply(change);
+        if self.refuse_while_ca_on && identifier == CONVERSATION_AWARENESS {
+            return match value {
+                CA_ON => vec![awareness_of(CA_IDLE)],
+                CA_OFF => vec![awareness_of(CA_ENDED)],
+                _ => Vec::new(),
+            };
+        }
         // corner: assumed until measured on hardware, the pods confirm a setting with the same eleven bytes
         change.report(fault).into_iter().collect()
+    }
+
+    pub(crate) fn ca_blocks_start(&self) -> bool {
+        self.refuse_while_ca_on && self.settings.get(&CONVERSATION_AWARENESS) == Some(&CA_ON)
     }
 
     pub(crate) fn either_bud_in_an_ear(&self) -> bool {

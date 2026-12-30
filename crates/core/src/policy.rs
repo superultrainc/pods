@@ -17,6 +17,7 @@ use pods_proto::addr::BdAddr;
 use pods_proto::battery::Charge;
 use pods_proto::uplink::UplinkState;
 
+use crate::ca_restore::CaRestore;
 use crate::link::{SavedKeys, Signal};
 use crate::state::{AdvertIntake, State};
 use adverts::Adverts;
@@ -24,7 +25,7 @@ pub use adverts::{MonitorFact, Sighting, WORN_DROP_BACKOFF_MS, WORN_NO_CONNECT_L
 use audio::{AudioFact, AudioRequest, Card};
 use battery::Latches;
 use dictation::Dictation;
-pub use dictation::{DictationFact, DictationRequest};
+pub use dictation::{CaRequest, DictationFact, DictationRequest};
 use ducking::Ducking;
 use ear::Ear;
 pub use ear::{BOTH_OUT_SETTLE_MS, Era, MediaRequest, PAUSED_MAX, PlayerOwner};
@@ -74,6 +75,7 @@ pub enum Effect {
     /// Open the reader against a new dictation span when its source never paused.
     ResyncMic,
     Dictation(DictationRequest),
+    ConversationalAwareness(CaRequest),
     /// A line for the daemon's log.
     Log(String),
     /// Both microphone paths are done, so the daemon may stop.
@@ -217,6 +219,8 @@ impl Policy {
                 | Signal::Lost { .. }
                 | Signal::Keys(_)
                 | Signal::Awareness(_)
+                | Signal::ConversationalAwarenessReported(_)
+                | Signal::UserConversationalAwareness(_)
                 | Signal::Uplink(UplinkState::Stopped),
             )
             | Fact::Advert(_)
@@ -354,7 +358,7 @@ impl Policy {
         self.mic
             .set_route(self.edge.route(), &self.dictation, state);
         self.mic.follow_uplink(state, now, &mut effects);
-        if self.dictation.active() {
+        if self.dictation.session_open() {
             effects.retain(|effect| *effect != Effect::Exited);
         }
         effects
@@ -406,7 +410,32 @@ impl Policy {
     /// Whether the `DoAP` session is open, from setting the mode through stopping.
     #[must_use]
     pub fn dictation_session_open(&self) -> bool {
-        self.dictation.active()
+        self.dictation.session_open()
+    }
+
+    #[must_use]
+    pub fn ca_restore_devices(&self) -> &CaRestore {
+        self.dictation.ca_restore()
+    }
+
+    pub fn set_ca_restore_devices(&mut self, owed: CaRestore) {
+        self.dictation.set_ca_restore(owed);
+    }
+
+    /// BlueZ removed this device, including after a successful Forget.
+    #[must_use]
+    pub fn forget_ca_restore(&mut self, device: BdAddr) -> Option<Effect> {
+        self.dictation.forget_ca_restore(device)
+    }
+
+    /// Measures the CA waiting cap from the temporary off write.
+    pub fn dictation_ca_suspend_sent(&mut self, now: Duration) {
+        self.dictation.ca_suspend_sent(now);
+    }
+
+    /// Measures the fallback and CA restore delays from the mode-off write.
+    pub fn dictation_mode_off_sent(&mut self, now: Duration) {
+        self.dictation.mode_off_sent(now);
     }
 
     /// Measures the settling window from the mode write on the control channel.

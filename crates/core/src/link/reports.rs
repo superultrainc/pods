@@ -49,7 +49,19 @@ impl Machine {
             }
             Incoming::Control(control) => {
                 let settings = &mut self.channel_settings;
-                match Setting::read(control) {
+                let setting = Setting::read(control);
+                if let Some(ca @ Setting::ConversationalAwareness(enabled)) = setting {
+                    if !state.connected {
+                        settings.ca_reported = Some(enabled);
+                    }
+                    if (enabled || !settings.ca_suspended) && settings.admit(ca, now) {
+                        settings.show(state, ca);
+                    }
+                    return vec![Action::Signal(Signal::ConversationalAwarenessReported(
+                        enabled,
+                    ))];
+                }
+                match setting {
                     Some(setting) if settings.admit(setting, now) => settings.show(state, setting),
                     Some(_) => {}
                     None => apply_unheld(settings, control),

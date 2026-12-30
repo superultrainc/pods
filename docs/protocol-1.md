@@ -279,10 +279,25 @@ A reply carries the request's `id` and `ok`.
   If the request is still pending 100 ms after the settle, START proceeds and
   the daemon logs the timeout once for that request. A granted lock, even if
   it arrives late, stays open until the session ends, including retries.
-  Sleep or the last recorder leaving before START cancels the start and clears
-  the mode. DoAP repeats the mode and START after a refusal with reason 6 or
+  If the recorder leaves before START or the daemon exits, the mode is held
+  until the 90 ms settle ends, then cleared without START. Sleep clears it
+  immediately. DoAP repeats the mode and START after a refusal with reason 6 or
   an unanswered START. If its attempts are spent and the recorder is still
   linked, the daemon clears the mode and uses the uplink for the rest of the span.
+  On a first reason-6 refusal with Conversation Awareness enabled, the daemon
+  saves a restore record and temporarily switches awareness off. It retries
+  on the same recording after a speech-ended report or a 50 ms wait, then
+  the usual 90 ms DoAP mode settle. Speech report level `0x04` also releases
+  host volume ducking when speech ends naturally.
+  Awareness is restored 90 ms after the mode clears. A new dictation in that
+  window reuses the suspension. Sleep or exit restores awareness as soon as
+  the mode clears, before releasing the delay lock or shutting down. A
+  reconnect uses the saved record for that exact device. An on report clears
+  the record, an off report restores awareness immediately, and a supported
+  device that sends neither gets a restore after one second. Temporary writes
+  keep `conversational_awareness` true and leave `ca_changes_total` unchanged.
+  An explicit awareness write overrides the restore. Forgetting the device
+  clears its record.
   When the last recorder leaves after START is confirmed, the daemon
   sends STOP immediately. If START has been sent and its answer is pending, the
   daemon waits for the answer before sending STOP, up to 500 ms from START.

@@ -347,7 +347,11 @@ impl Adverts {
                 self.interrupt_wear_observation();
             }
             Signal::Down => self.link_up = false,
-            Signal::Lost { .. } | Signal::Uplink(_) | Signal::Awareness(_) => {}
+            Signal::Lost { .. }
+            | Signal::Uplink(_)
+            | Signal::Awareness(_)
+            | Signal::ConversationalAwarenessReported(_)
+            | Signal::UserConversationalAwareness(_) => {}
             Signal::Keys(keys) => {
                 if self.keys.as_ref() != Some(keys) {
                     self.interrupt_wear_observation();

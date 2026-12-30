@@ -435,7 +435,7 @@ fn session_table(cells: impl IntoIterator<Item = SessionCell>) {
     for (ms, fact, why, status, request, gives_up) in cells {
         let mut effects = Vec::new();
         assert_eq!(
-            session.step(&fact, Duration::from_millis(ms), why, &mut effects),
+            session.step(&fact, Duration::from_millis(ms), why, None, &mut effects),
             gives_up,
             "at {ms} ms"
         );
@@ -456,7 +456,13 @@ fn session_table(cells: impl IntoIterator<Item = SessionCell>) {
 
 fn tick_session(session: &mut Session, ms: u64, stop: Option<Stop>) -> Vec<Effect> {
     let mut effects = Vec::new();
-    assert!(!session.step(&Fact::Tick, Duration::from_millis(ms), stop, &mut effects));
+    assert!(!session.step(
+        &Fact::Tick,
+        Duration::from_millis(ms),
+        stop,
+        None,
+        &mut effects
+    ));
     effects
 }
 
@@ -544,7 +550,13 @@ fn an_unresolved_inhibitor_starts_at_the_bound_and_logs_once_across_a_retry() {
         reason: pods_proto::doap::STOP_REASON_UNSOLICITED,
     });
     let mut effects = Vec::new();
-    session.step(&refused, Duration::from_millis(RETRY), None, &mut effects);
+    session.step(
+        &refused,
+        Duration::from_millis(RETRY),
+        None,
+        None,
+        &mut effects,
+    );
     assert!(effects.contains(&Effect::Dictation(DictationRequest::Mode)));
     assert_eq!(tick_session(&mut session, RETRY + BOUND - 1, None), []);
     let effects = tick_session(&mut session, RETRY + BOUND, None);
@@ -762,11 +774,11 @@ fn a_refusal_with_another_reason_is_logged() {
     let settled = Duration::from_millis(MODE_SETTLE_MS);
     let mut session = Session::default();
     let mut effects = Vec::new();
-    session.step(&Fact::Tick, Duration::ZERO, None, &mut effects);
-    session.step(&Fact::Tick, settled, None, &mut effects);
+    session.step(&Fact::Tick, Duration::ZERO, None, None, &mut effects);
+    session.step(&Fact::Tick, settled, None, None, &mut effects);
     effects.clear();
     let fact = Fact::Dictation(DictationFact::Refused { reason: REASON });
-    assert!(!session.step(&fact, settled, None, &mut effects));
+    assert!(!session.step(&fact, settled, None, None, &mut effects));
     assert_eq!(session.code(), Some(MicDictation::Starting));
     assert_eq!(
         effects,
@@ -774,4 +786,5 @@ fn a_refusal_with_another_reason_is_logged() {
     );
 }
 
+mod ca;
 mod fallback;
