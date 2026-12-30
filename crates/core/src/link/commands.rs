@@ -93,7 +93,6 @@ struct Hold {
     until: Duration,
     /// The last report of another value, taken when the hold passes since the pods report only on change.
     withheld: Option<Setting>,
-    discard_mismatch: bool,
 }
 
 /// The settings a write holds against late reports, one hold slot each.
@@ -131,7 +130,6 @@ impl ChannelSettings {
                 value: setting,
                 until,
                 withheld,
-                discard_mismatch: false,
             });
         }
     }
@@ -143,14 +141,10 @@ impl ChannelSettings {
         };
         if let Some(hold) = slot
             && now < hold.until
+            && report != hold.value
         {
-            if hold.discard_mismatch {
-                return report == hold.value;
-            }
-            if report != hold.value {
-                hold.withheld = Some(report);
-                return false;
-            }
+            hold.withheld = Some(report);
+            return false;
         }
         *slot = None;
         true
@@ -209,18 +203,13 @@ impl Machine {
         }
     }
 
-    /// Holds CA on after restoration and drops any delayed report of the temporary off write.
+    /// Holds CA on after restoration against a delayed report of the temporary off write.
     pub fn hold_restored_ca(&mut self, now: Duration) {
         self.set_ca_suspended(false);
-        let value = Setting::ConversationalAwareness(true);
-        if let Some(slot) = self.channel_settings.slot(value.id()) {
-            *slot = Some(Hold {
-                value,
-                until: after(now, REPORT_HOLD_MS),
-                withheld: None,
-                discard_mismatch: true,
-            });
-        }
+        self.channel_settings.start(
+            Setting::ConversationalAwareness(true),
+            after(now, REPORT_HOLD_MS),
+        );
     }
 
     /// A command in `Up`: refused, answered as without a link, or written and answered in the next step.
@@ -273,11 +262,7 @@ impl Machine {
         settings.start(written.setting, after(written.at, REPORT_HOLD_MS));
         let mut actions = vec![resolve(written.ticket, Outcome::Sent)];
         if let Setting::ConversationalAwareness(enabled) = written.setting {
-            if enabled && settings.ca_suspended {
-                self.hold_restored_ca(written.at);
-            } else {
-                self.set_ca_suspended(false);
-            }
+            settings.ca_suspended = false;
             actions.push(Action::Signal(Signal::UserConversationalAwareness(enabled)));
         }
         actions

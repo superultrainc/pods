@@ -254,21 +254,24 @@ fn the_ca_report_from_opening_is_available_when_the_link_reaches_up() {
 }
 
 #[test]
-fn restoration_discards_the_temporary_off_echo_without_counting_a_write() {
+fn restoration_outlasts_the_temporary_off_echo_and_takes_a_later_off() {
     let id = ControlId::CONVERSATIONAL_AWARENESS;
-    let mut sim = up_pro3(NoiseMode::Anc);
-    sim.feed(Input::Packet(report(id, 0x01)));
-    sim.machine.set_ca_suspended(true);
-    sim.machine.hold_restored_ca(sim.now);
-    sim.feed(Input::Packet(report(id, 0x01)));
-    sim.run_until(ms(REPORT_HOLD_MS - 1));
-    sim.feed(Input::Packet(report(id, 0x02)));
-    sim.run_until(ms(REPORT_HOLD_MS));
-    assert!(sim.state.conversational_awareness);
-    assert_eq!(sim.state.counters.conversational_awareness_changes, 0);
-
-    sim.feed(Input::Packet(report(id, 0x02)));
-    assert!(!sim.state.conversational_awareness);
+    for echoed in [true, false] {
+        let mut sim = up_pro3(NoiseMode::Anc);
+        sim.feed(Input::Packet(report(id, 0x01)));
+        sim.machine.set_ca_suspended(true);
+        sim.machine.hold_restored_ca(sim.now);
+        if echoed {
+            sim.feed(Input::Packet(report(id, 0x02)));
+            assert!(sim.state.conversational_awareness);
+            sim.feed(Input::Packet(report(id, 0x01)));
+        }
+        sim.feed(Input::Packet(report(id, 0x02)));
+        assert_eq!(sim.state.conversational_awareness, !echoed);
+        sim.run_until(ms(REPORT_HOLD_MS));
+        assert!(!sim.state.conversational_awareness);
+        assert_eq!(sim.state.counters.conversational_awareness_changes, 0);
+    }
 }
 
 #[test]
