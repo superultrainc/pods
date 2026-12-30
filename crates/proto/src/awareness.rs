@@ -8,9 +8,9 @@ const HEADER: [u8; HEADER_LEN] = {
     [0x04, 0x00, 0x04, 0x00, low, high]
 };
 const REPORT_PREFIX: [u8; 3] = [0x02, 0x00, 0x01];
-// These levels are documented and still await confirmation on our pods.
+// Pro 3 reports 0x04 at natural speech end and 0x08 when awareness is switched off.
 const LEVEL_SPEAKING: [u8; 2] = [0x01, 0x02];
-const LEVEL_ENDED: [u8; 2] = [0x08, 0x09];
+const LEVEL_ENDED: [u8; 3] = [0x04, 0x08, 0x09];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awareness {
@@ -62,8 +62,22 @@ mod tests {
     }
 
     #[test]
+    fn level_0x04_is_ended() {
+        assert_eq!(parse(&awareness_of(0x04)), Some(Awareness::Ended));
+    }
+
+    #[test]
+    fn the_intermediate_levels_are_ignored() {
+        for level in [0x03, 0x07, 0x0b] {
+            assert_eq!(parse(&awareness_of(level)), Some(Awareness::Ignored));
+        }
+    }
+
+    #[test]
     fn any_other_level_is_ignored() {
-        for level in (0..=u8::MAX).filter(|level| !matches!(level, 0x01 | 0x02 | 0x08 | 0x09)) {
+        for level in
+            (0..=u8::MAX).filter(|level| !matches!(level, 0x01 | 0x02 | 0x04 | 0x08 | 0x09))
+        {
             assert_eq!(
                 parse(&awareness_of(level)),
                 Some(Awareness::Ignored),
