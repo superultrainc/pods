@@ -1,4 +1,4 @@
-//! The uplink's playback gate for `off`, exit and sleep, through the built daemon against fake pods, audio and logind, and a private `PipeWire`.
+//! The uplink's playback gate through the built daemon against fake pods, audio and logind, and a private `PipeWire`.
 
 // Inside cfg(test) so the lint table lets helpers unwrap, as it lets the tests themselves.
 #[cfg(test)]
@@ -14,17 +14,20 @@ mod tests {
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
-    use crate::support::audio::protocol::SinkState;
+    use crate::support::audio::protocol::{CommandTag, SinkState};
     use pods_core::policy::mic::{
         BUD_GRACE_MS, STOP_EXIT_LINE, STOP_NOT_WORN_LINE, STOP_OWED_LINE, STOP_OWED_PLAYING_LINE,
-        STOP_PLAYBACK_LINE, STOP_QUIET_LINE, UPLINK_STALL_MS,
+        STOP_PLAYBACK_LINE, STOP_QUIET_LINE, UPLINK_STALL_MS, unanswered_line,
     };
     use pods_fake::{Heard, Profile};
     use pods_pwrig::{Recorder, Server};
     use pods_samples::MODEL_NUMBER;
 
-    use super::support::audio::{Asked, FakeAudio};
+    use super::support::audio::{
+        Asked, FakeAudio, Recorder as Listed, writes_except_default_source,
+    };
     use super::support::pipewire::{record, start, wait_no_node, wait_node};
+    use super::support::recording::{CaptureError, retry_rig_miss};
     use super::support::rig::{Device, REAL_TIME_SLACK, Rig, assert_gap};
     use super::support::settings::set;
     use super::support::sleep::{logged, sleep, wake};
@@ -309,6 +312,88 @@ mod tests {
         let status = wait_mic(&rig, "live");
         assert_eq!(status["model_number"], number);
         (rig, device, audio)
+    }
+
+    #[test]
+    fn airpods_5_keeps_a_late_uplink_while_the_recorder_route_waits() {
+        retry_rig_miss(late_uplink_while_the_recorder_route_waits);
+    }
+
+    fn late_uplink_while_the_recorder_route_waits() -> Option<CaptureError> {
+        const MODEL: &str = "A3531";
+        const SOURCE: &str = "pods_input.a3531";
+        const FALLBACK: &str = "mic: route uplink (0 recorders)";
+
+        let profile = Profile {
+            model_number: MODEL.to_owned(),
+            ..Profile::default()
+        };
+        let (mut rig, device, audio) =
+            rig_with_audio_profile("auto", &[MODEL], SinkState::Running, profile);
+        let pipewire = start(&rig);
+        link_heard(&rig, &device);
+        let status = wait_mic(&rig, "ready");
+        assert_eq!(status["model_number"], MODEL);
+        assert_eq!(status["mic_source"], SOURCE);
+        let file = rig.session().dir.path().join("call.wav");
+        let recorder = Recorder::program(&pipewire, SOURCE, &file);
+        pipewire.wait_node(recorder.node(), HANG_LIMIT);
+
+        let uplink = device.pods.uplink();
+        uplink.hold_starts(true);
+        let hint = audio.add_client(Some("true"));
+        wait_starts(&device, 1);
+        audio.remove_client(hint);
+        rig.wait_logged(&unanswered_line(1));
+
+        let before = audio.requests().len();
+        audio.hold_at_reply(CommandTag::GetSourceOutputInfoList);
+        audio.add_source(SOURCE);
+        wait_for("the held empty recorder list", || {
+            audio.requests()[before..]
+                .contains(&Asked::RecorderList)
+                .then_some(())
+        });
+
+        pipewire.link(SOURCE, recorder.node());
+        rig.wait_logged("mic: recorder linked");
+        uplink.release_start();
+        // With the list held, recording acknowledges the marker while stopping exposes the regression.
+        let while_held = wait_for("the late START or the route deadline", || {
+            let word = mic(&rig);
+            (matches!(word.as_str(), "recording" | "stopping")
+                || rig.daemon().log().contains(FALLBACK))
+            .then_some(word)
+        });
+        if while_held == "stopping" {
+            let stop = wait_stop(&device);
+            rig.wait_logged(STOP_PLAYBACK_LINE);
+            audio.hold_replies(false);
+            let (suspended, resumed) = wait_restore(&audio, &device);
+            return Some(CaptureError::DaemonFault(format!(
+                "{STOP_PLAYBACK_LINE} with the recorder linked and its list held; sink suspended {:?} after STOP and resumed {:?} later",
+                suspended.duration_since(stop.at),
+                resumed.duration_since(suspended),
+            )));
+        }
+        assert!(stops(&device).is_empty(), "{:?}", device.pods.heard());
+        assert_eq!(writes_except_default_source(&audio.requests()), []);
+        audio.add_recorder(SOURCE, Listed::Program);
+        audio.hold_replies(false);
+
+        rig.wait_logged("mic: recorders (dictation 0, other 1)");
+        let log = rig.daemon().log();
+        // A runner that missed the route deadline cannot prove the hold, even if it reaches recording.
+        let error = if log.contains(FALLBACK) {
+            Some(CaptureError::RigMiss(FALLBACK.to_owned()))
+        } else {
+            assert!(log.contains("mic: route uplink (1 recorders)"), "{log}");
+            assert_call_untouched(&rig, &device, &audio);
+            None
+        };
+        drop(recorder.finish());
+        rig.finish();
+        error
     }
 
     #[test]
