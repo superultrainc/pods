@@ -19,7 +19,6 @@ use std::task::Poll;
 use std::thread;
 use std::time::Duration;
 
-use pods_core::ca_restore::CaRestore;
 use pods_core::case_memory::CaseMemory;
 use pods_core::command::{Command, Outcome};
 use pods_core::link::{
@@ -44,9 +43,10 @@ use tokio::task::{self, JoinHandle};
 use tokio::time::{Instant, timeout, timeout_at};
 use zeroize::Zeroizing;
 
-use super::ca_restore_file::LoadOutcome;
+use super::ca_restore_file::{Answer, LoadOutcome};
 use super::hub::Hub;
 use super::{MAX_CONNECTIONS, case_file, dictation, log, media, mic, sleep};
+use ca::Ledger;
 pub(super) use disconnects::DisconnectReason;
 pub(super) use reader::Open;
 
@@ -68,6 +68,7 @@ pub(super) const STOP_WAIT_MS: u64 = MIC_EXIT_MS + 500;
 const CONNECT_THREAD: &str = "link-connect";
 
 const EXIT_BEFORE_RESTORE_LINE: &str = "mic: exit before restore";
+const EXIT_BEFORE_SAVE_LINE: &str = "ca restore: exit before the record is saved";
 const DECODER_RESET_LINE: &str = "mic: decoder reset";
 const RECORDER_LINKED_LINE: &str = "mic: recorder linked";
 
@@ -189,28 +190,16 @@ pub(super) async fn drive(
 ) {
     let mut driver = Driver::new(hub, feedback, requests, connector, outlets, saved.keys);
     if let Some((path, loaded)) = saved.ca_restore {
-        driver.ca_restore_path = Some(path);
-        match loaded {
-            LoadOutcome::Loaded(owed) => driver.policy.set_ca_restore_devices(owed),
-            LoadOutcome::Unreadable => driver.ca_unread = Some(CaRestore::default()),
-        }
+        driver.open_ca_record(path, loaded);
     }
     for effect in driver.policy.start() {
         driver.route(effect);
     }
     loop {
-        let turn = match driver.fed_back.pop_front() {
-            Some(input) => Turn::Input(input),
-            None => driver.wait(&mut inputs).await,
-        };
-        match turn {
-            Turn::Input(input) => driver.take(input),
-            Turn::Read(Some(sdu)) => driver.packet(&sdu),
-            Turn::Read(None) => driver.take(Input::Ended(End::Closed)),
-            Turn::Tick => driver.tick(),
-        }
+        driver.turn(&mut inputs).await;
         if let Some(done) = driver.exited() {
             driver.step(Event::Shutdown);
+            driver.close_ca_record().await;
             // A stop that stopped waiting has nobody left to tell.
             done.send(()).ok();
             return;
@@ -224,6 +213,8 @@ enum Turn {
     Input(Input),
     /// One SDU from the open channel, or `None` at its end.
     Read(Option<Zeroizing<Box<[u8]>>>),
+    /// The end of the CA restore record's job in flight.
+    CaRecord(Answer),
     Tick,
 }
 
@@ -231,10 +222,7 @@ struct Driver {
     hub: Hub,
     machine: Machine,
     policy: Policy,
-    ca_restore_path: Option<PathBuf>,
-    ca_save_retry: Option<Duration>,
-    /// Set while the record startup could not read is still unread: the devices cleared since.
-    ca_unread: Option<CaRestore>,
+    ca: Ledger,
     outlets: Outlets,
     started: Instant,
     feedback: mpsc::Sender<Input>,
@@ -285,9 +273,7 @@ impl Driver {
             hub,
             machine: Machine::new(),
             policy: Policy::new(keys),
-            ca_restore_path: None,
-            ca_save_retry: None,
-            ca_unread: None,
+            ca: Ledger::default(),
             outlets,
             started: Instant::now(),
             feedback,
@@ -309,13 +295,28 @@ impl Driver {
         }
     }
 
+    async fn turn(&mut self, inputs: &mut mpsc::Receiver<Input>) {
+        let turn = match self.fed_back.pop_front() {
+            Some(input) => Turn::Input(input),
+            None => self.wait(inputs).await,
+        };
+        match turn {
+            Turn::Input(input) => self.take(input),
+            Turn::Read(Some(sdu)) => self.packet(&sdu),
+            Turn::Read(None) => self.take(Input::Ended(End::Closed)),
+            Turn::CaRecord(answer) => self.take_ca_answer(answer),
+            Turn::Tick => self.tick(),
+        }
+        self.advance_ca();
+    }
+
     async fn wait(&mut self, inputs: &mut mpsc::Receiver<Input>) -> Turn {
         let deadline = self
             .machine
             .deadline()
             .into_iter()
             .chain(self.policy.deadline())
-            .chain(self.ca_save_retry)
+            .chain(self.ca.deadline())
             .chain(self.exit.as_ref().map(|exit| exit.by))
             .min()
             .and_then(|at| self.started.checked_add(at));
@@ -329,6 +330,9 @@ impl Driver {
             }
         });
         poll_fn(|context| {
+            if let Poll::Ready(answer) = self.ca.poll_answer(context) {
+                return Poll::Ready(Turn::CaRecord(answer));
+            }
             let turn = next.as_mut().poll(context);
             if let Some(inhibitor) = &mut self.dictation_inhibitor
                 && inhibitor.poll_resolved(context).is_ready()
@@ -373,22 +377,11 @@ impl Driver {
             }
             Input::SendFailed => self.step(Event::SendFailed),
             Input::CaSuspendFailed => self.observe(Fact::Dictation(DictationFact::CaSuspendFailed)),
-            Input::Command { command, reply } => {
-                let unsettled = match self.prepare_ca_command(command) {
-                    Ok(unsettled) => unsettled,
-                    Err(error) => {
-                        reply.send(Outcome::Refused(error)).ok();
-                        return;
-                    }
-                };
-                let ticket = Ticket(self.next_ticket);
-                self.next_ticket = self.next_ticket.wrapping_add(1);
-                self.replies.insert(ticket, reply);
-                self.step(Event::Command { ticket, command });
-                if let Some(debt) = unsettled {
-                    self.settle_ca_command(debt);
-                }
-            }
+            Input::Command {
+                command: Command::SetConversationalAwareness(enabled),
+                reply,
+            } => self.take_ca_command(enabled, reply),
+            Input::Command { command, reply } => self.command(command, reply),
             Input::Sleep(edge) => self.observe(Fact::Sleep(edge)),
             Input::Shutdown(done) => {
                 let bound = Duration::from_millis(MIC_EXIT_MS);
@@ -414,6 +407,13 @@ impl Driver {
         }
     }
 
+    fn command(&mut self, command: Command, reply: oneshot::Sender<Outcome>) {
+        let ticket = Ticket(self.next_ticket);
+        self.next_ticket = self.next_ticket.wrapping_add(1);
+        self.replies.insert(ticket, reply);
+        self.step(Event::Command { ticket, command });
+    }
+
     /// An audio SDU goes to the tap and nowhere else; every other packet steps the link machine.
     fn packet(&mut self, sdu: &[u8]) {
         let Ok(Some(UplinkPacket::Audio(audio))) = UplinkPacket::parse(sdu) else {
@@ -430,7 +430,6 @@ impl Driver {
     /// The clock's step, then the node's silence check and each stream's count for its stall check.
     fn tick(&mut self) {
         self.step(Event::Tick);
-        self.retry_ca_save();
         if self.policy.mic_recording()
             && !self.hub.state().ear.any_in_ear()
             && self.outlets.tap.output_silent()
@@ -479,14 +478,18 @@ impl Driver {
         }
     }
 
-    /// The held shutdown's answer, once the uplink's exit is done or out of time.
+    /// The held shutdown's answer, once the uplink's exit and the CA record are done or out of time.
     fn exited(&mut self) -> Option<oneshot::Sender<()>> {
         let exit = self.exit.take()?;
-        if exit.exited {
+        if exit.exited && self.ca.settled() {
             return Some(exit.done);
         }
         if self.started.elapsed() >= exit.by {
-            log(EXIT_BEFORE_RESTORE_LINE);
+            log(if exit.exited {
+                EXIT_BEFORE_SAVE_LINE
+            } else {
+                EXIT_BEFORE_RESTORE_LINE
+            });
             return Some(exit.done);
         }
         self.exit = Some(exit);

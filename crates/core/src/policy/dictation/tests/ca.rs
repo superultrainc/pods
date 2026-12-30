@@ -59,10 +59,16 @@ impl Recording {
     }
 
     fn report(&mut self, enabled: bool) -> Vec<Effect> {
-        self.step(
-            0,
-            Fact::Link(Signal::ConversationalAwarenessReported(enabled)),
-        )
+        self.step(0, Fact::Link(reported(enabled)))
+    }
+
+    /// An off report the link machine holds back, as it does the echo of a temporary off write.
+    fn held_off_report(&mut self) -> Vec<Effect> {
+        let held = Signal::ConversationalAwarenessReported {
+            enabled: false,
+            admitted: false,
+        };
+        self.step(0, Fact::Link(held))
     }
 
     /// Pair A reported on, then another pair took the link while the status still shows on.
@@ -126,14 +132,33 @@ impl Recording {
         )
     }
 
-    fn suspend(&mut self) {
+    fn request_suspend(&mut self) {
         assert_eq!(
             self.step(1, REFUSED),
             [Effect::ConversationalAwareness(
                 CaRequest::Suspend(device())
             )]
         );
+        assert!(self.policy.ca_suspend_wanted(device()));
+    }
+
+    fn suspend(&mut self) {
+        self.request_suspend();
         self.add_owed(device());
+        self.policy.dictation_ca_suspend_sent(self.now);
+    }
+
+    /// Streams once with CA suspended and restores it.
+    fn restored() -> Self {
+        let mut live = Self::streaming();
+        assert_eq!(live.leave(1), [STOP]);
+        assert_eq!(
+            live.step(1, Fact::Dictation(DictationFact::Ended)),
+            [MODE_OFF]
+        );
+        assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [restore()]);
+        live.policy.set_ca_restore_devices(CaRestore::default());
+        live
     }
 
     fn add_owed(&mut self, address: BdAddr) {
@@ -152,6 +177,13 @@ impl Recording {
         live.policy.show_mic(&mut live.state);
         assert_eq!(live.state.mic_dictation, MicDictation::Streaming);
         live
+    }
+}
+
+fn reported(enabled: bool) -> Signal {
+    Signal::ConversationalAwarenessReported {
+        enabled,
+        admitted: true,
     }
 }
 
@@ -192,10 +224,12 @@ fn refusal_with_ca_on_suspends_ca_and_retries_same_attempt() {
 #[test]
 fn refusal_with_ca_on_retries_at_the_cap_without_a_speech_report() {
     let mut live = Recording::trying(true, Model::AirPodsPro3);
-    live.suspend();
-    live.policy
-        .dictation_ca_suspend_sent(live.now + Duration::from_millis(1));
-    assert_eq!(live.step(WAIT_MS, Fact::Tick), []);
+    live.request_suspend();
+    // The cap counts from the off write, however long the record took to save.
+    assert_eq!(live.step(CA_SAVE_WAIT_MS - 1, Fact::Tick), []);
+    live.policy.dictation_ca_suspend_sent(live.now);
+    assert!(!live.policy.ca_suspend_wanted(device()));
+    assert_eq!(live.step(WAIT_MS - 1, Fact::Tick), []);
     assert_eq!(live.step(1, Fact::Tick), [MODE]);
     assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [START]);
 }
@@ -446,23 +480,14 @@ fn reconnect_uses_only_the_owed_devices_report_or_probe_deadline() {
         idle.add_owed(device());
         drop(idle.step(0, Fact::Link(Signal::Up { device: other })));
         assert_eq!(idle.step(1000, Fact::Tick), []);
-        assert_eq!(
-            idle.step(
-                0,
-                Fact::Link(Signal::ConversationalAwarenessReported(false))
-            ),
-            []
-        );
+        assert_eq!(idle.report(false), []);
         assert_eq!(idle.policy.forget_ca_restore(other), None);
         assert_eq!(idle.policy.forget_ca_restore(device()), Some(clear()));
         drop(idle.step(0, Fact::Link(Signal::Down)));
         drop(idle.step(0, up()));
         assert_eq!(idle.step(999, Fact::Tick), []);
         let effects = if let Some(enabled) = report {
-            idle.step(
-                0,
-                Fact::Link(Signal::ConversationalAwarenessReported(enabled)),
-            )
+            idle.report(enabled)
         } else {
             idle.step(1, Fact::Tick)
         };
@@ -516,13 +541,7 @@ fn control_loss_keeps_the_restore_owed_for_the_next_connection() {
     assert!(!live.policy.dictation_session_open());
     live.state.connected = true;
     drop(live.step(1000, up()));
-    assert_eq!(
-        live.step(
-            1,
-            Fact::Link(Signal::ConversationalAwarenessReported(false))
-        ),
-        [reconnect_restore()]
-    );
+    assert_eq!(live.held_off_report(), [reconnect_restore()]);
 }
 
 #[test]
@@ -549,7 +568,6 @@ fn another_pairs_ca_never_authorizes_a_suspension() {
 
 #[test]
 fn a_report_or_a_user_write_on_this_link_settles_whether_ca_may_be_suspended() {
-    let reported = Signal::ConversationalAwarenessReported;
     let written = Signal::UserConversationalAwareness;
     for (signals, wanted) in [
         (vec![reported(true)], suspend_other()),
@@ -581,13 +599,13 @@ fn a_report_from_an_opening_that_never_came_up_is_not_kept() {
 #[test]
 fn an_off_echo_during_the_suspension_leaves_the_next_one_allowed() {
     let mut live = Recording::streaming();
-    assert_eq!(live.report(false), []);
+    assert_eq!(live.held_off_report(), []);
     assert_eq!(live.leave(1), [STOP]);
     assert_eq!(
         live.step(1, Fact::Dictation(DictationFact::Ended)),
         [MODE_OFF]
     );
-    assert_eq!(live.report(false), []);
+    assert_eq!(live.held_off_report(), []);
     assert_eq!(live.step(MODE_SETTLE_MS, Fact::Tick), [restore()]);
     live.policy.set_ca_restore_devices(CaRestore::default());
     live.try_one();
@@ -610,5 +628,94 @@ fn a_reconnect_restore_allows_a_suspension_on_the_same_link() {
         live.arm();
         live.try_one();
         live.suspend();
+    }
+}
+
+#[test]
+fn a_held_off_echo_after_the_restore_still_lets_the_next_refusal_suspend_ca() {
+    let mut live = Recording::restored();
+    assert_eq!(live.held_off_report(), []);
+    live.try_one();
+    live.suspend();
+}
+
+#[test]
+fn an_off_report_taken_after_the_restore_ends_later_suspensions() {
+    let mut live = Recording::restored();
+    assert_eq!(live.held_off_report(), []);
+    // The status is left on, so only what this link last reported can refuse the suspension.
+    assert_eq!(live.report(false), []);
+    live.try_one();
+    assert_eq!(live.step(1, REFUSED), [MODE]);
+}
+
+#[test]
+fn whatever_ends_the_save_first_leaves_ca_alone_with_nothing_to_restore() {
+    let written = Signal::UserConversationalAwareness;
+    let failed = Fact::Dictation(DictationFact::CaSuspendFailed);
+    let gone = Fact::Mic(MicFact::Recording(OpenId::default(), false));
+    for (elapsed, fact, wanted) in [
+        (1, failed, MODE),
+        (1, CA_DISABLED, MODE),
+        (1, Fact::Link(written(false)), MODE),
+        (1, Fact::Link(written(true)), MODE),
+        (1, Fact::Link(reported(false)), MODE),
+        (CA_SAVE_WAIT_MS, Fact::Tick, MODE),
+        (1, gone, MODE_OFF),
+        (1, Fact::Sleep(SleepEdge::Sleeping), MODE_OFF),
+        (1, Fact::Exit, MODE_OFF),
+    ] {
+        let mut live = Recording::trying(true, Model::AirPodsPro3);
+        live.request_suspend();
+        let effects = if matches!(fact, Fact::Mic(_)) {
+            live.leave(elapsed)
+        } else {
+            live.step(elapsed, fact.clone())
+        };
+        assert!(effects.contains(&wanted), "{fact:?}: {effects:?}");
+        assert!(!live.policy.ca_suspend_wanted(device()), "{fact:?}");
+        let ended = live.leave(MODE_SETTLE_MS);
+        let settled = live.step(MODE_SETTLE_MS, Fact::Tick);
+        for effect in effects.iter().chain(&ended).chain(&settled) {
+            assert!(
+                !matches!(effect, Effect::ConversationalAwareness(_)),
+                "{fact:?}: {effect:?}"
+            );
+        }
+        assert!(!live.policy.dictation_session_open(), "{fact:?}");
+    }
+}
+
+#[test]
+fn a_link_lost_during_the_save_cancels_the_off_write_for_good() {
+    let mut live = Recording::trying(true, Model::AirPodsPro3);
+    live.request_suspend();
+    live.state.connected = false;
+    drop(live.step(1, Fact::Link(Signal::Down)));
+    assert!(!live.policy.ca_suspend_wanted(device()));
+    live.state.connected = true;
+    drop(live.step(1, up()));
+    assert!(!live.policy.ca_suspend_wanted(device()));
+}
+
+#[test]
+fn a_record_read_after_the_link_came_up_settles_as_a_reconnect_would() {
+    let owe = CaRequest::RestoreOnReconnect(device());
+    for (report, wanted) in [
+        (Some(true), Some(CaRequest::Clear(device()))),
+        (Some(false), Some(owe)),
+        (None, None),
+    ] {
+        let mut live = Recording::idle(true, Model::AirPodsPro3);
+        drop(live.step(0, up()));
+        if let Some(enabled) = report {
+            assert_eq!(live.report(enabled), []);
+        }
+        assert_eq!(live.policy.ca_restore_adopted(live.now), None);
+        live.add_owed(device());
+        assert_eq!(live.policy.ca_restore_adopted(live.now), wanted);
+        let probed = live.step(1000, Fact::Tick);
+        let expected = report.is_none().then(reconnect_restore);
+        assert_eq!(probed, Vec::from_iter(expected), "{report:?}");
     }
 }

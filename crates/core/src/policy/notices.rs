@@ -60,7 +60,7 @@ pub(super) fn disconnected(signal: &Signal, suspend: Suspend) -> Option<Notice> 
         | Signal::Down
         | Signal::Keys(_)
         | Signal::Awareness(_)
-        | Signal::ConversationalAwarenessReported(_)
+        | Signal::ConversationalAwarenessReported { .. }
         | Signal::UserConversationalAwareness(_)
         | Signal::Uplink(_) => None,
     }

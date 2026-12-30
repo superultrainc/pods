@@ -13,7 +13,7 @@ use crate::support::audio::wire::sink_named;
 use crate::support::pipewire::{record, wait_no_node};
 
 /// Longer than the settle after `ModeOff` and than the one second a reconnect waits for a report.
-const NO_CA_WRITE_WAIT: Duration = Duration::from_millis(1_100);
+pub(super) const NO_CA_WRITE_WAIT: Duration = Duration::from_millis(1_100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OffReport {
@@ -58,13 +58,13 @@ fn wait_ready(fixture: &Fixture) {
     wait_mic(&fixture.rig, "ready");
 }
 
-fn count_heard(fixture: &Fixture, packet: &[u8]) -> usize {
+pub(super) fn count_heard(fixture: &Fixture, packet: &[u8]) -> usize {
     let heard = fixture.device.pods.heard();
     heard.iter().filter(|heard| heard.sdu == packet).count()
 }
 
 /// One dictation refused with CA on, recovered on `DoAP` and restored; `nth` counts them on this pair.
-fn recovers_and_restores(fixture: &Fixture, nth: usize, starts: u32) {
+pub(super) fn recovers_and_restores(fixture: &Fixture, nth: usize, starts: u32) {
     let listed = fixture.list(CAPTURE);
     let recorder = record(&fixture.rig, &fixture.server, "recovered.wav");
     fixture.streaming(starts);

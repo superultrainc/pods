@@ -54,12 +54,14 @@ impl Machine {
                     if !state.connected {
                         settings.ca_reported = Some(enabled);
                     }
-                    if (enabled || !settings.ca_suspended) && settings.admit(ca, now) {
+                    let admitted = (enabled || !settings.ca_suspended) && settings.admit(ca, now);
+                    if admitted {
                         settings.show(state, ca);
                     }
-                    return vec![Action::Signal(Signal::ConversationalAwarenessReported(
+                    return vec![Action::Signal(Signal::ConversationalAwarenessReported {
                         enabled,
-                    ))];
+                        admitted,
+                    })];
                 }
                 match setting {
                     Some(setting) if settings.admit(setting, now) => settings.show(state, setting),
@@ -95,11 +97,19 @@ impl Machine {
 
 impl Machine {
     /// Takes every report a passed hold held back, so the state ends on the pods' last report.
-    pub(super) fn release_held(&mut self, state: &mut State, now: Duration) {
+    pub(super) fn release_held(&mut self, state: &mut State, now: Duration) -> Vec<Action> {
         let settings = &mut self.channel_settings;
+        let mut actions = Vec::new();
         for setting in settings.release(now) {
             settings.show(state, setting);
+            if let Setting::ConversationalAwareness(enabled) = setting {
+                actions.push(Action::Signal(Signal::ConversationalAwarenessReported {
+                    enabled,
+                    admitted: true,
+                }));
+            }
         }
+        actions
     }
 }
 

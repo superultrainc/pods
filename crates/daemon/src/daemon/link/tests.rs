@@ -1,6 +1,7 @@
 //! A driver on its own thread, so a test calls `submit` from any runtime and blocks on the pods.
 
 mod ca;
+mod ca_races;
 mod case;
 mod disconnects;
 mod driver;

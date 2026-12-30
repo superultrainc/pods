@@ -285,9 +285,12 @@ A reply carries the request's `id` and `ok`.
   an unanswered START. If its attempts are spent and the recorder is still
   linked, the daemon clears the mode and uses the uplink for the rest of the span.
   On a first reason-6 refusal with Conversation Awareness enabled, the daemon
-  saves a restore record and temporarily switches awareness off. It does so
-  only once this connection reported, set or restored awareness on, and until
-  then repeats the mode and START as after any other refusal. A speech
+  saves a restore record and temporarily switches awareness off. The off write
+  follows only once the record is on disk. None is sent after a save that
+  fails, takes over two seconds, or outlasts the recording, the link or the
+  awareness setting it was for. The daemon suspends awareness only once this
+  connection reported, set or restored awareness on, and until then repeats
+  the mode and START as after any other refusal. A speech
   report (0x4b) of level `0x08`, which says awareness is disabled, or a 50 ms
   cap advances the retry on the same recording, after the usual 90 ms DoAP
   mode settle. Level `0x04`, natural speech end, and level `0x09`, sent at
@@ -301,8 +304,11 @@ A reply carries the request's `id` and `ok`.
   the record, an off report restores awareness immediately, and a device
   that sends neither gets a restore after one second. Temporary writes
   keep `conversational_awareness` true and leave `ca_changes_total` unchanged.
-  An explicit awareness write overrides the restore. Forgetting the device
-  clears its record.
+  An off report within three seconds of a restore counts only if no on report
+  follows it in that time, since it can be a late echo of the temporary write.
+  An explicit awareness write overrides the restore. An explicit off is written
+  and answered once the record is cleared, an explicit on is written at once and
+  clears the record afterwards. Forgetting the device clears its record.
   When the last recorder leaves after START is confirmed, the daemon
   sends STOP immediately. If START has been sent and its answer is pending, the
   daemon waits for the answer before sending STOP, up to 500 ms from START.

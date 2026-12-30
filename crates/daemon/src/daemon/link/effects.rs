@@ -12,7 +12,12 @@ impl Driver {
         for effect in effects {
             self.route(effect);
         }
-        if !self.policy.dictation_session_open() {
+        self.release_inhibitor();
+    }
+
+    /// Sleep waits for the session's end and for the CA record the restore cleared.
+    pub(super) fn release_inhibitor(&mut self) {
+        if !self.policy.dictation_session_open() && self.ca.settled() {
             self.dictation_inhibitor = None;
         }
     }
@@ -60,6 +65,7 @@ impl Driver {
             Effect::Exited => {
                 if let Some(exit) = &mut self.exit {
                     exit.exited = true;
+                    self.ca.retry_now();
                 }
             }
         }

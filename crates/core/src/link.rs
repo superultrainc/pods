@@ -130,8 +130,8 @@ pub enum Signal {
     Uplink(UplinkState),
     /// The pods reported a Conversation Awareness level.
     Awareness(Awareness),
-    /// The raw CA switch report, even if an earlier write holds its value back.
-    ConversationalAwarenessReported(bool),
+    /// A CA switch report; `admitted` is false while a suspension or an earlier write holds its value back.
+    ConversationalAwarenessReported { enabled: bool, admitted: bool },
     /// A client CA write reached the control socket.
     UserConversationalAwareness(bool),
 }
@@ -243,11 +243,12 @@ impl Machine {
     pub fn step(&mut self, state: &mut State, event: Event<'_>, now: Duration) -> Vec<Action> {
         let was_up = matches!(self.phase, Phase::Up { .. });
         let ear = state.ear;
+        let mut actions = Vec::new();
         if was_up {
             self.down_at = now;
-            self.release_held(state, now);
+            actions = self.release_held(state, now);
         }
-        let mut actions = self.answer_written(state, event);
+        actions.extend(self.answer_written(state, event));
         let reacted = self.react(state, event, now);
         let down = !matches!(self.phase, Phase::Up { .. } | Phase::Stopped);
         self.record_wear_at_link_down(was_up, down, ear);
@@ -494,9 +495,10 @@ impl Machine {
                         .map(|device| Action::Signal(Signal::Up { device })),
                 );
                 if let Some(enabled) = self.channel_settings.ca_reported.take() {
-                    actions.push(Action::Signal(Signal::ConversationalAwarenessReported(
+                    actions.push(Action::Signal(Signal::ConversationalAwarenessReported {
                         enabled,
-                    )));
+                        admitted: true,
+                    }));
                 }
                 actions
             }

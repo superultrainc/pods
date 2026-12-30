@@ -7,6 +7,7 @@ mod support;
 #[cfg(test)]
 mod tests {
     mod dictation_ca_pairs;
+    mod dictation_ca_reports;
 
     use super::support;
 
@@ -428,6 +429,10 @@ mod tests {
                 .rig
                 .client(&["set", "conversational_awareness", word]);
             assert!(result.status.success(), "{result:?}");
+            // Only an off is answered after its clear; an on is written without waiting for the disk.
+            if enabled {
+                wait_cleared(&fixture);
+            }
             assert!(!restore_file(&fixture).exists());
             heard(&fixture, &ca(value), count);
             let state = fixture.rig.status();

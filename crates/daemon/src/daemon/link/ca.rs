@@ -1,77 +1,106 @@
 //! The write-before-wire and clear-after-wire ordering for temporary CA.
 
-use std::path::Path;
+mod ledger;
 
-use pods_core::ca_restore::CaRestore;
-use pods_core::command::{Command, CommandError};
+use std::mem;
+use std::path::PathBuf;
+
+use pods_core::command::{Command, CommandError, Outcome};
+use pods_core::link::Phase;
 use pods_core::policy::{CaRequest, Effect};
 use pods_core::state::State;
 use pods_proto::addr::BdAddr;
 use pods_proto::control::{ControlCommand, ControlId};
+use tokio::sync::oneshot;
 
-use super::super::{ca_restore_file, log, prefs::RETRY_PAUSE};
-use super::{Driver, Input};
-
-/// What the restore record still waits for once an explicit write was tried.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum CaDebt {
-    ClearOnceSent(BdAddr),
-    ReclaimIfUnsent(BdAddr),
-}
+use super::super::ca_restore_file::{Answer, LoadOutcome, Writer};
+use super::super::prefs::RETRY_PAUSE;
+use super::{Driver, INPUT_QUEUE, Input};
+pub(super) use ledger::Ledger;
+use ledger::Waiting;
 
 impl Driver {
-    /// Runs before the policy sees the link up, so a record first readable now is probed like any other.
-    pub(super) fn show_owed_ca(&mut self, next: &mut State, device: BdAddr) {
-        if let Err(error) = self.adopt_unread_ca() {
-            log(&error);
+    pub(super) fn open_ca_record(&mut self, path: PathBuf, loaded: LoadOutcome) {
+        match &loaded {
+            LoadOutcome::Loaded(owed) => self.policy.set_ca_restore_devices(owed.clone()),
+            LoadOutcome::Unreadable => self.ca.unread = true,
         }
+        self.ca.writer = Some(Writer::start(path, loaded));
+    }
+
+    /// Refuses the commands still waiting and returns once the last job ended.
+    pub(super) async fn close_ca_record(&mut self) {
+        self.refuse_unlinked_ca();
+        if let Some(writer) = self.ca.writer.take() {
+            writer.finish().await;
+        }
+    }
+
+    /// Runs after every turn, so whatever the turn left to save starts as soon as the writer is free.
+    pub(super) fn advance_ca(&mut self) {
+        self.refuse_unlinked_ca();
+        // A failed write is told to the machine before any later command.
+        while !self.unsent()
+            && let Some(on) = self.ca.waiting.pop_front_if(|command| command.enabled)
+        {
+            self.switch_ca_on(on.device, on.reply);
+        }
+        self.ca.start_job(self.started.elapsed());
+    }
+
+    /// A job already started for one of these commands goes on, and its end puts the debt back.
+    fn refuse_unlinked_ca(&mut self) {
+        let linked = self.machine.connected_device();
+        let (kept, gone) = mem::take(&mut self.ca.waiting)
+            .into_iter()
+            .partition(|command| Some(command.device) == linked);
+        self.ca.waiting = kept;
+        for command in gone {
+            refuse(command.reply, CommandError::NotConnected);
+        }
+    }
+
+    /// Runs before the policy sees the link up, so an owed device is probed and shown on.
+    pub(super) fn show_owed_ca(&mut self, next: &mut State, device: BdAddr) {
+        self.ca.load |= self.ca.unread;
         if self.policy.ca_restore_devices().contains(device) {
             next.conversational_awareness = true;
             self.machine.set_ca_suspended(true);
         }
     }
 
-    /// Readies the record for an explicit write: off is refused unless its restore is durably gone.
-    pub(super) fn prepare_ca_command(
-        &mut self,
-        command: Command,
-    ) -> Result<Option<CaDebt>, CommandError> {
-        let Command::SetConversationalAwareness(enabled) = command else {
-            return Ok(None);
+    /// On is written at once and off once its record is gone; either waits behind an earlier one.
+    pub(super) fn take_ca_command(&mut self, enabled: bool, reply: oneshot::Sender<Outcome>) {
+        let supported = self.hub.state().capabilities().conversational_awareness;
+        let recorded = supported && self.ca.writer.is_some();
+        let Some(device) = self.machine.connected_device().filter(|_| recorded) else {
+            self.command(Command::SetConversationalAwareness(enabled), reply);
+            return;
         };
-        let Some(device) = self.machine.connected_device() else {
-            return Ok(None);
-        };
-        if !self.hub.state().capabilities().conversational_awareness {
-            return Ok(None);
+        if self.ca.waiting.len() >= INPUT_QUEUE {
+            refuse(reply, CommandError::Timeout);
+        } else {
+            self.ca.waiting.push_back(Waiting {
+                enabled,
+                device,
+                reply,
+            });
         }
-        if enabled {
-            // The record already asks for on, so a failure here only leaves it in place.
-            if let Err(error) = self.learn_ca_debt(device) {
-                log(&error);
-            }
-            return Ok(Some(CaDebt::ClearOnceSent(device)));
-        }
-        let cancelled = self.cancel_ca_durably(device).map_err(|error| {
-            log(&error);
-            CommandError::CaRestore
-        })?;
-        Ok(cancelled.then_some(CaDebt::ReclaimIfUnsent(device)))
     }
 
-    /// Settles the record right after the write was tried, while its failure is still first in line.
-    pub(super) fn settle_ca_command(&mut self, debt: CaDebt) {
-        let unsent = matches!(self.fed_back.front(), Some(Input::SendFailed));
-        match debt {
-            CaDebt::ClearOnceSent(device) if !unsent => self.forget_ca(device),
-            CaDebt::ReclaimIfUnsent(device) if unsent => {
-                let mut owed = self.policy.ca_restore_devices().clone();
-                owed.insert(device);
-                self.policy.set_ca_restore_devices(owed);
-                self.persist_ca();
-            }
-            CaDebt::ClearOnceSent(_) | CaDebt::ReclaimIfUnsent(_) => {}
+    fn switch_ca_on(&mut self, device: BdAddr, reply: oneshot::Sender<Outcome>) {
+        self.command(Command::SetConversationalAwareness(true), reply);
+        if self.unsent() {
+            // A debt only the disk has is learned now, for the next link to restore.
+            self.ca.load = true;
+        } else {
+            self.forget_ca(device);
         }
+    }
+
+    /// Whether the write just tried failed, which is then first in line.
+    fn unsent(&self) -> bool {
+        matches!(self.fed_back.front(), Some(Input::SendFailed))
     }
 
     pub(super) fn forget_ca(&mut self, device: BdAddr) {
@@ -79,59 +108,125 @@ impl Driver {
         self.clear_ca(device);
     }
 
-    /// Whether a restore was owed; an error leaves it owed in memory and to be saved again.
-    fn cancel_ca_durably(&mut self, device: BdAddr) -> Result<bool, String> {
-        self.learn_ca_debt(device)?;
-        let mut owed = self.policy.ca_restore_devices().clone();
-        let cancelled = owed.contains(device);
-        // A save still pending may be the one that takes this device off the disk.
-        if !cancelled && self.ca_save_retry.is_none() {
-            return Ok(false);
+    /// The end of a job: what waited for it goes on only if the link, the policy and the disk still agree.
+    pub(super) fn take_ca_answer(&mut self, answer: Answer) {
+        let Some(job) = self.ca.in_flight.take() else {
+            return;
+        };
+        let now = self.started.elapsed();
+        let Answer { before, saved } = answer;
+        let first_read = before.is_some() && mem::take(&mut self.ca.unread);
+        let owed_before = |device| {
+            self.policy.ca_restore_devices().contains(device)
+                || before
+                    .as_ref()
+                    .is_some_and(|before| before.contains(device))
+        };
+        // A restore already wanted off the disk is not a debt this off cancelled.
+        let cancelled = job
+            .off
+            .filter(|device| !self.ca.wanted.clears(*device) && owed_before(*device));
+        let off = job
+            .off
+            .and_then(|device| Some((device, self.ca.take_off(device)?)));
+        let mut owed = match &saved {
+            Ok(owed) => {
+                self.ca.wanted.settle(&job.edits);
+                owed.clone()
+            }
+            Err(_) => before.unwrap_or_else(|| self.policy.ca_restore_devices().clone()),
+        };
+        if let (Ok(_), Some((device, _))) = (&saved, &off) {
+            self.ca.wanted.forget(*device);
+            self.ca.suspend.take_if(|suspended| suspended == device);
+        } else if let Some(device) = cancelled {
+            // A failed sync can follow the removal, and an off that never ran cancels nothing.
+            self.ca.owe(device);
         }
-        owed.remove(device);
-        if let Err(error) = self.save_ca(&owed) {
-            // A failed sync can follow the removal, so the record goes back for a restart to find.
-            self.persist_ca();
-            return Err(error);
-        }
-        self.ca_save_retry = None;
+        self.ca.wanted.apply(&mut owed);
         self.policy.set_ca_restore_devices(owed);
+        if let Some((device, reply)) = off {
+            if saved.is_ok() {
+                self.switch_ca_off(device, reply, cancelled.is_some());
+            } else {
+                refuse(reply, CommandError::CaRestore);
+                self.end_suspend(device);
+            }
+        }
+        if let Some(device) = job.suspend {
+            self.finish_suspend(device, saved.is_ok());
+        }
+        if first_read {
+            self.adopt_ca();
+        }
+        let failed = saved.is_err() && !self.ca.wanted.is_empty();
+        self.ca.retry = failed.then(|| now.saturating_add(RETRY_PAUSE));
+        self.ca.failures.note(saved.map(|_owed| ()));
+        self.release_inhibitor();
+    }
+
+    /// Only a write that left keeps the debt cancelled.
+    fn switch_ca_off(&mut self, device: BdAddr, reply: oneshot::Sender<Outcome>, cancelled: bool) {
         drop(self.policy.forget_ca_restore(device));
         self.machine.set_ca_suspended(false);
-        Ok(cancelled)
-    }
-
-    /// Reads the disk unless memory already answers for `device`.
-    fn learn_ca_debt(&mut self, device: BdAddr) -> Result<(), String> {
-        let answered = self.policy.ca_restore_devices().contains(device)
-            || self.ca_save_retry.is_some()
-            || self.ca_restore_path.is_none();
-        if answered && self.ca_unread.is_none() {
-            return Ok(());
-        }
-        self.adopt_ca_disk()
-    }
-
-    /// Startup's unread record is read before anything may replace it.
-    fn adopt_unread_ca(&mut self) -> Result<(), String> {
-        if self.ca_unread.is_none() {
-            return Ok(());
-        }
-        self.adopt_ca_disk()
-    }
-
-    /// Adds every device the disk owes to the policy, less those cleared while it was unread.
-    fn adopt_ca_disk(&mut self) -> Result<(), String> {
-        let mut owed = ca_restore_file::read(self.ca_path()?)?;
-        for cleared in self.ca_unread.iter().flat_map(CaRestore::devices) {
-            owed.remove(cleared);
-        }
-        for device in self.policy.ca_restore_devices().devices() {
+        self.command(Command::SetConversationalAwareness(false), reply);
+        if cancelled && self.unsent() {
+            let mut owed = self.policy.ca_restore_devices().clone();
             owed.insert(device);
+            self.policy.set_ca_restore_devices(owed);
+            self.ca.owe(device);
         }
-        self.policy.set_ca_restore_devices(owed);
-        self.ca_unread = None;
-        Ok(())
+    }
+
+    /// The off write follows its record only while the same link's recording still waits for it.
+    fn finish_suspend(&mut self, device: BdAddr, saved: bool) {
+        // A client's off that came during the save takes the suspension's place.
+        let replaced = !self.ca.waiting.is_empty();
+        let linked = self.machine.connected_device() == Some(device);
+        if saved && linked && !replaced && self.policy.ca_suspend_wanted(device) {
+            self.machine.set_ca_suspended(true);
+            if self.try_send(&ca_write(false)) {
+                self.policy
+                    .dictation_ca_suspend_sent(self.started.elapsed());
+            }
+            return;
+        }
+        // CA was never switched off, and even a failed save may have left the record behind.
+        self.clear_ca(device);
+        if !replaced {
+            self.end_suspend(device);
+        }
+    }
+
+    /// Lets a recording that still waits for its record go on with CA left on.
+    fn end_suspend(&mut self, device: BdAddr) {
+        if self.policy.ca_suspend_wanted(device) {
+            self.fed_back.push_back(Input::CaSuspendFailed);
+        }
+    }
+
+    /// A record first read after its device's channel opened is shown and probed as if it had been read before.
+    fn adopt_ca(&mut self) {
+        let linked = matches!(
+            self.machine.phase(),
+            Phase::AwaitHandshakeAck { .. } | Phase::AwaitFeaturesAck { .. } | Phase::Up { .. }
+        );
+        let owed = self.policy.ca_restore_devices();
+        if !linked
+            || !self
+                .machine
+                .active_device()
+                .is_some_and(|device| owed.contains(device))
+        {
+            return;
+        }
+        self.machine.set_ca_suspended(true);
+        let mut next = self.hub.state();
+        next.conversational_awareness = true;
+        self.publish(next);
+        if let Some(request) = self.policy.ca_restore_adopted(self.started.elapsed()) {
+            self.route_ca(request);
+        }
     }
 
     /// The connected state never publishes the temporary off value from a reconnect report.
@@ -153,38 +248,16 @@ impl Driver {
 
     pub(super) fn route_ca(&mut self, request: CaRequest) {
         match request {
-            CaRequest::Suspend(device) => self.suspend_ca(device),
+            CaRequest::Suspend(device) => {
+                if !self.ca.request_suspend(device) {
+                    self.fed_back.push_back(Input::CaSuspendFailed);
+                }
+            }
             CaRequest::Restore(device) | CaRequest::RestoreOnReconnect(device) => {
                 self.restore_ca(device);
             }
             CaRequest::Clear(device) => self.clear_ca(device),
         }
-    }
-
-    fn suspend_ca(&mut self, device: BdAddr) {
-        if self.machine.connected_device() != Some(device) {
-            return;
-        }
-        if let Err(error) = self.save_suspended_ca(device) {
-            log(&error);
-            self.fed_back.push_back(Input::CaSuspendFailed);
-            return;
-        }
-        self.machine.set_ca_suspended(true);
-        if self.try_send(&ca_write(false)) {
-            self.policy
-                .dictation_ca_suspend_sent(self.started.elapsed());
-        }
-    }
-
-    fn save_suspended_ca(&mut self, device: BdAddr) -> Result<(), String> {
-        self.adopt_unread_ca()?;
-        let mut owed = self.policy.ca_restore_devices().clone();
-        owed.insert(device);
-        self.save_ca(&owed)?;
-        self.ca_save_retry = None;
-        self.policy.set_ca_restore_devices(owed);
-        Ok(())
     }
 
     fn restore_ca(&mut self, device: BdAddr) {
@@ -194,54 +267,21 @@ impl Driver {
         }
     }
 
+    /// The policy stops owing `device` now, and the disk follows as soon as it can.
     fn clear_ca(&mut self, device: BdAddr) {
         if self.machine.connected_device() == Some(device) {
             self.machine.set_ca_suspended(false);
         }
         let mut owed = self.policy.ca_restore_devices().clone();
-        if let Some(cleared) = &mut self.ca_unread {
-            cleared.insert(device);
-        } else if !owed.contains(device) {
-            return;
-        }
         owed.remove(device);
         self.policy.set_ca_restore_devices(owed);
-        self.persist_ca();
+        self.ca.clear(device);
     }
+}
 
-    pub(super) fn retry_ca_save(&mut self) {
-        if self
-            .ca_save_retry
-            .is_some_and(|at| self.started.elapsed() >= at)
-        {
-            self.persist_ca();
-        }
-    }
-
-    fn persist_ca(&mut self) {
-        self.ca_save_retry = match self.save_owed_ca() {
-            Ok(()) => None,
-            Err(error) => {
-                log(&error);
-                Some(self.started.elapsed().saturating_add(RETRY_PAUSE))
-            }
-        };
-    }
-
-    fn save_owed_ca(&mut self) -> Result<(), String> {
-        self.adopt_unread_ca()?;
-        self.save_ca(self.policy.ca_restore_devices())
-    }
-
-    fn save_ca(&self, owed: &CaRestore) -> Result<(), String> {
-        ca_restore_file::save(self.ca_path()?, owed)
-    }
-
-    fn ca_path(&self) -> Result<&Path, String> {
-        self.ca_restore_path
-            .as_deref()
-            .ok_or_else(|| "ca restore: state file path unavailable".to_owned())
-    }
+fn refuse(reply: oneshot::Sender<Outcome>, error: CommandError) {
+    // A client that left no longer waits for its answer.
+    reply.send(Outcome::Refused(error)).ok();
 }
 
 fn ca_write(enabled: bool) -> Vec<u8> {

@@ -158,7 +158,7 @@ async fn served(
         order.push(match timeout(HANG_LIMIT, next).await.unwrap() {
             Turn::Read(Some(_)) => "channel",
             Turn::Input(_) => "queue",
-            Turn::Read(None) | Turn::Tick => "neither",
+            Turn::Read(None) | Turn::CaRecord(_) | Turn::Tick => "neither",
         });
     }
     order

@@ -219,7 +219,7 @@ impl Policy {
                 | Signal::Lost { .. }
                 | Signal::Keys(_)
                 | Signal::Awareness(_)
-                | Signal::ConversationalAwarenessReported(_)
+                | Signal::ConversationalAwarenessReported { .. }
                 | Signal::UserConversationalAwareness(_)
                 | Signal::Uplink(UplinkState::Stopped),
             )
@@ -426,6 +426,18 @@ impl Policy {
     #[must_use]
     pub fn forget_ca_restore(&mut self, device: BdAddr) -> Option<Effect> {
         self.dictation.forget_ca_restore(device)
+    }
+
+    /// Whether the recording still waits for `device`'s restore record, so the off write may follow it.
+    #[must_use]
+    pub fn ca_suspend_wanted(&self, device: BdAddr) -> bool {
+        self.dictation.ca_suspend_wanted(device)
+    }
+
+    /// Settles a restore first learned of with the link up, as the reconnect would have.
+    #[must_use]
+    pub fn ca_restore_adopted(&mut self, now: Duration) -> Option<CaRequest> {
+        self.dictation.ca_restore_adopted(now)
     }
 
     /// Measures the CA waiting cap from the temporary off write.

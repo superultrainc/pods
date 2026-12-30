@@ -158,7 +158,7 @@ impl Ear {
             Signal::Keys(_)
             | Signal::Uplink(_)
             | Signal::Awareness(_)
-            | Signal::ConversationalAwarenessReported(_)
+            | Signal::ConversationalAwarenessReported { .. }
             | Signal::UserConversationalAwareness(_) => {}
             Signal::Lost { .. } => {
                 self.sink = Sink::Unlinked;

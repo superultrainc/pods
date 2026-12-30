@@ -297,7 +297,7 @@ impl Mic {
                 Signal::Up { .. }
                 | Signal::Keys(_)
                 | Signal::Awareness(_)
-                | Signal::ConversationalAwarenessReported(_)
+                | Signal::ConversationalAwarenessReported { .. }
                 | Signal::UserConversationalAwareness(_),
             )
             | Fact::Changed

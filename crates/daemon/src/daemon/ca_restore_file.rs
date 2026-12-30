@@ -1,12 +1,20 @@
-//! The CA restore record is synced before changing the switch on the pods.
+//! The CA restore record, read and synced by blocking jobs that the link driver owns and runs one at a time.
 
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::task::{Context, Poll, ready};
 
 use pods_core::ca_restore::{self, CaRestore};
+use pods_proto::addr::BdAddr;
+#[cfg(test)]
+use tokio::sync::mpsc;
+use tokio::task::{JoinHandle, spawn_blocking};
 
 use super::{log, owner_file};
+
+const UNFINISHED: &str = "ca restore: the write did not finish";
 
 pub(super) const FILE_NAME: &str = "ca_restore.json";
 
@@ -15,6 +23,209 @@ pub(super) const FILE_NAME: &str = "ca_restore.json";
 pub(super) enum LoadOutcome {
     Loaded(CaRestore),
     Unreadable,
+}
+
+/// Changes to the record by device, each at most once, so two pairs never overwrite each other's debt.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Edits {
+    owe: CaRestore,
+    clear: CaRestore,
+}
+
+impl Edits {
+    pub(super) fn owe(&mut self, device: BdAddr) {
+        self.clear.remove(device);
+        self.owe.insert(device);
+    }
+
+    pub(super) fn clear(&mut self, device: BdAddr) {
+        self.owe.remove(device);
+        self.clear.insert(device);
+    }
+
+    pub(super) fn forget(&mut self, device: BdAddr) {
+        self.owe.remove(device);
+        self.clear.remove(device);
+    }
+
+    pub(super) fn clears(&self, device: BdAddr) -> bool {
+        self.clear.contains(device)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.owe.is_empty() && self.clear.is_empty()
+    }
+
+    /// Drops what `saved` put on disk; a device wanted the other way since stays.
+    pub(super) fn settle(&mut self, saved: &Self) {
+        for device in saved.owe.devices() {
+            self.owe.remove(device);
+        }
+        for device in saved.clear.devices() {
+            self.clear.remove(device);
+        }
+    }
+
+    pub(super) fn apply(&self, owed: &mut CaRestore) {
+        for device in self.clear.devices() {
+            owed.remove(device);
+        }
+        for device in self.owe.devices() {
+            owed.insert(device);
+        }
+    }
+}
+
+/// One job's end: the record it started from, `None` when unreadable, and the record now synced.
+#[derive(Debug)]
+pub(super) struct Answer {
+    pub(super) before: Option<CaRestore>,
+    pub(super) saved: Result<CaRestore, String>,
+}
+
+/// Runs one job at a time on a blocking thread, so an idle daemon keeps none for the record.
+#[derive(Debug)]
+pub(super) struct Writer {
+    /// Away with the job in flight, so a second job cannot start beside it.
+    record: Option<Record>,
+    job: Option<JoinHandle<(Record, Answer)>>,
+    #[cfg(test)]
+    held: Option<Held>,
+}
+
+/// The test's ends of a writer whose disk is the test.
+#[cfg(test)]
+#[derive(Debug)]
+struct Held {
+    jobs: mpsc::Sender<Edits>,
+    answers: mpsc::Receiver<Answer>,
+}
+
+impl Writer {
+    pub(super) fn start(path: PathBuf, loaded: LoadOutcome) -> Self {
+        let known = match loaded {
+            LoadOutcome::Loaded(owed) => Some(owed),
+            LoadOutcome::Unreadable => None,
+        };
+        Self {
+            record: Some(Record {
+                path,
+                known,
+                unsynced: false,
+            }),
+            job: None,
+            #[cfg(test)]
+            held: None,
+        }
+    }
+
+    /// The driver submits only once the last job is answered.
+    pub(super) fn submit(&mut self, edits: Edits) {
+        #[cfg(test)]
+        if let Some(held) = &self.held {
+            held.jobs.try_send(edits).unwrap();
+            return;
+        }
+        // A record lost to a panicked job starts none, and `poll_answer` then says so.
+        if let Some(mut record) = self.record.take() {
+            self.job = Some(spawn_blocking(move || {
+                let answer = record.edit(&edits);
+                (record, answer)
+            }));
+        }
+    }
+
+    pub(super) fn poll_answer(&mut self, context: &mut Context<'_>) -> Poll<Answer> {
+        #[cfg(test)]
+        if let Some(held) = &mut self.held {
+            return held.answers.poll_recv(context).map(Option::unwrap);
+        }
+        let ended = match &mut self.job {
+            Some(job) => ready!(Pin::new(job).poll(context)).map_err(|error| error.to_string()),
+            None => Err("an earlier job panicked".to_owned()),
+        };
+        self.job = None;
+        Poll::Ready(match ended {
+            Ok((record, answer)) => {
+                self.record = Some(record);
+                answer
+            }
+            Err(error) => Answer {
+                before: None,
+                saved: Err(format!("{UNFINISHED}: {error}")),
+            },
+        })
+    }
+
+    /// Returns once the job in flight is on disk or refused.
+    pub(super) async fn finish(self) {
+        if let Some(job) = self.job
+            && let Err(error) = job.await
+        {
+            log(&format!("{UNFINISHED}: {error}"));
+        }
+    }
+
+    /// A writer whose disk is the test, which takes each job and answers it when it likes.
+    #[cfg(test)]
+    pub(super) fn held() -> (Self, mpsc::Receiver<Edits>, mpsc::Sender<Answer>) {
+        let (jobs, asked) = mpsc::channel(1);
+        let (told, answers) = mpsc::channel(1);
+        let writer = Self {
+            record: None,
+            job: None,
+            held: Some(Held { jobs, answers }),
+        };
+        (writer, asked, told)
+    }
+}
+
+/// What the jobs know of the file.
+#[derive(Debug)]
+struct Record {
+    path: PathBuf,
+    /// What the disk was last known to hold; `None` until a read works, and after any failure.
+    known: Option<CaRestore>,
+    /// A failed save changed the file, so the next one syncs even with nothing else to change.
+    unsynced: bool,
+}
+
+impl Record {
+    fn edit(&mut self, edits: &Edits) -> Answer {
+        // A debt only the disk has must be seen by a load and by a clear, while an addition can trust the last read.
+        let trusted = self
+            .known
+            .take()
+            .filter(|_| !edits.owe.is_empty() && edits.clear.is_empty());
+        let before = match trusted.map_or_else(|| read(&self.path), Ok) {
+            Ok(before) => before,
+            Err(error) => {
+                return Answer {
+                    before: None,
+                    saved: Err(error),
+                };
+            }
+        };
+        let mut owed = before.clone();
+        edits.apply(&mut owed);
+        let saved = if owed == before && !self.unsynced {
+            Ok(())
+        } else {
+            save(&self.path, &owed)
+        };
+        match saved {
+            Ok(()) => {
+                self.unsynced = false;
+                self.known = Some(owed.clone());
+            }
+            // A refusal that left the file as it was leaves nothing to sync either.
+            Err(_) => self.unsynced |= read(&self.path).map_or(true, |now| now != before),
+        }
+        Answer {
+            before: Some(before),
+            saved: saved.map(|()| owed),
+        }
+    }
 }
 
 pub(super) fn load(path: &Path) -> LoadOutcome {
@@ -73,7 +284,9 @@ mod tests {
 
     use pods_proto::addr::BdAddr;
 
-    use super::{CaRestore, FILE_NAME, LoadOutcome, load, read, save};
+    use tokio::runtime::Builder;
+
+    use super::{CaRestore, Edits, FILE_NAME, LoadOutcome, Record, Writer, load, read, save};
 
     #[test]
     fn a_missing_or_truncated_record_leaves_startup_with_no_debt() {
@@ -137,5 +350,45 @@ mod tests {
             assert_eq!(read(&path).unwrap(), both);
             assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn a_job_is_saved_even_when_the_driver_is_gone_before_it_ends() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(FILE_NAME);
+        let device = BdAddr::from([2, 0, 0, 0, 0, 1]);
+        let runtime = Builder::new_current_thread().build().unwrap();
+        runtime.block_on(async {
+            let mut writer = Writer::start(path.clone(), LoadOutcome::Loaded(CaRestore::default()));
+            let mut edits = Edits::default();
+            edits.owe(device);
+            writer.submit(edits);
+        });
+        // As at the daemon's end: the runtime waits for the job it started.
+        drop(runtime);
+        assert!(read(&path).unwrap().contains(device));
+    }
+
+    #[test]
+    fn a_clear_finds_a_debt_only_the_disk_has_and_leaves_the_other_pairs() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(FILE_NAME);
+        let [first, second] = [1, 2].map(|last| BdAddr::from([2, 0, 0, 0, 0, last]));
+        let mut disk = CaRestore::default();
+        disk.insert(first);
+        disk.insert(second);
+        save(&path, &disk).unwrap();
+        let mut record = Record {
+            path: path.clone(),
+            known: Some(CaRestore::default()),
+            unsynced: false,
+        };
+        let mut edits = Edits::default();
+        edits.clear(first);
+        let answer = record.edit(&edits);
+        assert_eq!(answer.before, Some(disk.clone()));
+        disk.remove(first);
+        assert_eq!(answer.saved, Ok(disk.clone()));
+        assert_eq!(read(&path).unwrap(), disk);
     }
 }

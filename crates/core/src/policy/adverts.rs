@@ -350,7 +350,7 @@ impl Adverts {
             Signal::Lost { .. }
             | Signal::Uplink(_)
             | Signal::Awareness(_)
-            | Signal::ConversationalAwarenessReported(_)
+            | Signal::ConversationalAwarenessReported { .. }
             | Signal::UserConversationalAwareness(_) => {}
             Signal::Keys(keys) => {
                 if self.keys.as_ref() != Some(keys) {

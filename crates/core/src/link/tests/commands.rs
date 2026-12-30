@@ -213,7 +213,10 @@ fn an_echo_during_suspension_preserves_ca_and_a_user_write_wins() {
         assert!(sim.state.conversational_awareness);
         assert_eq!(
             sim.signals.last().map(|(_, signal)| signal),
-            Some(&Signal::ConversationalAwarenessReported(false))
+            Some(&Signal::ConversationalAwarenessReported {
+                enabled: false,
+                admitted: false,
+            })
         );
         assert_eq!(sim.state.counters.conversational_awareness_changes, 0);
 
@@ -247,7 +250,10 @@ fn the_ca_report_from_opening_is_available_when_the_link_reaches_up() {
     assert!(matches!(
         last.as_slice(),
         [
-            Signal::ConversationalAwarenessReported(true),
+            Signal::ConversationalAwarenessReported {
+                enabled: true,
+                admitted: true,
+            },
             Signal::Up { .. }
         ]
     ));
@@ -272,6 +278,37 @@ fn restoration_outlasts_the_temporary_off_echo_and_takes_a_later_off() {
         assert!(!sim.state.conversational_awareness);
         assert_eq!(sim.state.counters.conversational_awareness_changes, 0);
     }
+}
+
+#[test]
+fn an_off_report_after_a_restore_is_admitted_only_once_the_hold_passes() {
+    let id = ControlId::CONVERSATIONAL_AWARENESS;
+    let mut sim = up_pro3(NoiseMode::Anc);
+    sim.feed(Input::Packet(report(id, 0x01)));
+    sim.machine.set_ca_suspended(true);
+    sim.machine.hold_restored_ca(sim.now);
+    let restored = sim.now;
+    let already = sim.signals.len();
+    sim.feed(Input::Packet(report(id, 0x02)));
+    sim.run_until(restored + ms(REPORT_HOLD_MS - 1));
+    assert!(sim.state.conversational_awareness);
+    sim.run_until(restored + ms(REPORT_HOLD_MS));
+    assert!(!sim.state.conversational_awareness);
+    let told: Vec<_> = sim.signals[already..]
+        .iter()
+        .map(|(at, signal)| (*at, signal.clone()))
+        .collect();
+    let off = |admitted| Signal::ConversationalAwarenessReported {
+        enabled: false,
+        admitted,
+    };
+    assert_eq!(
+        told,
+        [
+            (restored, off(false)),
+            (restored + ms(REPORT_HOLD_MS), off(true))
+        ]
+    );
 }
 
 #[test]

@@ -19,8 +19,8 @@ use crate::link::Signal;
 use crate::prefs::MicPref;
 use crate::state::{MicDictation, State};
 use arm::Arm;
-pub use ca::CaRequest;
 use ca::CaSuspend;
+pub use ca::{CA_SAVE_WAIT_MS, CaRequest};
 use session::{Session, Stop};
 
 /// The delays between attempts to open the attribute channel.
@@ -184,8 +184,17 @@ impl Dictation {
         self.ca.cancel(device)
     }
 
+    pub(super) fn ca_suspend_wanted(&self, device: BdAddr) -> bool {
+        self.ca.suspend_wanted(device)
+    }
+
     pub(super) fn ca_suspend_sent(&mut self, now: Duration) {
+        self.ca.suspend_sent();
         self.session.ca_suspend_sent(now);
+    }
+
+    pub(super) fn ca_restore_adopted(&mut self, now: Duration) -> Option<CaRequest> {
+        self.ca.adopted(now)
     }
 
     pub(super) fn mode_off_sent(&mut self, now: Duration) {

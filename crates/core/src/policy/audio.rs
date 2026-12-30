@@ -147,7 +147,7 @@ pub(super) fn follow(signal: &Signal) -> Option<AudioRequest> {
         | Signal::Keys(_)
         | Signal::Uplink(_)
         | Signal::Awareness(_)
-        | Signal::ConversationalAwarenessReported(_)
+        | Signal::ConversationalAwarenessReported { .. }
         | Signal::UserConversationalAwareness(_) => None,
     }
 }
@@ -210,7 +210,7 @@ pub fn server_after(was: AudioServer, fact: &Fact) -> AudioServer {
             | Signal::Keys(_)
             | Signal::Uplink(_)
             | Signal::Awareness(_)
-            | Signal::ConversationalAwarenessReported(_)
+            | Signal::ConversationalAwarenessReported { .. }
             | Signal::UserConversationalAwareness(_),
         )
         | Fact::Audio(_)

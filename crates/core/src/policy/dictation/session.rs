@@ -7,7 +7,7 @@ use pods_proto::awareness::Awareness;
 use pods_proto::dictation::Event;
 use pods_proto::doap::{STOP_REASON_HOST, STOP_REASON_UNSOLICITED};
 
-use super::ca::{CA_SUSPEND_SETTLE_MS, CaRequest};
+use super::ca::{CA_SAVE_WAIT_MS, CA_SUSPEND_SETTLE_MS, CaRequest};
 use super::{
     DOAP_START_ANSWER_MS, DOAP_START_TRIES, DOAP_STOP_ANSWER_MS, DictationFact, DictationRequest,
     INHIBIT_WAIT_MS, MODE_SETTLE_MS,
@@ -62,6 +62,11 @@ enum Phase {
         tried: u32,
         owed: Option<Stop>,
     },
+    /// The restore record is being saved and the off write has not gone out.
+    SavingCa {
+        since: Duration,
+        tried: u32,
+    },
     WaitingCa {
         since: Duration,
         tried: u32,
@@ -84,6 +89,7 @@ impl Phase {
                 since, owed: None, ..
             } if inhibit != Inhibit::Resolved => (since, MODE_SETTLE_MS + INHIBIT_WAIT_MS),
             Self::Settling { since, .. } => (since, MODE_SETTLE_MS),
+            Self::SavingCa { since, .. } => (since, CA_SAVE_WAIT_MS),
             Self::WaitingCa { since, .. } => (since, CA_SUSPEND_SETTLE_MS),
             Self::Starting { since, .. } => (since, DOAP_START_ANSWER_MS),
             Self::Stopping { since } => (since, DOAP_STOP_ANSWER_MS),
@@ -98,6 +104,7 @@ impl Session {
         match self.phase {
             Phase::Idle | Phase::Spent => None,
             Phase::Settling { owed: None, .. }
+            | Phase::SavingCa { .. }
             | Phase::WaitingCa { owed: None, .. }
             | Phase::Starting { owed: None, .. } => Some(MicDictation::Starting),
             Phase::Streaming { .. } => Some(MicDictation::Streaming),
@@ -127,8 +134,12 @@ impl Session {
     }
 
     pub(super) fn ca_suspend_sent(&mut self, now: Duration) {
-        if let Phase::WaitingCa { since, .. } = &mut self.phase {
-            *since = now;
+        if let Phase::SavingCa { tried, .. } = self.phase {
+            self.phase = Phase::WaitingCa {
+                since: now,
+                tried,
+                owed: None,
+            };
         }
     }
 
@@ -182,6 +193,10 @@ impl Session {
             Phase::Starting { since, tried, owed } => {
                 Self::starting(since, tried, owed.or(stop), told, now, ca_device, effects)
             }
+            Phase::SavingCa { .. } if stop.is_some() => mode_off(effects),
+            Phase::SavingCa { tried, .. } if timed_out || ends_ca_save(fact) => {
+                leave_ca_on(tried, timed_out, now, effects)
+            }
             Phase::WaitingCa { since, tried, owed } => {
                 let (tried, owed) = rejoin(tried, owed, stop, 0);
                 if timed_out
@@ -190,7 +205,7 @@ impl Session {
                         Fact::Link(
                             Signal::Awareness(Awareness::Disabled)
                                 | Signal::UserConversationalAwareness(_)
-                        ) | Fact::Dictation(DictationFact::CaSuspendFailed)
+                        )
                     )
                     || matches!(stop, Some(Stop::Exit | Stop::Sleep))
                 {
@@ -229,6 +244,7 @@ impl Session {
                 mode_off(effects)
             }
             phase @ (Phase::Idle
+            | Phase::SavingCa { .. }
             | Phase::Streaming { .. }
             | Phase::Stopping { .. }
             | Phase::Spent) => phase,
@@ -291,11 +307,7 @@ impl Session {
                     "dictation: refused with conversational awareness on",
                 );
                 effects.push(Effect::ConversationalAwareness(CaRequest::Suspend(device)));
-                Phase::WaitingCa {
-                    since: now,
-                    tried,
-                    owed: None,
-                }
+                Phase::SavingCa { since: now, tried }
             }
             Some(Refused {
                 reason: STOP_REASON_UNSOLICITED,
@@ -341,6 +353,21 @@ impl Session {
     }
 }
 
+/// The save failed, or CA was switched by somebody else before the off write went out.
+fn ends_ca_save(fact: &Fact) -> bool {
+    matches!(
+        fact,
+        Fact::Link(
+            Signal::Awareness(Awareness::Disabled)
+                | Signal::UserConversationalAwareness(_)
+                | Signal::ConversationalAwarenessReported {
+                    enabled: false,
+                    admitted: true,
+                }
+        ) | Fact::Dictation(DictationFact::CaSuspendFailed)
+    )
+}
+
 // Only a recorder departure is revocable before START, and a new span gets fresh tries.
 fn rejoin(tried: u32, owed: Option<Stop>, stop: Option<Stop>, fresh: u32) -> (u32, Option<Stop>) {
     match (owed, stop) {
@@ -365,6 +392,16 @@ fn mode_on(tried: u32, now: Duration, effects: &mut Vec<Effect>) -> Phase {
         tried,
         owed: None,
     }
+}
+
+fn leave_ca_on(tried: u32, late: bool, now: Duration, effects: &mut Vec<Effect>) -> Phase {
+    if late {
+        log(
+            effects,
+            "dictation: the CA restore record is not saved yet, going on without it",
+        );
+    }
+    mode_on(tried.saturating_add(1), now, effects)
 }
 
 fn mode_off(effects: &mut Vec<Effect>) -> Phase {
