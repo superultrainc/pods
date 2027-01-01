@@ -353,10 +353,14 @@ mod tests {
             #[zbus(object_server)] server: &ObjectServer,
         ) -> fdo::Result<bool> {
             if let Some(entered) = self.entered.take() {
-                entered.send(()).ok();
+                entered.send(()).map_err(|()| {
+                    fdo::Error::Failed("the test stopped waiting for MutateTree".to_owned())
+                })?;
             }
             if let Some(proceed) = self.proceed.take() {
-                proceed.await.ok();
+                proceed.await.map_err(|error| {
+                    fdo::Error::Failed(format!("MutateTree lost its proceed signal: {error}"))
+                })?;
             }
             server
                 .at(TREE_CHILD_PATH, ChildObject)
@@ -377,7 +381,7 @@ mod tests {
         Introspect,
     }
 
-    /// Proves concurrent property reads or Introspect do not deadlock a `&mut self` `ObjectServer` mutation.
+    /// zbus RUSTSEC-2026-0752 dependency regression test: a concurrent Get or Introspect must not deadlock a `&mut self` handler that mutates the `ObjectServer` tree, which no production podsd interface does.
     fn concurrent_tree_mutation_completes(reader: TreeReader) {
         let (server_end, client_end) = UnixStream::pair().unwrap();
         let runtime = RuntimeBuilder::new_current_thread()
