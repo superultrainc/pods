@@ -168,10 +168,9 @@ fn a_send_to_a_host_that_closed_ends_the_channel_quietly() {
             end.send(&[0x01]).unwrap();
         }
         drop(host);
-        let mut sent = 0;
         assert_eq!(
-            pods.shared.send_queued(0, CONTROL, &end, &mut sent),
-            Ok(false),
+            pods.shared.serve_line(0, CONTROL, &end),
+            Ok(()),
             "unread: {unread}"
         );
     }
@@ -254,5 +253,144 @@ fn an_attribute_channel_is_no_control_channel_to_what_a_test_counts() {
     let ended = |state: &State| state.lines.is_empty().then_some(());
     pods.shared.wait_until(DEADLINE, ended).unwrap();
     assert_eq!(pods.shared.lock().closed.len(), 0);
+    pods.finish().unwrap();
+}
+
+/// Two packets a host sends on `side`; the pods answer the first, so a reply is due once the host has closed.
+fn two_packets(side: Side) -> [Vec<u8>; 2] {
+    let table = Handles::OBSERVED;
+    match side {
+        Side::Control(_) => [
+            pods_samples::setting(pods_samples::DOAP_MODE, 2),
+            pods_samples::setting(pods_samples::CONVERSATION_AWARENESS, 1),
+        ],
+        Side::Att => [
+            host::read(table.supported_codecs).to_vec(),
+            host::stop(&table, REASON_HOST).to_vec(),
+        ],
+    }
+}
+
+/// Serves `end` as line 0 with `outbox` queued on the test's thread, so the host has acted in full before the pods read.
+fn run_on_this_thread(pods: &Pods, side: Side, end: Channel, outbox: VecDeque<Vec<u8>>) {
+    let end = Arc::new(end);
+    let mut state = pods.shared.lock();
+    if side == Side::Att {
+        state.doap.opened(0);
+    }
+    state.lines.push(Line {
+        id: 0,
+        side,
+        channel: Arc::downgrade(&end),
+        outbox,
+        hang_up: false,
+        deaf: false,
+    });
+    drop(state);
+    pods.shared.run(0, side, end);
+}
+
+/// Asserts the pods heard both packets on `side`: on control their bytes in order, each stamped by the close; on ATT their count and the STOP.
+fn assert_heard_before_the_close(pods: Pods, side: Side) {
+    let state = pods.shared.lock();
+    match side {
+        Side::Control(_) => {
+            let sdus: Vec<Vec<u8>> = state.heard.iter().map(|heard| heard.sdu.clone()).collect();
+            assert_eq!(sdus, two_packets(side), "closed: {:?}", state.closed);
+            assert_eq!(state.closed.len(), 1);
+            assert!(state.heard.iter().all(|heard| heard.at <= state.closed[0]));
+        }
+        Side::Att => assert_eq!(state.att_heard, 2),
+    }
+    drop(state);
+    if side == Side::Att {
+        assert_eq!(pods.doap().stops(), [REASON_HOST]);
+    }
+    pods.finish().unwrap();
+}
+
+/// The host read everything, so its close resets nothing and only the answer to the first packet fails.
+fn a_reply_to_a_host_that_closed_does_not_lose_what_it_sent_after(side: Side) {
+    let pods = Pods::new(Profile::default());
+    let (host, end) = crate::pair();
+    for packet in two_packets(side) {
+        host.send(&packet).unwrap();
+    }
+    drop(host);
+    run_on_this_thread(&pods, side, end, VecDeque::new());
+    assert_heard_before_the_close(pods, side);
+}
+
+/// The reply left unread makes the close a reset, which the next receive reports before the packets.
+fn a_host_that_closed_on_an_unread_reply_is_heard_in_full(side: Side) {
+    let pods = Pods::new(Profile::default());
+    let (host, end) = crate::pair();
+    end.send(&[0xee]).unwrap();
+    for packet in two_packets(side) {
+        host.send(&packet).unwrap();
+    }
+    drop(host);
+    run_on_this_thread(&pods, side, end, VecDeque::new());
+    assert_heard_before_the_close(pods, side);
+}
+
+#[test]
+fn a_failed_reply_on_a_control_channel_loses_nothing_the_host_sent() {
+    a_reply_to_a_host_that_closed_does_not_lose_what_it_sent_after(CONTROL);
+}
+
+#[test]
+fn a_failed_reply_on_an_attribute_channel_loses_nothing_the_host_sent() {
+    a_reply_to_a_host_that_closed_does_not_lose_what_it_sent_after(Side::Att);
+}
+
+#[test]
+fn a_reset_on_a_control_channel_loses_nothing_the_host_sent() {
+    a_host_that_closed_on_an_unread_reply_is_heard_in_full(CONTROL);
+}
+
+#[test]
+fn a_reset_on_an_attribute_channel_loses_nothing_the_host_sent() {
+    a_host_that_closed_on_an_unread_reply_is_heard_in_full(Side::Att);
+}
+
+#[test]
+fn a_drain_stops_once_a_reply_passes_the_outbox_limit() {
+    /// Packets after the first, whose answer passes the limit and hangs the line up.
+    const SENT: usize = 4;
+    let pods = Pods::new(Profile::default());
+    let (host, end) = crate::pair();
+    for _ in 0..SENT {
+        host.send(&pods_samples::host::handshake()).unwrap();
+    }
+    drop(host);
+    let full = vec![vec![0xee]; OUTBOX_LIMIT].into();
+    run_on_this_thread(&pods, CONTROL, end, full);
+    assert_eq!(pods.heard().len(), 1);
+    assert_eq!(pods.finish().unwrap_err(), Overflow::Outbox.message());
+}
+
+#[test]
+fn a_pause_during_a_drain_stops_it_within_one_receive() {
+    /// Far more than the drain gets through before the test pauses it.
+    const SENT: usize = 160;
+    const DEADLINE: Duration = Duration::from_secs(5);
+    let frame = pods_samples::setting(pods_samples::CONVERSATION_AWARENESS, 1);
+    let pods = Pods::new(Profile::default());
+    let (host, end) = crate::pair();
+    // A reply the host never reads makes its close a reset, so the pods drain.
+    end.send(&[0xee]).unwrap();
+    for _ in 0..SENT {
+        host.try_send(&frame).unwrap();
+    }
+    drop(host);
+    pods.serve(end);
+    pods.wait_heard(&frame, 1, DEADLINE).unwrap();
+    pods.stop_reading();
+    let paused_at = pods.heard().len();
+    pods.wait_closed(1, DEADLINE).unwrap();
+    let closed_at = pods.heard().len();
+    // At most the one receive already past the check when the pause landed.
+    assert!(closed_at <= paused_at + 1, "{paused_at} then {closed_at}");
     pods.finish().unwrap();
 }
