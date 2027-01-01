@@ -63,12 +63,13 @@ pub(super) fn count_heard(fixture: &Fixture, packet: &[u8]) -> usize {
     heard.iter().filter(|heard| heard.sdu == packet).count()
 }
 
-/// One dictation refused with CA on, recovered on `DoAP` and restored; `nth` counts them on this pair.
-pub(super) fn recovers_and_restores(fixture: &Fixture, nth: usize, starts: u32) {
+/// One dictation refused with CA on, recovered on `DoAP` and restored; `nth` counts them on this pair. Gives the moment before its recorder left, which its restore cannot precede.
+pub(super) fn recovers_and_restores(fixture: &Fixture, nth: usize, starts: u32) -> Instant {
     let listed = fixture.list(CAPTURE);
     let recorder = record(&fixture.rig, &fixture.server, "recovered.wav");
     fixture.streaming(starts);
     assert_owed(fixture);
+    let leaving = Instant::now();
     fixture.audio.remove_recorder(listed);
     drop(recorder.finish());
     heard(fixture, &ca(CA_ON), nth);
@@ -78,6 +79,7 @@ pub(super) fn recovers_and_restores(fixture: &Fixture, nth: usize, starts: u32) 
     let state = fixture.rig.status();
     assert_eq!(state["conversational_awareness"], true);
     assert_eq!(state["ca_changes_total"], 0);
+    leaving
 }
 
 fn an_unknown_ca_is_never_written(report: OffReport, end: End) {

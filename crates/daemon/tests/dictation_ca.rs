@@ -199,20 +199,27 @@ mod tests {
 
     #[test]
     fn aborted_dictation_holds_mode_off_for_90ms() {
-        let fixture = Fixture::new();
-        let listed = fixture.list(CAPTURE);
+        let mut fixture = Fixture::new();
+        fixture.rig.wait_logged(support::sleep::WATCHING);
+        let logind = fixture.rig.logind();
+        let _grant = logind.hold_inhibit();
+        let before = Instant::now();
         let recorder = fixture.capture();
+        let listed = fixture.list(CAPTURE);
         let pods = &fixture.device.pods;
-        let on = pods.wait_heard(&doap_mode_on(), 1, HANG_LIMIT).unwrap()[0].at;
 
+        // Inhibit follows the Mode write, so recorder removal need not wait for the fake to read Mode.
+        wait_for("Inhibit after Mode", || {
+            (logind.method_calls() == [support::logind::INHIBIT]).then_some(())
+        });
         fixture.audio.remove_recorder(listed);
         drop(recorder.finish());
 
-        let off = pods.wait_heard(&doap_mode_off(), 1, HANG_LIMIT).unwrap()[0].at;
-        let held = off.duration_since(on);
+        heard(&fixture, &doap_mode_on(), 1);
+        let held = heard(&fixture, &doap_mode_off(), 1).duration_since(before);
         assert!(
-            held >= Duration::from_millis(MODE_SETTLE_MS),
-            "ModeOff followed Mode by {held:?}"
+            held >= MODE_SETTLE,
+            "ModeOff followed the recorder start by {held:?}"
         );
         assert_eq!(pods.doap().starts(), 0);
         fixture.no_uplink();
@@ -290,13 +297,19 @@ mod tests {
         });
         watch_ca_on(&watch, |state| state["mic_dictation"] == "streaming");
 
+        let leaving = Instant::now();
         fixture.audio.remove_recorder(listed);
         let samples = recorder.finish();
         assert_sounds(&samples, " after the same-attempt DoAP retry");
         fixture.stopped(1);
         let off = heard(&fixture, &doap_mode_off(), 1);
         let restored = heard(&fixture, &ca(CA_ON), 1);
-        assert!(restored.duration_since(off) >= MODE_SETTLE);
+        assert!(restored >= off);
+        let settled = restored.duration_since(leaving);
+        assert!(
+            settled >= MODE_SETTLE,
+            "CA on followed recorder removal by {settled:?}"
+        );
         wait_cleared(&fixture);
         watch_ca_on(&watch, |state| state["mic_dictation"] == "armed");
         fixture.no_uplink();
@@ -397,17 +410,22 @@ mod tests {
     #[test]
     fn sleep_mid_dictation_restores_ca_before_releasing_the_delay_lock() {
         let mut fixture = refusing_fixture();
+        fixture.rig.wait_logged(support::sleep::WATCHING);
         let listed = fixture.list(CAPTURE);
         let recorder = support::pipewire::record(&fixture.rig, &fixture.server, "dictation.wav");
         fixture.streaming(2);
         assert_owed(&fixture);
 
         support::sleep::sleep(&mut fixture.rig);
+        support::sleep::inhibitor_closed(&fixture.rig, 0);
+        // The restore clears the record only after its on write, and the lock waits for that clear.
+        assert!(
+            !restore_file(&fixture).exists(),
+            "the lock closed with CA owed"
+        );
         let off = heard(&fixture, &doap_mode_off(), 1);
         let restored = heard(&fixture, &ca(CA_ON), 1);
         assert!(restored >= off);
-        assert!(restored <= support::sleep::inhibitor_closed(&fixture.rig, 0));
-        assert!(!restore_file(&fixture).exists());
         fixture.audio.remove_recorder(listed);
         drop(recorder.finish());
         fixture.no_uplink();

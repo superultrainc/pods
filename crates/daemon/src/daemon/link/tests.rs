@@ -2,6 +2,7 @@
 
 mod ca;
 mod ca_races;
+mod ca_timing;
 mod case;
 mod disconnects;
 mod driver;
@@ -21,7 +22,7 @@ use pods_proto::addr::BdAddr;
 use pods_proto::noise::NoiseMode;
 use pods_sys::l2cap::ChannelError;
 use rustix::io::Errno;
-use tokio::runtime::{Builder, Handle};
+use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
@@ -71,6 +72,14 @@ pub(in crate::daemon) fn block_on<F: Future>(future: F) -> F::Output {
         .build()
         .unwrap()
         .block_on(future)
+}
+
+fn paused_runtime() -> Runtime {
+    Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap()
 }
 
 /// The bound past an exact "not before" that a real time check allows a loaded host.
@@ -159,17 +168,13 @@ impl Running {
     }
 
     pub(super) fn start(connector: Connector, tap: Option<Tap>) -> Self {
-        Self::launch(connector, tap, Builder::new_current_thread().enable_all())
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        Self::launch(connector, tap, runtime)
     }
 
     /// On a paused clock, which jumps to the next deadline whenever every task waits, so a rung takes exactly its delay.
     pub(super) fn paused(connector: Connector, tap: Tap) -> Self {
-        let mut builder = Builder::new_current_thread();
-        Self::launch(
-            connector,
-            Some(tap),
-            builder.enable_all().start_paused(true),
-        )
+        Self::launch(connector, Some(tap), paused_runtime())
     }
 
     /// Runs `script` on the driver's runtime, so its waits and stamps read the driver's clock.
@@ -196,13 +201,12 @@ impl Running {
         ClockHold { _release: release }
     }
 
-    fn launch(connector: Connector, tap: Option<Tap>, builder: &mut Builder) -> Self {
+    fn launch(connector: Connector, tap: Option<Tap>, runtime: Runtime) -> Self {
         let (link, inputs) = queue();
         let hub = Hub::new(link.clone(), State::default());
         let fed = link.clone();
         let (halt, asked) = oneshot::channel::<()>();
         let shared = hub.clone();
-        let runtime = builder.build().unwrap();
         let handle = runtime.handle().clone();
         let (requests, unread) = mpsc::channel(REQUEST_QUEUE);
         let body = move || {

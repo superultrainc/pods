@@ -56,8 +56,8 @@ pub(super) fn linked_driver(path: &Path, loaded: LoadOutcome) -> (Driver, Channe
     (driver, peer)
 }
 
-/// Brings a recording to its first refused START with CA on, so the policy asks for the suspension.
-pub(super) fn refuse_start(driver: &mut Driver) -> OpenId {
+/// Arms a linked Pro 3 with CA on and gives the open ID the mic would use.
+pub(super) fn armed(driver: &mut Driver) -> OpenId {
     let mut state = driver.hub.state();
     state.ear = EarReport::from_in_ear(true, true);
     state.conversational_awareness = true;
@@ -68,10 +68,6 @@ pub(super) fn refuse_start(driver: &mut Driver) -> OpenId {
     let on = Signal::ConversationalAwarenessReported {
         enabled: true,
         admitted: true,
-    };
-    let spoken = Recorders {
-        dictation: 1,
-        other: 0,
     };
     let mut source = OpenId::default();
     for fact in [
@@ -86,6 +82,18 @@ pub(super) fn refuse_start(driver: &mut Driver) -> OpenId {
             }
         }
     }
+    source
+}
+
+/// Brings a recording to its first refused START with CA on, so the policy asks for the suspension.
+pub(super) fn refuse_start(driver: &mut Driver) -> OpenId {
+    let source = armed(driver);
+    let state = driver.hub.state();
+    let now = driver.started.elapsed();
+    let spoken = Recorders {
+        dictation: 1,
+        other: 0,
+    };
     for fact in [
         Fact::Mic(MicFact::Up(source)),
         Fact::Audio(AudioFact::Recorders(spoken)),

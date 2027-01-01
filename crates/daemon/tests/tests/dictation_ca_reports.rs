@@ -30,8 +30,7 @@ fn a_delayed_off_echo_after_the_restore_does_not_stop_the_next_recovery() {
 #[test]
 fn an_off_report_that_outlasts_the_hold_is_shown_and_ends_the_suspensions() {
     let fixture = refusing_fixture();
-    recovers_and_restores(&fixture, 1, 2);
-    let restored = heard(&fixture, &ca(CA_ON), 1);
+    let leaving = recovers_and_restores(&fixture, 1, 2);
     fixture
         .device
         .pods
@@ -41,7 +40,12 @@ fn an_off_report_that_outlasts_the_hold_is_shown_and_ends_the_suspensions() {
         .wait_status("CA off once the hold passed", |state| {
             state["conversational_awareness"] == false
         });
-    assert!(restored.elapsed() >= REPORT_HOLD, "the hold was cut short");
+    // This is a causal floor; ca_timing checks the exact report deadline.
+    let elapsed = leaving.elapsed();
+    assert!(
+        elapsed >= MODE_SETTLE.saturating_add(REPORT_HOLD),
+        "the settle and report hold together took {elapsed:?}"
+    );
 
     fixture.device.pods.doap().refuse_starts(1);
     let listed = fixture.list(CAPTURE);
