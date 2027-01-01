@@ -370,27 +370,48 @@ fn a_drain_stops_once_a_reply_passes_the_outbox_limit() {
     assert_eq!(pods.finish().unwrap_err(), Overflow::Outbox.message());
 }
 
-#[test]
-fn a_pause_during_a_drain_stops_it_within_one_receive() {
-    /// Far more than the drain gets through before the test pauses it.
-    const SENT: usize = 160;
-    const DEADLINE: Duration = Duration::from_secs(5);
+/// Packets a host sent before closing on an unread reply, so a drain has more than one to hear.
+const QUEUED: usize = 4;
+
+/// Drains line 0 on the test's thread, running `interrupt` after each packet heard; returns the packets heard and those left unread.
+fn drain_interrupted_by(interrupt: fn(&Pods)) -> (usize, usize) {
     let frame = pods_samples::setting(pods_samples::CONVERSATION_AWARENESS, 1);
     let pods = Pods::new(Profile::default());
     let (host, end) = crate::pair();
+    let end = Arc::new(end);
     // A reply the host never reads makes its close a reset, so the pods drain.
     end.send(&[0xee]).unwrap();
-    for _ in 0..SENT {
-        host.try_send(&frame).unwrap();
+    for _ in 0..QUEUED {
+        host.send(&frame).unwrap();
     }
     drop(host);
-    pods.serve(end);
-    pods.wait_heard(&frame, 1, DEADLINE).unwrap();
-    pods.stop_reading();
-    let paused_at = pods.heard().len();
-    pods.wait_closed(1, DEADLINE).unwrap();
-    let closed_at = pods.heard().len();
-    // At most the one receive already past the check when the pause landed.
-    assert!(closed_at <= paused_at + 1, "{paused_at} then {closed_at}");
+    pods.shared.lock().lines.push(Line {
+        id: 0,
+        side: CONTROL,
+        channel: Arc::downgrade(&end),
+        outbox: VecDeque::new(),
+        hang_up: false,
+        deaf: false,
+    });
+    let mut buffer = vec![0; RECV_BUFFER_LEN];
+    pods.shared
+        .drain_with(0, CONTROL, &end, &mut buffer, || interrupt(&pods));
+    let heard = pods.heard().len();
+    let mut unread: usize = 0;
+    while matches!(end.try_recv(&mut buffer), Ok(Received::Sdu(_))) {
+        unread = unread.saturating_add(1);
+    }
+    pods.shared.lock().lines.retain(|line| line.id != 0);
     pods.finish().unwrap();
+    (heard, unread)
+}
+
+#[test]
+fn a_pause_during_a_drain_stops_before_the_next_packet() {
+    assert_eq!(drain_interrupted_by(Pods::stop_reading), (1, QUEUED - 1));
+}
+
+#[test]
+fn a_hang_up_during_a_drain_stops_before_the_next_packet() {
+    assert_eq!(drain_interrupted_by(Pods::hang_up), (1, QUEUED - 1));
 }

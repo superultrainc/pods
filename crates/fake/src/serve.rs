@@ -531,6 +531,18 @@ impl Shared {
 
     /// Hears what a closed host sent before it went, ahead of the close stamp, until a pause or hang up; the reset its close left is reported once.
     fn drain(&self, id: usize, side: Side, channel: &Channel, buffer: &mut [u8]) {
+        self.drain_with(id, side, channel, buffer, || {});
+    }
+
+    /// `drain`, running `after_packet` after each packet heard, so a test can pause or hang up between two.
+    fn drain_with(
+        &self,
+        id: usize,
+        side: Side,
+        channel: &Channel,
+        buffer: &mut [u8],
+        mut after_packet: impl FnMut(),
+    ) {
         let mut reset_seen = false;
         // A closed host adds nothing, so `Closed` ends this; the bound only stops a kernel that never says it.
         for _ in 0..HEARD_LIMIT {
@@ -544,6 +556,7 @@ impl Shared {
                 Ok(Received::TimedOut | Received::Closed) | Err(_) => return,
             };
             self.on_host(id, side, buffer.get(..len).unwrap_or_default());
+            after_packet();
         }
     }
 
